@@ -1,0 +1,11 @@
+{
+  "established": {
+    "correlationId": "00000000-0000-4000-8000-000000000002",
+    "subscriptionId": 5,
+    "nodeId": 1234605616436508552,
+    "endpointId": 1,
+    "clusterId": 6,
+    "grantedMaxIntervalSeconds": 900,
+    "timestamp": "2026-08-17T09:00:00.000Z"
+  }
+}

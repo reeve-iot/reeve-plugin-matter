@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <ReeveThirdPartyNotices>publish</ReeveThirdPartyNotices>
+    <ReeveThirdPartyNoticesArtefact>the Matter plugin artifact</ReeveThirdPartyNoticesArtefact>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" Version="$(ReeveContractsVersion)" />
+    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveContractsVersion)" />
+    <ProjectReference Include="..\Reeve.Matter.Protocol\Reeve.Matter.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\matter-model.json" LogicalName="matter-model.json" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <MatterNodePackageJson>$(MSBuildThisFileDirectory)../Reeve.Adapters.Matter.Node/package.json</MatterNodePackageJson>
+    <MatterModelVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText($(MatterNodePackageJson))), '"@matter/main":\s*"([^"]+)"').Groups[1].Value)</MatterModelVersion>
+    <MatterModelLicenceFile>$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/matter.js-$(MatterModelVersion).txt</MatterModelLicenceFile>
+  </PropertyGroup>
+
+  <Target Name="CheckMatterModelNotice" BeforeTargets="CoreCompile">
+    <Error Condition="'$(MatterModelVersion)' == ''" Text="The @matter/main version could not be read from $(MatterNodePackageJson)." />
+    <Error Condition="!Exists('$(MatterModelLicenceFile)')" Text="@matter/* is pinned to $(MatterModelVersion), which has no licence text at $(MatterModelLicenceFile). Add that release's LICENSE there and regenerate Resources/matter-model.json." />
+  </Target>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Matter data model tables, generated from @matter/model"
+                         Version="$(MatterModelVersion)"
+                         License="Apache-2.0"
+                         Copyright="Copyright 2022-2026 Matter.js Authors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/matter.js-$(MatterModelVersion).txt"
+                         ShippedAs="the matter-model.json resource of Reeve.Plugins.Matter.dll"
+                         Source="https://github.com/matter-js/matter.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Plugins.Matter.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

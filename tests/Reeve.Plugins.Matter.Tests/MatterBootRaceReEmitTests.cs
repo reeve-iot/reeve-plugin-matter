@@ -1,0 +1,176 @@
+using FluentAssertions;
+using Reeve.Adapters.Protocol;
+using Reeve.Matter.Protocol;
+using Reeve.PluginAbstractions;
+using Reeve.Plugins.Matter;
+using Xunit;
+
+namespace Reeve.Plugins.Matter.Tests;
+
+public sealed class MatterBootRaceReEmitTests
+{
+    private const uint Descriptor = MatterClusterMapper.ClusterDescriptor;
+    private const uint PowerSource = MatterClusterMapper.ClusterPowerSource;
+    private const uint Thermostat = MatterClusterMapper.ClusterThermostat;
+
+    private const int RootNodeDt = 22;
+    private const int ThermostatDt = 769;
+
+    private const string BatteryPowerSourceJson = """{"12": 200, "14": 0}""";
+
+    private static void ConfigureEveThermo(MatterStateHarness harness)
+    {
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1]}""");
+        harness.Adapter.SetClusterForEndpoint(0, PowerSource, BatteryPowerSourceJson);
+        harness.Adapter.SetClusterForEndpoint(1, Descriptor,
+            $$"""{"0":[{"0":{{ThermostatDt}},"1":1}],"1":[{{Descriptor}},{{Thermostat}}]}""");
+        harness.Adapter.SetClusterForEndpoint(1, Thermostat, """{"0": 2100}""");
+    }
+
+    [Fact]
+    public async Task ReEmit_AllNodesReachable_ClearsRetryGate()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 300UL;
+        ConfigureEveThermo(harness);
+
+        var node = harness.MakeNode(nodeId);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
+            .Should().BeFalse("no re-emit pass has interviewed every node yet");
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
+            .Should().BeTrue(
+                "a re-emit pass that reached the adapter for every node completes the interview and clears the boot-race retry gate");
+    }
+
+    [Fact]
+    public async Task ReEmit_AdapterUnreachableForNode_SetsRetryGate_AndLaterReachablePassConverges()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 301UL;
+        ConfigureEveThermo(harness);
+
+        var node = harness.MakeNode(nodeId);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+
+        MatterPluginTestSeam.ClearAccumulator(harness.Plugin, $"{nodeId}:1");
+        MatterPluginTestSeam.InjectCommandSender(harness.Plugin, new NotConnectedCommandSender());
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
+            .Should().BeFalse(
+                "a node whose full re-interview hit an unreachable adapter must leave the retry gate SET so the poll loop retries — "
+                + "otherwise its EP0 battery is never persisted and stays flickering per-replica");
+
+        MatterPluginTestSeam.ClearAccumulator(harness.Plugin, $"{nodeId}:1");
+        MatterPluginTestSeam.InjectCommandSender(harness.Plugin, new FakeAdapterCommandSender(harness.Adapter));
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
+            .Should().BeTrue(
+                "a later reachable re-emit pass completes the interview for every node and clears the retry gate — the boot-race self-corrects");
+    }
+
+    [Fact]
+    public async Task ReEmit_BatteryNodeEp0ReadTimesOut_KeepsRetryGateOpen()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 310UL;
+        ConfigureEveThermo(harness);
+
+        var node = harness.MakeNode(nodeId);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+        MatterPluginTestSeam.NodeBatteryTargets(harness.Plugin, nodeId)
+            .Should().NotBeNull("commission (EP0 awake) established the battery target");
+
+        MatterPluginTestSeam.ClearAccumulator(harness.Plugin, $"{nodeId}:1");
+        MatterPluginTestSeam.ClearNodeBatteryTargets(harness.Plugin);
+        MatterPluginTestSeam.InjectCommandSender(harness.Plugin, new SleepyEp0CommandSender(harness.Adapter));
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
+            .Should().BeFalse(
+                "a battery node whose EP0 read timed out (no target established) must keep the retry gate OPEN — "
+                + "'the re-emit threw no exception' is not 'the EP0 battery was durably established'");
+        MatterPluginTestSeam.NodeBatteryTargets(harness.Plugin, nodeId)
+            .Should().BeNull("the sleepy EP0 read produced no battery target this pass");
+    }
+
+    [Fact]
+    public async Task ReEmit_BatteryNodeEp0ReadTimesOut_PreservesStoredEp0BatteryInterview()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 311UL;
+        ConfigureEveThermo(harness);
+
+        var node = harness.MakeNode(nodeId);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+
+        var afterCommission = await harness.Plugin.FabricStore.GetNodeAsync(nodeId);
+        afterCommission!.EndpointInterviews
+            .Should().Contain(iv => iv.EndpointId == 0 && iv.ServerList.Contains(PowerSource),
+                "commission (EP0 awake) persisted the EP0 battery interview");
+
+        MatterPluginTestSeam.ClearAccumulator(harness.Plugin, $"{nodeId}:1");
+        MatterPluginTestSeam.ClearNodeBatteryTargets(harness.Plugin);
+        MatterPluginTestSeam.InjectCommandSender(harness.Plugin, new SleepyEp0CommandSender(harness.Adapter));
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        var afterSleepyReconnect = await harness.Plugin.FabricStore.GetNodeAsync(nodeId);
+        afterSleepyReconnect!.EndpointInterviews
+            .Should().Contain(iv => iv.EndpointId == 0 && iv.ServerList.Contains(PowerSource),
+                "a re-interview that could not re-read EP0 must PRESERVE the stored EP0 battery interview, not erase it");
+    }
+
+    private sealed class SleepyEp0CommandSender : IWorkloadCommandSender
+    {
+        private readonly FakeMatterAdapter _adapter;
+        public SleepyEp0CommandSender(FakeMatterAdapter adapter) => _adapter = adapter;
+
+        public ValueTask<WorkloadCommandDispatch> SendAdapterCommandAsync(
+            string workloadId, AdapterCommand command, CancellationToken ct)
+        {
+            _adapter.Handle(command);
+            return ValueTask.FromResult(new WorkloadCommandDispatch(WorkloadCommandDispatchOutcome.Delivered, 1, 1, 0));
+        }
+
+        public Task<WorkloadCommandAwaitResult> SendAdapterCommandAndAwaitAsync(
+            string workloadId, AdapterCommand command, TimeSpan timeout, CancellationToken ct)
+        {
+            if (command.CommandKind == MatterAdapterSessionFrames.CommandKinds.ClusterRead)
+            {
+                var read = MatterAdapterSessionFrames.ReadPayload(command.PayloadJson, MatterProtocolJson.Default.MatterClusterReadRequest);
+                if (read is { EndpointId: 0 })
+                {
+                    return Task.FromResult(new WorkloadCommandAwaitResult(WorkloadCommandAwaitOutcome.Timeout, null!));
+                }
+            }
+
+            var responseJson = _adapter.Handle(command);
+            if (responseJson is null)
+                return Task.FromResult(new WorkloadCommandAwaitResult(WorkloadCommandAwaitOutcome.Timeout, null!));
+            var response = new AdapterCommandResponse(command.CorrelationId, true, PayloadJson: responseJson);
+            return Task.FromResult(new WorkloadCommandAwaitResult(WorkloadCommandAwaitOutcome.Completed, response));
+        }
+    }
+
+    private sealed class NotConnectedCommandSender : IWorkloadCommandSender
+    {
+        public ValueTask<WorkloadCommandDispatch> SendAdapterCommandAsync(
+            string workloadId, AdapterCommand command, CancellationToken ct) =>
+            ValueTask.FromResult(new WorkloadCommandDispatch(WorkloadCommandDispatchOutcome.Delivered, 0, 0, 0));
+
+        public Task<WorkloadCommandAwaitResult> SendAdapterCommandAndAwaitAsync(
+            string workloadId, AdapterCommand command, TimeSpan timeout, CancellationToken ct) =>
+            Task.FromResult(new WorkloadCommandAwaitResult(WorkloadCommandAwaitOutcome.NoSession, null!));
+    }
+}

@@ -1,0 +1,6 @@
+<configurator>
+  <cluster manufacturerCode="0xFFF1">
+    <name>AcmeInfo</name><code>0xFC00</code>
+    <attribute side="server" code="0x0000" type="int32u">ModelCode</attribute>
+  </cluster>
+</configurator>

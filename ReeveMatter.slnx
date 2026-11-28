@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Reeve.Matter.Protocol/Reeve.Matter.Protocol.csproj" />
+    <Project Path="src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Reeve.Matter.Protocol.Tests/Reeve.Matter.Protocol.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Matter.Tests/Reeve.Plugins.Matter.Tests.csproj" />
+  </Folder>
+</Solution>

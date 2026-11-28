@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);NU1903</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" Version="7.2.2" />
+    <PackageReference Include="NSubstitute" Version="6.2.0" />
+    <PackageReference Include="Corvus.Text.Json.Validator" Version="5.8.12" />
+    <PackageReference Include="OpenTelemetry" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.12.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reeve.Plugins.Matter\Reeve.Plugins.Matter.csproj" />
+    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveContractsVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\tools\third-party-notices\SelectPluginLayerPackages.cs" Link="SelectPluginLayerPackages.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="VendorPacks/Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/wire/*.json" Link="Fixtures/wire/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Reeve.Plugins.Matter/VendorPacks/vendor-pack.schema.json" Link="VendorPacks/vendor-pack.schema.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="ReeveDropCorvusAnalyzer" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Corvus.Text.Json.Analyzers'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,10 @@
+{
+  "packFormat": 1,
+  "name": 1,
+  "version": "1",
+  "vendorId": 65521,
+  "zap": [
+    "a.xml"
+  ],
+  "bindings": []
+}

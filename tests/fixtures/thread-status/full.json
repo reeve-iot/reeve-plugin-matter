@@ -1,0 +1,60 @@
+{
+  "isOnline": false,
+  "source": "border-router",
+  "transport": "rest",
+  "error": "border router is detached",
+  "errorReason": "untrusted",
+  "networkName": "reeve-thread",
+  "otbrVersion": "v2026.08.0",
+  "routerCount": 2,
+  "childCount": 1,
+  "role": "detached",
+  "borderRouters": [
+    {
+      "instanceName": "Acme Hub",
+      "extendedAddress": "aabbccddeeff0011",
+      "extendedPanId": "dead00beef00cafe",
+      "omrPrefix": "fd00:0000:0000:0000:0000:0000:0000:0000/64",
+      "omrPrefixStatus": "present",
+      "borderAgentId": "00112233445566778899aabbccddeeff",
+      "networkName": "HomeMesh",
+      "vendorName": "Acme",
+      "modelName": "Hub1",
+      "threadVersion": "1.4.0",
+      "role": "router",
+      "partitionId": "01020304",
+      "hasActiveTimestamp": true,
+      "activeTimestamp": "0000000000000001",
+      "addresses": [
+        "192.0.2.20"
+      ],
+      "restUrl": "http://192.0.2.20:8081"
+    }
+  ],
+  "configuredExtendedPanId": "dead00beef00cafe",
+  "configuredBorderAgentId": "00112233445566778899aabbccddeeff",
+  "routeDiagnostic": {
+    "interfaces": [
+      {
+        "name": "net1",
+        "acceptRa": 1,
+        "forwarding": 0,
+        "acceptRaRtInfoMaxPlen": 64,
+        "acceptRaRtrPref": 0
+      }
+    ],
+    "meshes": [
+      {
+        "extendedPanId": "0011223344556677",
+        "networkName": "Home",
+        "prefix": "fd12:3456:789a:bcde::/64",
+        "routerAddresses": [
+          "fe80::1"
+        ],
+        "routed": true,
+        "reason": "Route to the mesh prefix is present"
+      }
+    ]
+  },
+  "timestamp": "2026-09-30T09:00:00.000Z"
+}

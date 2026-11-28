@@ -1,0 +1,17 @@
+{
+  "full": {
+    "nodeId": 1234605616436508552,
+    "currentSoftwareVersion": 1,
+    "currentSoftwareVersionString": "1.0.1.1",
+    "availableSoftwareVersion": 2,
+    "availableSoftwareVersionString": "1.0.2.0",
+    "releaseNotesUrl": "https://example.invalid/release-notes",
+    "source": "dcl-prod",
+    "imageSizeBytes": 640000
+  },
+  "minimal": {
+    "nodeId": 1,
+    "currentSoftwareVersion": 1,
+    "availableSoftwareVersion": 2
+  }
+}

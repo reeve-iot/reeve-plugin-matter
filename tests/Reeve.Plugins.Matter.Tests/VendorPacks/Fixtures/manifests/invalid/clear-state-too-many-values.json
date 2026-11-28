@@ -1,0 +1,15 @@
+{
+  "packFormat": 1,
+  "name": "mini",
+  "version": "1",
+  "vendorId": 65521,
+  "zap": ["a.xml"],
+  "bindings": [
+    {
+      "canonical": "light.effect",
+      "cluster": "C",
+      "command": { "name": "Go", "fields": {} },
+      "clear": { "command": "Stop", "state": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] }
+    }
+  ]
+}

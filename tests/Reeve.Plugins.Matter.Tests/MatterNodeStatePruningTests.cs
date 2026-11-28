@@ -1,0 +1,371 @@
+using System.Collections;
+using System.Reflection;
+using System.Text.Json;
+using FluentAssertions;
+using Reeve.PluginAbstractions;
+using Reeve.Matter.Protocol;
+using NSubstitute;
+using Xunit;
+
+namespace Reeve.Plugins.Matter.Tests;
+
+public sealed class MatterNodeStatePruningTests
+{
+    private const ulong NodeId = 0xC9;
+
+    private static readonly string[] StampedBeforeRemoval =
+    [
+        "_nodeGrantedMaxInterval", "_identityBackfillThrottle", "_nodeUnreachableBackoff",
+        "_reinterviewReadyNodes", "_partsListDebounce", "_reinterviewDebounce", "_lastObservedNodeFreshness",
+        "_lastObservedNoKnownAddress", "_nodeReachability", "_nodePushFreshness", "_nodeLivenessAt",
+        "_unresolvedSince", "_unreachableWarned", "_lastResubscribeAt", "_checkinResubscribesWithoutProof",
+        "_lastCheckinResubscribeAt", "_nodeBatteryTargets", "_foldedAggregatesEmitted", "_lastSweptNodes",
+    ];
+
+    [Fact]
+    public async Task A_local_removal_clears_every_per_node_map()
+    {
+        var cache = new HealthCache();
+        var harness = MatterStateHarness.CreateWithManualTime(cache);
+        await StampEverySiteAsync(harness);
+        MapsHolding(harness.Plugin).Should().Contain(StampedBeforeRemoval, "every site must have stamped the node");
+        MatterSessionHealth.Deserialize(cache.LastValue!)!.Nodes[NodeId.ToString()].Should().Match<MatterNodeHealth>(
+            node => node.GrantedMaxIntervalSeconds == 900 && node.Failures > 0);
+        var rewalk = harness.Plugin.LastPartsListRewalkTask;
+        var reinterview = harness.Plugin.LastReinterviewTask;
+        var timersBefore = harness.Time!.TimerCount;
+
+        await harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+        harness.Time.TimerCount.Should().Be(timersBefore - 2, "both pending debounce timers are disposed");
+        harness.Time!.Advance(TimeSpan.FromSeconds(30));
+        await harness.Plugin.FlushSessionHealthAsync(CancellationToken.None);
+
+        MapsHolding(harness.Plugin).Should().BeEmpty();
+        MatterSessionHealth.Deserialize(cache.LastValue!)!.Nodes.Should().NotContainKey(NodeId.ToString());
+        harness.Plugin.LastPartsListRewalkTask.Should().BeSameAs(rewalk, "the pending PartsList timer was disposed");
+        harness.Plugin.LastReinterviewTask.Should().BeSameAs(reinterview, "the pending re-interview timer was disposed");
+    }
+
+    [Fact]
+    public async Task A_peer_store_removal_is_pruned_by_the_holder_sweep()
+    {
+        var storage = new FakeObjectStorage();
+        var instanceId = Guid.NewGuid();
+        var cache = new HealthCache();
+        var holder = MatterStateHarness.CreateWithManualTime(cache, storage, instanceId);
+        var peer = MatterStateHarness.CreateWithManualTime(cache, storage, instanceId);
+        await StampEverySiteAsync(holder);
+        MapsHolding(holder.Plugin).Should().Contain(StampedBeforeRemoval);
+        var rewalk = holder.Plugin.LastPartsListRewalkTask;
+        var reinterview = holder.Plugin.LastReinterviewTask;
+
+        await peer.Plugin.FabricStore.RemoveNodeAsync(NodeId, CancellationToken.None);
+        await holder.Plugin.PollOnceAsync(CancellationToken.None);
+        holder.Time!.Advance(TimeSpan.FromSeconds(30));
+        await holder.Plugin.FlushSessionHealthAsync(CancellationToken.None);
+
+        MapsHolding(holder.Plugin).Should().BeEmpty();
+        MatterSessionHealth.Deserialize(cache.LastValue!)!.Nodes.Should().NotContainKey(NodeId.ToString());
+        holder.Plugin.LastPartsListRewalkTask.Should().BeSameAs(rewalk);
+        holder.Plugin.LastReinterviewTask.Should().BeSameAs(reinterview);
+    }
+
+    [Fact]
+    public async Task A_node_commissioned_again_starts_with_no_backoff_throttle_or_fence()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        var node = await StampEverySiteAsync(harness);
+        await harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+        await harness.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        harness.Adapter.ReadRequests.Clear();
+
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None, skipIfFresh: true);
+        harness.Adapter.ReadRequests.Should().NotBeEmpty("the old unreachable backoff must not throttle the new node");
+        harness.Adapter.ReadRequests.Clear();
+        await harness.Plugin.BackfillIdentityIfUnresolvedAsync(node, CancellationToken.None);
+        harness.Adapter.ReadRequests.Should().NotBeEmpty("the old identity backfill throttle must not delay the new node");
+
+        await harness.DeliverSubscribeEventAsync(NodeId, 1, MatterClusterMapper.ClusterOnOff, 0, "true");
+        MapsHolding(harness.Plugin).Should().Contain("_nodePushFreshness", "the removal fence is lowered once it is done");
+    }
+
+    [Fact]
+    public async Task A_failed_removal_lifts_the_fence_so_the_node_is_tracked_again()
+    {
+        var sink = Substitute.For<IDeviceEventSink>();
+        sink.DeviceRemovedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException(new InvalidOperationException("host unavailable")));
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache(), deviceEvents: sink);
+        await harness.Plugin.FabricStore.SaveNodeAsync(harness.MakeNode(NodeId), CancellationToken.None);
+
+        var removal = harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+        await removal.Awaiting(r => r).Should().ThrowAsync<Exception>();
+        await harness.DeliverSubscribeEventAsync(NodeId, 1, MatterClusterMapper.ClusterOnOff, 0, "true");
+
+        MapsHolding(harness.Plugin).Should().Contain("_nodePushFreshness", "the node is still in the store");
+    }
+
+    [Fact]
+    public async Task A_poll_during_removal_does_not_read_the_fenced_node()
+    {
+        var sink = Substitute.For<IDeviceEventSink>();
+        MatterStateHarness? harness = null;
+        var readsDuringRemoval = -1;
+        sink.DeviceRemovedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                harness!.Adapter.ReadRequests.Clear();
+                await harness.Plugin.RefreshNodeStateAsync(
+                    harness.MakeNode(NodeId) with { Endpoints = [1] }, CancellationToken.None, skipIfFresh: true);
+                readsDuringRemoval = harness.Adapter.ReadRequests.Count;
+            });
+        harness = MatterStateHarness.CreateWithManualTime(new HealthCache(), deviceEvents: sink);
+        await StampEverySiteAsync(harness);
+
+        await harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+
+        readsDuringRemoval.Should().Be(0, "the node is already decommissioned while the host retracts it");
+    }
+
+    [Fact]
+    public async Task A_report_that_lands_while_the_removal_is_in_flight_does_not_resurrect_state()
+    {
+        var storage = new HookedStorage(new FakeObjectStorage());
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache(), storage);
+        var node = await StampEverySiteAsync(harness);
+        var hookRan = false;
+        storage.BeforeDelete = async () =>
+        {
+            hookRan = true;
+            await harness.DeliverSubscribeEventAsync(NodeId, 1, MatterClusterMapper.ClusterOnOff, 0, "false");
+            await harness.Plugin.HandleAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.SubscriptionEstablished,
+                EstablishedPayload(harness, 900));
+            await DeliverNoAddressAsync(harness);
+            await harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.IcdCheckin,
+                JsonSerializer.Serialize(new MatterIcdCheckinEvent(Guid.Empty, NodeId, 1u, harness.Time!.GetUtcNow()),
+                    MatterAdapterSessionFrames.PayloadOptions));
+            await harness.Plugin.BackfillIdentityIfUnresolvedAsync(node, CancellationToken.None);
+        };
+
+        await harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+
+        hookRan.Should().BeTrue("the storage delete is the last await of the removal");
+        MapsHolding(harness.Plugin).Except(["_stateAccumulator", "_lastEmitted"]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_fence_left_for_a_node_the_store_no_longer_lists_is_dropped_by_the_sweep()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        var fence = (System.Collections.Concurrent.ConcurrentDictionary<ulong, byte>)typeof(Reeve.Plugins.Matter.MatterPlugin)
+            .GetField("_removedNodeIds", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(harness.Plugin)!;
+        fence[NodeId] = 0;
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        MapsHolding(harness.Plugin).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_node_that_exposed_nothing_is_forgotten_by_a_local_removal_and_by_the_sweep()
+    {
+        foreach (var peerRemoval in new[] { false, true })
+        {
+            var storage = new FakeObjectStorage();
+            var instanceId = Guid.NewGuid();
+            var harness = MatterStateHarness.CreateWithManualTime(new HealthCache(), storage, instanceId);
+            harness.Adapter.SetClusterForEndpoint(0, MatterClusterMapper.ClusterDescriptor,
+                """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+            harness.Adapter.SetClusterForEndpoint(1, MatterClusterMapper.ClusterDescriptor, UtilityOnlyDescriptor);
+            harness.Adapter.SetClusterForEndpoint(2, MatterClusterMapper.ClusterDescriptor, UtilityOnlyDescriptor);
+            var node = harness.MakeNode(NodeId);
+            await harness.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+            await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Bridge", CancellationToken.None);
+            MapsHolding(harness.Plugin).Should().Contain("_nodesExposingNothing");
+
+            if (peerRemoval)
+            {
+                var peer = MatterStateHarness.CreateWithManualTime(new HealthCache(), storage, instanceId);
+                await peer.Plugin.FabricStore.RemoveNodeAsync(NodeId, CancellationToken.None);
+                await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            }
+            else
+            {
+                await harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+            }
+
+            MapsHolding(harness.Plugin).Should().BeEmpty($"peerRemoval={peerRemoval}");
+        }
+    }
+
+    [Fact]
+    public async Task A_node_index_that_does_not_read_prunes_nothing()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await StampEverySiteAsync(harness);
+        await harness.Storage.PutBytesAsync(MatterFabricStore.NodeIndexKeyFor(harness.InstanceId),
+            "not json"u8.ToArray(), ct: CancellationToken.None);
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        MapsHolding(harness.Plugin).Should().Contain(StampedBeforeRemoval, "an unreadable index is not a removal");
+    }
+
+    private const string UtilityOnlyDescriptor = """{"0":[{"0":19,"1":1}],"1":[29]}""";
+
+    private static string EstablishedPayload(MatterStateHarness harness, ushort grantedSeconds) =>
+        JsonSerializer.Serialize(
+            new MatterSubscriptionEstablishedEvent(Guid.NewGuid(), 7, NodeId, 1, MatterClusterMapper.ClusterOnOff,
+                grantedSeconds, harness.Time!.GetUtcNow()),
+            MatterAdapterSessionFrames.PayloadOptions);
+
+    private const string RootDescriptor = """{"0":[{"0":14,"1":1}],"1":[29],"3":[1]}""";
+    private const string LampDescriptor = """{"0":[{"0":256,"1":2}],"1":[6,29]}""";
+
+    private static async Task<StoredNode> StampEverySiteAsync(MatterStateHarness harness)
+    {
+        harness.Adapter.SetClusterForEndpoint(0, MatterClusterMapper.ClusterDescriptor, RootDescriptor);
+        harness.Adapter.SetClusterForEndpoint(1, MatterClusterMapper.ClusterDescriptor, LampDescriptor);
+        harness.Adapter.SetClusterForEndpoint(1, MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        var node = harness.MakeNode(NodeId) with
+        {
+            Endpoints = new ushort[] { 1 },
+            EndpointInterviews =
+            [
+                new StoredEndpointInterview(1, new uint[] { 0x0100 }, new uint[] { MatterClusterMapper.ClusterOnOff }),
+            ],
+            IsIcd = false,
+        };
+        await harness.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Lamp", CancellationToken.None);
+
+        await DeliverNoAddressAsync(harness);
+        harness.Adapter.ClearClusters();
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterBasicInformation, """{"2":65521,"4":1}""");
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None, skipIfFresh: true);
+        await harness.Plugin.BackfillIdentityIfUnresolvedAsync(node, CancellationToken.None);
+        harness.Time!.Advance(TimeSpan.FromSeconds(61));
+        await harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.IcdCheckin,
+            JsonSerializer.Serialize(new MatterIcdCheckinEvent(Guid.Empty, NodeId, 1u, harness.Time.GetUtcNow()),
+                MatterAdapterSessionFrames.PayloadOptions));
+        await harness.Plugin.HandleAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.SubscriptionEstablished,
+            EstablishedPayload(harness, 900));
+        await harness.DeliverSubscribeEventAsync(NodeId, 1, MatterClusterMapper.ClusterOnOff, 0, "true");
+        await harness.DeliverSubscribeEventAsync(NodeId, 0, MatterClusterMapper.ClusterDescriptor, 3, "[1,2]");
+        await harness.DeliverSubscribeEventAsync(NodeId, 1, MatterClusterMapper.ClusterDescriptor, 1, "[6,29,513]");
+        Seed(harness.Plugin, "_nodeBatteryTargets", NodeId, (IReadOnlyList<string>)new[] { $"{NodeId}:1" });
+        Seed(harness.Plugin, "_foldedAggregatesEmitted", NodeId, (byte)0);
+        typeof(Reeve.Plugins.Matter.MatterPlugin).GetMethod("RememberSweptNodes",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(harness.Plugin, [new[] { node }, false]);
+        await harness.Plugin.FlushSessionHealthAsync(CancellationToken.None);
+        return node;
+    }
+
+    private static void Seed(Reeve.Plugins.Matter.MatterPlugin plugin, string field, ulong key, object value)
+    {
+        var map = typeof(Reeve.Plugins.Matter.MatterPlugin).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(plugin)!;
+        map.GetType().GetProperty("Item")!.SetValue(map, value, [key]);
+    }
+
+    private static Task DeliverNoAddressAsync(MatterStateHarness harness)
+    {
+        var evt = new MatterNodeReachabilityEvent(
+            [new MatterNodeReachability(NodeId, 0, false, true, 0)], harness.Time!.GetUtcNow());
+        return harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.NodeReachability,
+            JsonSerializer.Serialize(evt, MatterAdapterSessionFrames.PayloadOptions));
+    }
+
+    private static readonly string[] PerNodeMaps =
+    [
+        "_stateAccumulator", "_lastEmitted", "_deviceFriendlyNames", "_deviceTypeIds",
+        "_publishedRoomTokens", "_roomRepublishGates", "_knownClassifiedSources", "_switchFeatureMap",
+        "_lastSwitchEventNumber", "_lastLoggedEventNumber", "_nodePushFreshness", "_nodeLivenessAt",
+        "_lastObservedNodeFreshness", "_lastObservedNoKnownAddress", "_nodeGrantedMaxInterval", "_identityBackfillThrottle",
+        "_nodeUnreachableBackoff", "_reinterviewReadyNodes", "_reEmitOutcomes", "_nodeReachability",
+        "_unresolvedSince", "_unreachableWarned", "_partsListDebounce", "_reinterviewDebounce",
+        "_lastResubscribeAt", "_checkinResubscribesWithoutProof", "_lastCheckinResubscribeAt",
+        "_nodeLastRealReadAt", "_nodeBatteryTargets", "_foldedAggregatesEmitted", "_buttonEndpointOrdinals",
+        "_vendorPlans", "_vendorStateTargets", "_lastPublishedBase", "_publishedVendorSignature",
+        "_vendorDecorationIssues", "_nodesExposingNothing", "_lastSweptNodes", "_removedNodeIds"
+    ];
+
+    private static bool KeyIsNode(object? key) => key switch
+    {
+        ulong id => id == NodeId,
+        string text => text == NodeId.ToString() || text.StartsWith($"{NodeId}:", StringComparison.Ordinal),
+        System.Runtime.CompilerServices.ITuple tuple => tuple.Length > 0 && KeyIsNode(tuple[0]),
+        null => false,
+        _ => key.GetType().GetProperty("NodeId")?.GetValue(key) is ulong nodeId && nodeId == NodeId,
+    };
+
+    private static IReadOnlyList<string> MapsHolding(Reeve.Plugins.Matter.MatterPlugin plugin)
+    {
+        var holding = new List<string>();
+        foreach (var name in PerNodeMaps)
+        {
+            var field = typeof(Reeve.Plugins.Matter.MatterPlugin).GetField(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            field.Should().NotBeNull($"{name} is a per-node map tracked by the cleanup contract");
+            var value = field!.GetValue(plugin);
+            if (name == "_stateAccumulator")
+            {
+                var sourceIds = value!.GetType().GetProperty("SourceIds")!.GetValue(value) as IEnumerable;
+                if (sourceIds!.Cast<object>().Any(source => KeyIsNode(source.ToString()))) holding.Add(name);
+                continue;
+            }
+            if (value is not IEnumerable entries) continue;
+            foreach (var entry in entries)
+            {
+                if (entry is null) continue;
+                var key = entry.GetType().GetProperty("Key")?.GetValue(entry) ?? entry;
+                if (!KeyIsNode(key)) continue;
+                holding.Add(name);
+                break;
+            }
+        }
+        return holding;
+    }
+
+    private sealed class HookedStorage(Reeve.PluginAbstractions.ObjectStorage.IObjectStorage inner)
+        : Reeve.PluginAbstractions.ObjectStorage.IObjectStorage
+    {
+        public Func<Task>? BeforeDelete { get; set; }
+
+        public async Task<bool> DeleteAsync(string key, CancellationToken ct = default)
+        {
+            var hook = BeforeDelete;
+            BeforeDelete = null;
+            if (hook is not null) await hook();
+            return await inner.DeleteAsync(key, ct);
+        }
+
+        public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => inner.ExistsAsync(key, ct);
+        public Task<Reeve.PluginAbstractions.ObjectStorage.ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default)
+            => inner.GetMetadataAsync(key, ct);
+        public Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default) => inner.GetBytesAsync(key, ct);
+        public Task PutBytesAsync(string key, ReadOnlyMemory<byte> data,
+            Reeve.PluginAbstractions.ObjectStorage.PutOptions? options = null, CancellationToken ct = default)
+            => inner.PutBytesAsync(key, data, options, ct);
+        public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) => inner.OpenReadAsync(key, ct);
+        public Task PutStreamAsync(string key, Stream source, long? sizeHint = null,
+            Reeve.PluginAbstractions.ObjectStorage.PutOptions? options = null, CancellationToken ct = default)
+            => inner.PutStreamAsync(key, source, sizeHint, options, ct);
+        public IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, CancellationToken ct = default)
+            => inner.ListKeysAsync(keyPrefix, ct);
+        public Reeve.PluginAbstractions.ObjectStorage.ObjectStorageLimits Limits => inner.Limits;
+    }
+
+    private sealed class HealthCache : IPluginDistributedCache
+    {
+        public string? LastValue { get; private set; }
+        public Task<string?> GetAsync(string key, CancellationToken ct) => Task.FromResult(LastValue);
+        public Task SetAsync(string key, string value, TimeSpan? ttl, CancellationToken ct)
+        { LastValue = value; return Task.CompletedTask; }
+        public Task<bool> TrySetAsync(string key, string value, TimeSpan? ttl, CancellationToken ct)
+        { LastValue = value; return Task.FromResult(true); }
+        public Task<string?> GetDeleteAsync(string key, CancellationToken ct) => GetAsync(key, ct);
+        public Task RemoveAsync(string key, CancellationToken ct)
+        { LastValue = null; return Task.CompletedTask; }
+    }
+}

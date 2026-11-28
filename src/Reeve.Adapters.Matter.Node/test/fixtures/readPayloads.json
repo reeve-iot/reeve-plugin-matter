@@ -1,0 +1,947 @@
+{
+ "_comment": [
+  "Payloads of the read responses the adapter normalises.",
+  "`raw` is matter.js's decoded value; `normalised` is what the adapter hands the plugin.",
+  "Both are the capture's own JSON rendering, so both parse back with JSON.parse.",
+  "Regenerating: turn captureReadPayloads on for one adapter start, then off.",
+  "See test/readPayloadCorpus.test.ts for what this proves and what it does not."
+ ],
+ "fixtures": [
+  {
+   "clusterId": 6,
+   "attributeId": 0,
+   "raw": "true",
+   "normalised": "true"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 16384,
+   "raw": "true",
+   "normalised": "true"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 16385,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 16386,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 16387,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 65529,
+   "raw": "[0,1,2,64,65,66]",
+   "normalised": "[0,1,2,64,65,66]"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 65531,
+   "raw": "[0,16384,16385,16386,16387,65528,65529,65531,65532,65533]",
+   "normalised": "[0,16384,16385,16386,16387,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 65532,
+   "raw": "{\"lighting\":true,\"deadFrontBehavior\":false,\"offOnly\":false}",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 6,
+   "attributeId": 65533,
+   "raw": "4",
+   "normalised": "4"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 0,
+   "raw": "76",
+   "normalised": "76"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 1,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 2,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 3,
+   "raw": "254",
+   "normalised": "254"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 4,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 5,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 6,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 15,
+   "raw": "{\"executeIfOff\":true,\"coupleColorTempToLevel\":false}",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 16,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 17,
+   "raw": "null",
+   "normalised": "null"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 18,
+   "raw": "null",
+   "normalised": "null"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 19,
+   "raw": "null",
+   "normalised": "null"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 20,
+   "raw": "50",
+   "normalised": "50"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 16384,
+   "raw": "null",
+   "normalised": "null"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 65529,
+   "raw": "[0,1,2,3,4,5,6,7]",
+   "normalised": "[0,1,2,3,4,5,6,7]"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 65531,
+   "raw": "[0,1,2,3,4,5,6,15,16,17,18,19,20,16384,65528,65529,65531,65532,65533]",
+   "normalised": "[0,1,2,3,4,5,6,15,16,17,18,19,20,16384,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 65532,
+   "raw": "{\"onOff\":true,\"lighting\":true,\"frequency\":false}",
+   "normalised": "3"
+  },
+  {
+   "clusterId": 8,
+   "attributeId": 65533,
+   "raw": "5",
+   "normalised": "5"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 0,
+   "raw": "[{\"deviceType\":15,\"revision\":3}]",
+   "normalised": "[{\"0\":15,\"1\":3}]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 1,
+   "raw": "[3,29,59]",
+   "normalised": "[3,29,59]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 2,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 3,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 4,
+   "raw": "[{\"mfgCode\":null,\"namespaceId\":8,\"tag\":2},{\"mfgCode\":null,\"namespaceId\":67,\"tag\":0},{\"mfgCode\":null,\"namespaceId\":67,\"tag\":3},{\"mfgCode\":null,\"namespaceId\":67,\"tag\":8,\"label\":\"button 1\"}]",
+   "normalised": "[{\"0\":null,\"1\":8,\"2\":2},{\"0\":null,\"1\":67,\"2\":0},{\"0\":null,\"1\":67,\"2\":3},{\"0\":null,\"1\":67,\"2\":8,\"3\":\"button 1\"}]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 65529,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 65530,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 65531,
+   "raw": "[0,1,2,3,4,65528,65529,65531,65532,65533]",
+   "normalised": "[0,1,2,3,4,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 65532,
+   "raw": "{\"tagList\":true}",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 29,
+   "attributeId": 65533,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 0,
+   "raw": "17",
+   "normalised": "17"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 1,
+   "raw": "\"IKEA of Sweden\"",
+   "normalised": "\"IKEA of Sweden\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 2,
+   "raw": "4476",
+   "normalised": "4476"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 3,
+   "raw": "\"BILRESA dual button\"",
+   "normalised": "\"BILRESA dual button\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 4,
+   "raw": "32769",
+   "normalised": "32769"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 5,
+   "raw": "\"\"",
+   "normalised": "\"\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 6,
+   "raw": "\"XX\"",
+   "normalised": "\"XX\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 7,
+   "raw": "512",
+   "normalised": "512"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 8,
+   "raw": "\"P2.0\"",
+   "normalised": "\"P2.0\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 9,
+   "raw": "17301509",
+   "normalised": "17301509"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 10,
+   "raw": "\"1.8.5\"",
+   "normalised": "\"1.8.5\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 12,
+   "raw": "\"E2489\"",
+   "normalised": "\"E2489\""
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 19,
+   "raw": "{\"caseSessionsPerFabric\":3,\"subscriptionsPerFabric\":3}",
+   "normalised": "{\"0\":3,\"1\":3}"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 21,
+   "raw": "16973824",
+   "normalised": "16973824"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 22,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 65529,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 65531,
+   "raw": "[0,1,2,3,4,5,6,7,8,9,10,12,19,21,22,65528,65529,65531,65532,65533]",
+   "normalised": "[0,1,2,3,4,5,6,7,8,9,10,12,19,21,22,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 65532,
+   "raw": "{}",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 40,
+   "attributeId": 65533,
+   "raw": "3",
+   "normalised": "3"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 0,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 1,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 2,
+   "raw": "\"Primary Battery\"",
+   "normalised": "\"Primary Battery\""
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 11,
+   "raw": "3090",
+   "normalised": "3090"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 12,
+   "raw": "200",
+   "normalised": "200"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 13,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 14,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 15,
+   "raw": "false",
+   "normalised": "false"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 16,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 18,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 19,
+   "raw": "\"AAA\"",
+   "normalised": "\"AAA\""
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 20,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 25,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 31,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 65529,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 65530,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 65531,
+   "raw": "[0,1,2,11,12,14,15,16,19,20,25,31,65528,65529,65531,65532,65533]",
+   "normalised": "[0,1,2,11,12,14,15,16,19,20,25,31,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 65532,
+   "raw": "{\"wired\":false,\"battery\":true,\"rechargeable\":false,\"replaceable\":true}",
+   "normalised": "10"
+  },
+  {
+   "clusterId": 47,
+   "attributeId": 65533,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 0,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 1,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 2,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 65529,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 65531,
+   "raw": "[0,1,2,65528,65529,65531,65532,65533]",
+   "normalised": "[0,1,2,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 65532,
+   "raw": "{\"latchingSwitch\":false,\"momentarySwitch\":true,\"momentarySwitchRelease\":true,\"momentarySwitchLongPress\":true,\"momentarySwitchMultiPress\":true,\"actionSwitch\":false}",
+   "normalised": "30"
+  },
+  {
+   "clusterId": 59,
+   "attributeId": 65533,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 0,
+   "raw": "true",
+   "normalised": "true"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 65529,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 65530,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 65531,
+   "raw": "[0,65528,65529,65530,65531,65532,65533]",
+   "normalised": "[0,65528,65529,65530,65531,65532,65533]"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 65532,
+   "raw": "{\"changeEvent\":false}",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 69,
+   "attributeId": 65533,
+   "raw": "1",
+   "normalised": "1"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 0,
+   "raw": "3330",
+   "normalised": "3330"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 3,
+   "raw": "1000",
+   "normalised": "1000"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 4,
+   "raw": "3000",
+   "normalised": "3000"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 16,
+   "raw": "-15",
+   "normalised": "-15"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 18,
+   "raw": "2000",
+   "normalised": "2000"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 21,
+   "raw": "1000",
+   "normalised": "1000"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 22,
+   "raw": "3000",
+   "normalised": "3000"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 26,
+   "raw": "{\"localTemperature\":false,\"outdoorTemperature\":false,\"occupancy\":false}",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 27,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 28,
+   "raw": "4",
+   "normalised": "4"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 74,
+   "raw": "6",
+   "normalised": "6"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 78,
+   "raw": "null",
+   "normalised": "null"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 65528,
+   "raw": "[253]",
+   "normalised": "[253]"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 65529,
+   "raw": "[0,6,254]",
+   "normalised": "[0,6,254]"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 65531,
+   "raw": "[0,3,4,16,18,21,22,26,27,28,72,74,78,80,65528,65529,65531,65532,65533]",
+   "normalised": "[0,3,4,16,18,21,22,26,27,28,72,74,78,80,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 65532,
+   "raw": "{\"heating\":true,\"cooling\":false,\"occupancy\":false,\"setback\":false,\"autoMode\":false,\"localTemperatureNotExposed\":false,\"matterScheduleConfiguration\":false,\"presets\":true,\"events\":false,\"thermostatSuggestions\":false}",
+   "normalised": "257"
+  },
+  {
+   "clusterId": 513,
+   "attributeId": 65533,
+   "raw": "8",
+   "normalised": "8"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 0,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 1,
+   "raw": "206",
+   "normalised": "206"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 2,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 3,
+   "raw": "20494",
+   "normalised": "20494"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 4,
+   "raw": "21561",
+   "normalised": "21561"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 7,
+   "raw": "154",
+   "normalised": "154"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 8,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 15,
+   "raw": "{\"executeIfOff\":false}",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 17,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 18,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 19,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 21,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 22,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 23,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 25,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 26,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 27,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 32,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 33,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 34,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 36,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 37,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 38,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 40,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 41,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 42,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16384,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16385,
+   "raw": "2",
+   "normalised": "2"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16386,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16387,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16388,
+   "raw": "25",
+   "normalised": "25"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16389,
+   "raw": "8960",
+   "normalised": "8960"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16390,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16394,
+   "raw": "{\"hueSaturation\":true,\"enhancedHue\":true,\"colorLoop\":true,\"xy\":true,\"colorTemperature\":true}",
+   "normalised": "31"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16395,
+   "raw": "154",
+   "normalised": "154"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16396,
+   "raw": "369",
+   "normalised": "369"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16397,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 16400,
+   "raw": "0",
+   "normalised": "0"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 65528,
+   "raw": "[]",
+   "normalised": "[]"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 65529,
+   "raw": "[0,1,2,3,4,5,6,7,8,9,10,64,65,66,67,68,71,75,76]",
+   "normalised": "[0,1,2,3,4,5,6,7,8,9,10,64,65,66,67,68,71,75,76]"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 65531,
+   "raw": "[0,1,2,3,4,7,8,15,16,17,18,19,21,22,23,25,26,27,32,33,34,36,37,38,40,41,42,16384,16385,16386,16387,16388,16389,16390,16394,16395,16396,16397,16400,65528,65529,65531,65532,65533]",
+   "normalised": "[0,1,2,3,4,7,8,15,16,17,18,19,21,22,23,25,26,27,32,33,34,36,37,38,40,41,42,16384,16385,16386,16387,16388,16389,16390,16394,16395,16396,16397,16400,65528,65529,65531,65532,65533]"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 65532,
+   "raw": "{\"hueSaturation\":true,\"enhancedHue\":false,\"colorLoop\":false,\"xy\":true,\"colorTemperature\":true}",
+   "normalised": "25"
+  },
+  {
+   "clusterId": 768,
+   "attributeId": 65533,
+   "raw": "5",
+   "normalised": "5"
+  }
+ ]
+}

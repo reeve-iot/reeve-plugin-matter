@@ -1,0 +1,24 @@
+{
+  "packFormat": 1,
+  "name": "mini",
+  "version": "1",
+  "vendorId": 65521,
+  "zap": [
+    "a.xml"
+  ],
+  "bindings": [],
+  "profiles": {
+    "selector": {
+      "cluster": "C",
+      "attribute": "A"
+    },
+    "entries": {
+      "1": {
+        "name": "p",
+        "labels": [
+          "x"
+        ]
+      }
+    }
+  }
+}

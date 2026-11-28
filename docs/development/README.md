@@ -1,0 +1,88 @@
+# Development
+
+Building, testing and releasing are in [CONTRIBUTING](../../CONTRIBUTING.md). The parts below concern changes to the adapter's images, the pins and the generated model table.
+
+## Tests that read source
+
+A few tests compare two artefacts that must agree, so they read files other than fixtures:
+
+- `test/versionPin.test.ts` and `test/manifestGuards.test.ts` read `Directory.Build.props`, `package.json`, `reeve-plugin.json`
+  and the adapter `Dockerfile` (its `USER` and `ENV NODE_OPTIONS=` lines). Do not rename the `<ReeveContractsVersion>` or
+  `<ReeveAdapterProtocolVersion>` elements, and keep those Dockerfile lines in their form.
+- `test/e2e/process.e2e.test.ts` reads the module path header that rolldown writes above each module in the bundle it runs, to
+  tell matter.js code apart in V8 coverage.
+- `test/measurementClusterCoverage.test.ts` reads the cluster constants and the `IsMappedCluster` switch in
+  `MatterClusterMapper.cs`.
+- The wire twin tests read the JSON under `tests/fixtures/` from both languages. `wire/adapter-error-codes.json` lists the error codes and result strings of commissioning control, decommissioning and firmware updates that the plugin matches on.
+
+## Bumping the Reeve SDK
+
+`<ReeveContractsVersion>` in `Directory.Build.props` pins the contract packages (`Reeve.Adapters.Protocol`,
+`Reeve.PluginAbstractions`, `Reeve.Contracts`). The plugin packer derives each build's `minBackendVersion` from the resolved
+`Reeve.PluginAbstractions`, so the pin is also the host floor: a backend older than that refuses the release at preflight. A bump
+is a four-place edit:
+
+1. `<ReeveContractsVersion>` in `Directory.Build.props`.
+2. `minBackendVersion` in `reeve-plugin.json`. `test/manifestGuards.test.ts` fails when it drifts from the pin.
+3. `PLUGINDEV_VERSION` in `.github/workflows/ci.yml` and `.github/workflows/release.yml`.
+4. The `Reeve.PluginDev` `--version` in [CONTRIBUTING](../../CONTRIBUTING.md#building).
+
+Pin to a version the backends you support already run. Add a line to the CHANGELOG when the floor rises.
+
+`<ReeveAdapterProtocolVersion>` is the source of truth for exactly one npm pin: `@reeve-iot/workload-client` in
+`src/Reeve.Adapters.Matter.Node/package.json` must equal it, and `test/versionPin.test.ts` asserts that. No `.csproj` reads it.
+It is independent of `<ReeveContractsVersion>`: move it together with `package.json`, or not at all.
+
+## Regenerating the model table
+
+`src/Reeve.Plugins.Matter/Resources/matter-model.json` is generated from the pinned `@matter/model` by
+`test/support/modelTable.ts` and committed. When `@matter/*` is bumped, `test/modelTable.sync.test.ts` fails until the file is
+regenerated:
+
+```bash
+cd src/Reeve.Adapters.Matter.Node
+UPDATE_MODEL_TABLE=1 npx vitest run test/modelTable.sync.test.ts
+```
+
+Commit the rewritten file with the bump. In the same change add the new release's `LICENSE` to
+`tools/third-party-notices/licenses` as `matter.js-<release>.txt` and remove the old one: the plugin project takes the release of
+the Matter data model from the `@matter/main` pin in `package.json`, and its build fails while that text is missing. The generator
+never emits an octet string, a record or a fabric-sensitive attribute, so a bump cannot widen what the Endpoints view or a replica
+checkpoint carries without it showing in the diff.
+
+## Images
+
+Both images build from `src/Reeve.Adapters.Matter.Node` on `node:26-slim`; the build commands are in
+[CONTRIBUTING](../../CONTRIBUTING.md#building). A C++ toolchain exists only in the builder stage.
+
+The adapter image runs one ESM file, `main.mjs`, that rolldown bundles from `src/main.ts` and every dependency
+(`rolldown.config.ts`). It ships no `node_modules` except `ssh2` and its dependency closure, which the `borderRouterSsh` source
+loads at runtime, on first use, from beside the bundle. matter.js's Bun SQLite driver is replaced by a stub in the bundle, since a
+Bun builtin cannot load under Node. The runtime stage checks that the bundle refuses an empty configuration and that `ssh2`
+resolves from the bundle's directory.
+
+`@stoprocent/noble` is an optional dependency, and npm drops a failed optional package while reporting success, so the proxy's
+Dockerfile ends the install with a hard check that the compiled `noble.node` and its HCI binding exist. The adapter reaches
+Bluetooth only over the network and its bundle contains no noble.
+
+The `reeve-epskc` helper in `native/reeve-epskc` is compiled in the adapter image's builder stage against a pinned
+ot-commissioner, on both amd64 and arm64. See its [README](../../src/Reeve.Adapters.Matter.Node/native/reeve-epskc/README.md).
+
+`CMakeLists.txt` passes `-Wno-error=array-bounds` to the `mbedtls`, `mbedx509` and `mbedcrypto` targets of the pinned
+ot-commissioner on every architecture, so a `-Warray-bounds` warning in the mbedtls sources stays a warning instead of failing
+the build under `-Werror`. The mbedtls sources are untouched.
+
+Both images carry their third-party notices; how they are generated and what makes a build fail is in
+[THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md).
+
+## Plugin OCI artifact
+
+The plugin ships as an OCI artifact the backend installs. `reeve-plugindev pack` publishes the plugin, removes the assemblies the
+host provides (the host-shared list of the SDK: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`, `Reeve.Contracts`,
+`Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`) and stamps the build into `reeve-plugin.json`. The
+release workflow pushes the result with the Reeve plugin media types. The host loads the shared SDK assemblies from its own context and everything else
+through `AssemblyDependencyResolver`, which needs the `.deps.json` that `<EnableDynamicLoading>true</EnableDynamicLoading>` on the
+plugin `.csproj` makes the build emit. Keep it.
+
+The publish also writes `THIRD-PARTY-NOTICES.md` into the layer, from the packages the layer ships and the works the plugin
+project declares.

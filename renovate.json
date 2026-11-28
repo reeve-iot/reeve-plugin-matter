@@ -1,0 +1,85 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":separateMultipleMajorReleases",
+    "github>reeve-iot/reeve:renovate-licenses"
+  ],
+  "dependencyDashboard": false,
+  "enabledManagers": [
+    "nuget",
+    "npm",
+    "dockerfile",
+    "github-actions"
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/dist/**"
+  ],
+  "packageRules": [
+    {
+      "description": "Group the .NET dependencies into one pull request.",
+      "matchManagers": [
+        "nuget"
+      ],
+      "groupName": ".NET dependencies"
+    },
+    {
+      "description": "Group the npm dependencies into one pull request.",
+      "matchManagers": [
+        "npm"
+      ],
+      "groupName": "npm dependencies"
+    },
+    {
+      "description": "The @matter/* packages are one release train. A bump needs the model table, the version pin test and the licence text under tools/third-party-notices/licenses moved with it, so it is done by hand.",
+      "matchPackageNames": [
+        "@matter/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "A new Node major moves the Dockerfile base images, engines in package.json and the version pin test together, so it is done by hand.",
+      "matchPackageNames": [
+        "node",
+        "@types/node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Group the container images into one pull request.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "groupName": "container images"
+    },
+    {
+      "description": "The Reeve SDK packages set the oldest Reeve host that can load the plugin, so they move by hand together with minBackendVersion in reeve-plugin.json and PLUGINDEV_VERSION in the workflows.",
+      "matchPackageNames": [
+        "/^Reeve\\./",
+        "@reeve-iot/workload-client"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "No majors of the .NET release train: a new major needs a new target framework, so the pull request that moves TargetFramework in Directory.Build.props bumps these by hand.",
+      "matchPackageNames": [
+        "Microsoft.Extensions.*",
+        "Microsoft.AspNetCore.*",
+        "Microsoft.NET.*",
+        "!Microsoft.NET.Test.Sdk",
+        "System.*"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    }
+  ],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2
+}

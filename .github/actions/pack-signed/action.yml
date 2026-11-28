@@ -1,0 +1,56 @@
+name: Pack and sign the plugin
+description: Stamp the adapter image index into the manifest, pack the plugin, sign it with the Reeve publisher key and assert the result.
+
+inputs:
+  version:
+    description: Plugin version, without the leading v.
+    required: true
+  digest:
+    description: Digest of the adapter image index to stamp into the manifest.
+    required: true
+  signing-key:
+    description: PEM private key of the Reeve publisher.
+    required: true
+  plugindev-version:
+    description: Version of the Reeve.PluginDev tool.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Pack, sign and assert
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIGEST: ${{ inputs.digest }}
+        SIGNING_KEY: ${{ inputs.signing-key }}
+        PLUGINDEV_VERSION: ${{ inputs.plugindev-version }}
+      run: |
+        set -euo pipefail
+        grep -Eq '^sha256:[0-9a-f]{64}$' <<< "$DIGEST"
+        jq --arg d "$DIGEST" --arg t "$VERSION" \
+          '.deployment.workloads[0].image.digest = $d | .deployment.workloads[0].image.tag = $t' \
+          reeve-plugin.json > "$RUNNER_TEMP/reeve-plugin.json"
+        key="$RUNNER_TEMP/signing-key.pem"
+        trap 'rm -f "$key"' EXIT
+        (umask 077; printf '%s\n' "$SIGNING_KEY" > "$key")
+        dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/tools"
+        "$RUNNER_TEMP/tools/reeve-plugindev" pack \
+          --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
+          --manifest "$RUNNER_TEMP/reeve-plugin.json" --out "$RUNNER_TEMP/pack-out" \
+          --version "$VERSION" --key "$key" --signed-by reeve
+        jq -e --arg v "$VERSION" --arg d "$DIGEST" --arg min "$(jq -r .minBackendVersion reeve-plugin.json)" '
+          .version == $v and .signedBy == "reeve"
+          and .deployment.workloads[0].image.digest == $d
+          and .deployment.workloads[0].image.tag == $v
+          and (.deployment.workloads[0].image.platforms | sort) == ["linux/amd64", "linux/arm64"]
+          and (.builds | length > 0 and all(has("signature") and .minBackendVersion == $min))
+        ' "$RUNNER_TEMP/pack-out/reeve-plugin.json" > /dev/null || {
+          echo "the packed manifest is not a signed $VERSION build of image index $DIGEST"
+          jq . "$RUNNER_TEMP/pack-out/reeve-plugin.json"
+          exit 1
+        }
+        if tar -tf "$RUNNER_TEMP/pack-out/layer.tar" | grep -E 'Reeve\.(PluginAbstractions|Contracts|Adapters\.Protocol)\.dll|ReeveWorkflow\.Abstractions\.dll'; then
+          echo "the plugin layer carries a host-shared SDK assembly"
+          exit 1
+        fi

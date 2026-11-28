@@ -1,0 +1,40 @@
+{
+  "request": {
+    "correlationId": "00000000-0000-4000-8000-000000000005",
+    "schemaHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "clusters": [
+      {
+        "id": 4294048784,
+        "name": "AcmeEffects",
+        "attributes": [
+          { "id": 4293984256, "name": "ActiveEffect", "type": { "base": "uint8" }, "writable": true, "nullable": false },
+          { "id": 4293984257, "name": "Segments", "type": { "base": "list", "entry": "Segment" }, "writable": false, "nullable": true }
+        ],
+        "commands": [
+          {
+            "id": 4293984256,
+            "name": "StartEffect",
+            "direction": "request",
+            "response": "StartEffectResponse",
+            "fields": [
+              { "id": 0, "name": "Effect", "type": { "base": "uint8" }, "optional": false, "nullable": false },
+              { "id": 1, "name": "Speed", "type": { "base": "uint16" }, "optional": true, "nullable": true },
+              { "id": 2, "name": "Segments", "type": { "base": "list", "entry": "Segment" }, "optional": false, "nullable": false }
+            ]
+          },
+          { "id": 4293984257, "name": "StopEffect", "direction": "request", "fields": [] },
+          { "id": 4293984258, "name": "StartEffectResponse", "direction": "response", "fields": [] }
+        ],
+        "structs": [
+          {
+            "name": "Segment",
+            "fields": [
+              { "id": 0, "name": "Colour", "type": { "base": "uint32" }, "optional": false, "nullable": false },
+              { "id": 1, "name": "Palette", "type": { "base": "list", "entry": "uint32" }, "optional": true, "nullable": false }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_VERSION: 11.0.x
+  NODE_VERSION: 26.x
+  PLUGINDEV_VERSION: 1.0.0
+
+jobs:
+  dotnet:
+    name: Build and test the plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - run: dotnet build ReeveMatter.slnx -c Release
+      - run: dotnet test tests/Reeve.Matter.Protocol.Tests -c Release --no-build
+      - run: dotnet test tests/Reeve.Plugins.Matter.Tests -c Release --no-build
+      - name: Test the OS package notices generator
+        run: sh tools/third-party-notices/test-os-packages.sh
+
+  adapter:
+    name: Test the adapter (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    defaults:
+      run:
+        working-directory: src/Reeve.Adapters.Matter.Node
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/Reeve.Adapters.Matter.Node/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Unit tests
+        run: npm run test:unit
+      - name: End-to-end tests (real mDNS, real commissioning)
+        if: matrix.arch == 'amd64'
+        run: npm run test:e2e
+      - name: Bundle and run the end-to-end process test against it
+        if: matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          npm run bundle
+          MATTER_E2E_ENTRY=bundle/main.mjs npx vitest run --config vitest.e2e.config.ts test/e2e/process.e2e.test.ts
+
+  images:
+    name: Build the images (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        if: matrix.arch == 'amd64'
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the BLE proxy image
+        uses: docker/build-push-action@v7
+        with:
+          context: src/Reeve.Adapters.Matter.Node
+          file: src/Reeve.Adapters.Matter.Node/Dockerfile.ble-proxy
+          build-contexts: repo=.
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          sbom: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=reeve-ble-proxy-${{ matrix.arch }}
+          cache-to: type=gha,scope=reeve-ble-proxy-${{ matrix.arch }},mode=max,ignore-error=true
+      - name: Build the adapter image
+        uses: docker/build-push-action@v7
+        with:
+          context: src/Reeve.Adapters.Matter.Node
+          file: src/Reeve.Adapters.Matter.Node/Dockerfile
+          build-contexts: repo=.
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          sbom: false
+          outputs: type=oci,dest=${{ runner.temp }}/adapter-image.tar
+          cache-from: type=gha,scope=matter-adapter-${{ matrix.arch }}
+          cache-to: type=gha,scope=matter-adapter-${{ matrix.arch }},mode=max,ignore-error=true
+      - name: Read the adapter image digest
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/layout"
+          tar -xf "$RUNNER_TEMP/adapter-image.tar" -C "$RUNNER_TEMP/layout"
+          jq -r '.manifests[0].digest' "$RUNNER_TEMP/layout/index.json" > "$RUNNER_TEMP/adapter-digest.txt"
+          grep -Eq '^sha256:[0-9a-f]{64}$' "$RUNNER_TEMP/adapter-digest.txt"
+      - name: Pack the plugin without a signature
+        if: matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          digest="$(cat "$RUNNER_TEMP/adapter-digest.txt")"
+          jq --arg d "$digest" --arg t "0.0.0-ci" \
+            '.deployment.workloads[0].image.digest = $d | .deployment.workloads[0].image.tag = $t' \
+            reeve-plugin.json > "$RUNNER_TEMP/reeve-plugin.json"
+          dotnet tool install Reeve.PluginDev --version "$PLUGINDEV_VERSION" --tool-path "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/reeve-plugindev" pack \
+            --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
+            --manifest "$RUNNER_TEMP/reeve-plugin.json" --out "$RUNNER_TEMP/pack-out" \
+            --version 0.0.0-ci --unsigned
+          if tar -tf "$RUNNER_TEMP/pack-out/layer.tar" | grep -E 'Reeve\.(PluginAbstractions|Contracts|Adapters\.Protocol)\.dll|ReeveWorkflow\.Abstractions\.dll'; then
+            echo "the plugin layer carries a host-shared SDK assembly"
+            exit 1
+          fi

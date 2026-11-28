@@ -1,0 +1,26 @@
+{
+  "packFormat": 1,
+  "name": "mini",
+  "version": "1",
+  "vendorId": 65521,
+  "zap": [
+    "a0.xml",
+    "a1.xml",
+    "a2.xml",
+    "a3.xml",
+    "a4.xml",
+    "a5.xml",
+    "a6.xml",
+    "a7.xml",
+    "a8.xml",
+    "a9.xml",
+    "a10.xml",
+    "a11.xml",
+    "a12.xml",
+    "a13.xml",
+    "a14.xml",
+    "a15.xml",
+    "a16.xml"
+  ],
+  "bindings": []
+}

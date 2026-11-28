@@ -1,0 +1,27 @@
+{
+  "commission": {
+    "threadDatasetUnavailable": "thread_dataset_unavailable",
+    "bleRadioNotPowered": "ble_radio_not_powered",
+    "canceled": "canceled"
+  },
+  "refusal": {
+    "busy": "busy",
+    "sessionLost": "session_lost"
+  },
+  "decommission": {
+    "removePending": "remove_pending",
+    "unknownNode": "unknown_node"
+  },
+  "ota": {
+    "dclUnreachable": "dcl_unreachable",
+    "storageFull": "storage_full",
+    "alreadyInProgress": "already_in_progress",
+    "notApplicable": "not_applicable",
+    "timeout": "timeout"
+  },
+  "otaCancel": {
+    "cancelled": "cancelled",
+    "tooLate": "too_late",
+    "nothingToCancel": "nothing_to_cancel"
+  }
+}

@@ -1,0 +1,342 @@
+{
+  "pluginTypeId": "matter",
+  "displayName": "Matter",
+  "description": "Add Matter devices over Wi-Fi, Ethernet or Thread to Reeve and control them locally.",
+  "version": "1.0.0",
+  "dllAssetName": "Reeve.Plugins.Matter.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input", "output", "onboarding" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "storage", "required": true },
+    { "code": "workloads.deploy", "required": true },
+    { "code": "workloads.command", "required": true },
+    { "code": "cache", "required": false },
+    { "code": "http.outbound", "required": false }
+  ],
+  "hosts": [ "*" ],
+  "deployment": {
+    "schemaVersion": 1,
+    "workloads": [
+      {
+        "id": "matter-adapter",
+        "displayName": "Matter adapter",
+        "image": {
+          "ref": "ghcr.io/reeve-iot/reeve-plugin-matter/matter-adapter",
+          "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "tag": "REPLACED_BY_CI",
+          "platforms": [ "linux/amd64", "linux/arm64" ]
+        },
+        "kind": "single-node",
+        "resources": {
+          "requests": { "cpu": "100m", "memory": "320Mi" },
+          "limits": { "memory": "768Mi" }
+        },
+        "network": { "hostNetwork": true, "mdns": true, "ipv6Required": true },
+        "privileges": { "capabilities": [], "runAsRoot": false, "fsGroup": 1000 },
+        "env": [
+          { "name": "REEVE_GATEWAY_URL", "from": "bootstrap:gatewayUrl" },
+          { "name": "REEVE_WORKLOAD_TOKEN", "from": "bootstrap:workloadToken" },
+          { "name": "REEVE_TRUSTED_CA_CERTIFICATES", "from": "bootstrap:trustedCaCertificates" },
+          { "name": "REEVE_SPEC_HASH", "from": "bootstrap:specHash" },
+          { "name": "REEVE_INSTANCE_ID", "from": "bootstrap:instanceId" },
+          { "name": "MATTER_THREAD_SOURCE", "from": "parameter:threadSource" },
+          { "name": "MATTER_THREAD_BORDER_ROUTER_URL", "from": "parameter:threadBorderRouterUrl" },
+          { "name": "MATTER_THREAD_PROXY_URL", "from": "parameter:threadBorderRouterProxyUrl" },
+          { "name": "MATTER_THREAD_PROXY_HEADER_NAME", "from": "parameter:threadBorderRouterProxyHeaderName" },
+          { "name": "MATTER_THREAD_PROXY_HEADER_VALUE", "from": "parameter:threadBorderRouterProxyHeaderValue" },
+          { "name": "MATTER_THREAD_SSH_HOST", "from": "parameter:threadBorderRouterSshHost" },
+          { "name": "MATTER_THREAD_SSH_PORT", "from": "parameter:threadBorderRouterSshPort" },
+          { "name": "MATTER_THREAD_SSH_USER", "from": "parameter:threadBorderRouterSshUser" },
+          { "name": "MATTER_THREAD_SSH_KEY", "from": "parameter:threadBorderRouterSshPrivateKey" },
+          { "name": "MATTER_THREAD_SSH_HOST_KEY", "from": "parameter:threadBorderRouterSshHostKey" },
+          { "name": "MATTER_THREAD_DATASET", "from": "parameter:threadDataset" },
+          { "name": "MATTER_MDNS_SCOPE", "from": "parameter:mdnsScope" },
+          { "name": "Matter__MdnsNetworkInterface", "from": "parameter:mdnsInterface" },
+          { "name": "Matter__MdnsNetworkSubnet", "from": "parameter:mdnsSubnet" },
+          { "name": "MATTER_ATTESTATION_MODE", "from": "parameter:attestationMode" },
+          { "name": "MATTER_CAPTURE_READ_PAYLOADS", "from": "parameter:captureReadPayloads" },
+          { "name": "MATTER_BLE_SOURCE", "from": "parameter:bluetoothSource" },
+          { "name": "MATTER_BLE_PROXY_ENDPOINT", "from": "parameter:bleProxyEndpoint" },
+          { "name": "MATTER_BLE_PROXY_TOKEN", "from": "parameter:bleProxyToken" },
+          { "name": "MATTER_BLE_PROXY_REQUIRE_TLS", "from": "parameter:bleProxyRequireTls" },
+          { "name": "MATTER_BLE_ESPHOME_HOST", "from": "parameter:esphomeRadioHost" },
+          { "name": "MATTER_BLE_ESPHOME_KEY", "from": "parameter:esphomeRadioKey" },
+          { "name": "MATTER_LOG_LEVEL", "from": "parameter:matterLogLevel" },
+          { "name": "NODE_OPTIONS", "from": "parameter:nodeOptions" },
+          { "name": "MATTER_SOFTWARE_UPDATE_CHECK", "from": "parameter:softwareUpdateCheck" }
+        ],
+        "volumes": [
+          {
+            "id": "ota-images",
+            "mountPath": "/var/lib/reeve-matter-ota",
+            "size": "256Mi",
+            "criticality": "cache",
+            "description": "Matter controller storage and firmware images downloaded from the CSA distributed compliance ledger; both rebuild on their own, the fabric itself lives in the plugin's store.",
+            "accessMode": "rwo"
+          }
+        ],
+        "health": {
+          "mode": "adapter-session",
+          "heartbeatSeconds": 30
+        },
+        "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" }, "apiSchema": "2" } },
+        "hostRequirements": [
+          { "kind": "multicast", "description": "mDNS on the host network, which is how Matter devices are discovered." }
+        ],
+        "parameters": [
+          {
+            "name": "threadSource",
+            "displayName": "Thread support",
+            "section": "Thread",
+            "type": "enum",
+            "required": false,
+            "default": "none",
+            "enumValues": [ "none", "dataset", "borderRouter", "borderRouterProxy", "borderRouterSsh" ],
+            "widget": "radio",
+            "enumLabels": { "none": "None / External hub", "dataset": "Plain dataset", "borderRouter": "OTBR REST API", "borderRouterProxy": "OTBR behind an authenticating proxy", "borderRouterSsh": "OTBR over SSH" },
+            "reveals": { "dataset": [ "Thread: dataset" ], "borderRouter": [ "Thread: border router" ], "borderRouterProxy": [ "Thread: reverse proxy" ], "borderRouterSsh": [ "Thread: SSH" ] },
+            "description": "Where the adapter gets your Thread network to give Thread devices at commissioning. None / External hub means no Reeve-managed source: a hub's border router forms the network, and you import it into Reeve with the hub's sharing code (Use a hub's Thread network). The other options are a pasted active dataset, your own border router's REST API, that API behind an authenticating reverse proxy, or ot-ctl over SSH; with any of them the import and forget actions are not offered. Devices already commissioned are reached over IP whatever this says."
+          },
+          {
+            "name": "threadDataset",
+            "displayName": "Thread active dataset (hex)",
+            "section": "Thread: dataset",
+            "type": "password",
+            "required": false,
+            "default": "",
+            "description": "Your Thread network's active operational dataset as hex, e.g. the output of 'ot-ctl dataset active -x'. It contains the network key: treat it as a password."
+          },
+          {
+            "name": "threadBorderRouterUrl",
+            "displayName": "Thread border router URL",
+            "section": "Thread: border router",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "The http:// or https:// address of your own Thread border router's ot-br-posix REST API, e.g. http://192.0.2.20:8081, or of a TLS-terminating reverse proxy in front of it that adds no authentication. An https:// certificate is checked against the system roots and the host's trusted CA list (Tls__TrustedCaCertificates). The adapter reads the Thread network from it and gives it to Thread devices at commissioning."
+          },
+          {
+            "name": "threadBorderRouterProxyUrl",
+            "displayName": "Proxy address (http:// or https://)",
+            "section": "Thread: reverse proxy",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "The http:// or https:// address of the authenticating reverse proxy in front of your border router's REST API, with an optional path prefix, e.g. https://otbr.example.net/otbr. An https:// certificate is checked against the system roots and the host's trusted CA list (Tls__TrustedCaCertificates). The adapter refuses to use it while OTBR behind an authenticating proxy is selected and this is empty."
+          },
+          {
+            "name": "threadBorderRouterProxyHeaderName",
+            "displayName": "Proxy header name",
+            "section": "Thread: reverse proxy",
+            "type": "text",
+            "required": false,
+            "default": "Authorization",
+            "description": "The one request header the proxy checks, e.g. Authorization or X-Api-Key. Host, Accept, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Keep-Alive and Proxy-Connection are refused."
+          },
+          {
+            "name": "threadBorderRouterProxyHeaderValue",
+            "displayName": "Proxy header value",
+            "section": "Thread: reverse proxy",
+            "type": "password",
+            "required": false,
+            "default": "",
+            "description": "The value sent in that header on every request, e.g. Bearer <token>, plain or from a secret provider. It is sent in clear over an http:// address. It must not be empty or contain a line break."
+          },
+          {
+            "name": "threadBorderRouterSshHost",
+            "displayName": "SSH host",
+            "section": "Thread: SSH",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "The host name or IP address of the machine that runs your Thread border router, e.g. otbr.example.net. The adapter refuses to use it while OTBR over SSH is selected and this is empty."
+          },
+          {
+            "name": "threadBorderRouterSshPort",
+            "displayName": "SSH port",
+            "section": "Thread: SSH",
+            "type": "integer",
+            "required": false,
+            "default": 22,
+            "description": "The port of the SSH server on the border router host."
+          },
+          {
+            "name": "threadBorderRouterSshUser",
+            "displayName": "SSH user",
+            "section": "Thread: SSH",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "The dedicated user whose authorized_keys entry forces the read-only ot-ctl wrapper, e.g. reeve-ot. The adapter refuses to use it while OTBR over SSH is selected and this is empty."
+          },
+          {
+            "name": "threadBorderRouterSshPrivateKey",
+            "displayName": "SSH private key",
+            "section": "Thread: SSH",
+            "type": "password",
+            "required": false,
+            "default": "",
+            "description": "An unencrypted dedicated private key (ed25519 recommended), plain or from a secret provider. A pasted key may lose its line breaks; the adapter rebuilds it. An encrypted key is refused."
+          },
+          {
+            "name": "threadBorderRouterSshHostKey",
+            "displayName": "SSH host key fingerprint",
+            "section": "Thread: SSH",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "The fingerprint of the router's ed25519 host key as ssh-keygen -lf prints it, e.g. SHA256:abc... Read it on the router's own console, not over the network. Required: the adapter never trusts a host key on first use."
+          },
+          {
+            "name": "mdnsScope",
+            "displayName": "Device discovery (mDNS)",
+            "section": "Network",
+            "type": "enum",
+            "required": false,
+            "default": "all",
+            "enumValues": [ "all", "interface", "subnet" ],
+            "widget": "radio",
+            "enumLabels": { "all": "All interfaces", "interface": "Via interface", "subnet": "Via subnet" },
+            "reveals": { "interface": [ "Network: interface" ], "subnet": [ "Network: subnet" ] },
+            "description": "Where Matter devices are discovered at runtime: every host interface, one named interface, or the interface holding an address in a subnet. Choose one on a multi-NIC or VLAN host."
+          },
+          {
+            "name": "mdnsInterface",
+            "displayName": "mDNS network interface",
+            "section": "Network: interface",
+            "type": "networkInterface",
+            "required": false,
+            "default": "",
+            "description": "The host interface Matter devices are discovered on, e.g. eth0. The adapter refuses to start without it while Via interface is selected."
+          },
+          {
+            "name": "mdnsSubnet",
+            "displayName": "mDNS subnet (CIDR)",
+            "section": "Network: subnet",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "An IPv4 or IPv6 subnet Matter devices are on, e.g. 192.0.2.0/24. The first interface holding an address in it is used for discovery; if none does at startup, the value is not a CIDR, or it is empty, the adapter refuses to start."
+          },
+          {
+            "name": "bluetoothSource",
+            "displayName": "Bluetooth support",
+            "section": "Bluetooth",
+            "type": "enum",
+            "required": false,
+            "default": "none",
+            "enumValues": [ "none", "bleProxy", "esphome" ],
+            "widget": "radio",
+            "enumLabels": { "none": "None", "bleProxy": "Reeve-BLE-Proxy", "esphome": "ESP32" },
+            "reveals": { "bleProxy": [ "Bluetooth: reeve-ble-proxy" ], "esphome": [ "Bluetooth: ESP32" ] },
+            "description": "The Bluetooth radio used to commission factory-fresh devices: none, a dongle lent by reeve-ble-proxy on another machine, or an ESP32 running ESPHome. Nothing else uses it."
+          },
+          {
+            "name": "bleProxyEndpoint",
+            "displayName": "Proxy address (ws:// or wss://)",
+            "section": "Bluetooth: reeve-ble-proxy",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "WebSocket address of a machine running reeve-ble-proxy that lends this adapter its radio, e.g. wss://desk-pc.example.net:8460. The adapter refuses to start without it while Reeve-BLE-Proxy is selected. Plain ws:// works, but sends the shared secret and the Bluetooth traffic in clear; 'Require TLS for the proxy' (bleProxyRequireTls) refuses it to any host but localhost, 127.x.x.x or [::1]."
+          },
+          {
+            "name": "bleProxyRequireTls",
+            "displayName": "Require TLS for the proxy",
+            "section": "Bluetooth: reeve-ble-proxy",
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "description": "Off by default: a plain ws:// address is dialled, and for a machine other than the adapter's own the adapter logs a warning, because the shared secret, the Bluetooth traffic of every commissioning and the advertisements the proxy hears then cross the network in clear. Turn this on to refuse that: the adapter does not dial a plain ws:// address that is not localhost, 127.x.x.x or [::1], Bluetooth commissioning stays off, and Repair says why, while everything else keeps working. wss:// and loopback ws:// are always dialled."
+          },
+          {
+            "name": "bleProxyToken",
+            "displayName": "Shared secret for the proxy",
+            "section": "Bluetooth: reeve-ble-proxy",
+            "type": "password",
+            "required": false,
+            "default": "",
+            "description": "The secret this adapter presents to reeve-ble-proxy — at least 32 characters, generated with 'openssl rand -hex 32'. The adapter refuses to start without it while Reeve-BLE-Proxy is selected."
+          },
+          {
+            "name": "esphomeRadioHost",
+            "displayName": "ESP32 address (host, or host:port)",
+            "section": "Bluetooth: ESP32",
+            "type": "text",
+            "required": false,
+            "default": "",
+            "description": "Address of an ESP32 running ESPHome's 'bluetooth_proxy: active: true', e.g. esp32-ble.example.net or 192.0.2.31:6053. The adapter refuses to start without it while ESP32 is selected. Matter commissioning over this path needs ESPHome 2026.6 or newer — older firmware still relays sensors and advertisements, but is expected to fail the BLE handshake, and the adapter warns about it at startup."
+          },
+          {
+            "name": "esphomeRadioKey",
+            "displayName": "Encryption key for the ESP32 (api: encryption: key:)",
+            "section": "Bluetooth: ESP32",
+            "type": "password",
+            "required": false,
+            "default": "",
+            "description": "That ESP32's own 'api: encryption: key:' value copied verbatim; empty is legal and leaves the link unauthenticated, which the adapter warns about on every connection."
+          },
+          {
+            "name": "captureReadPayloads",
+            "displayName": "Capture read payloads to the log (diagnostic)",
+            "section": "Commissioning and diagnostics",
+            "type": "enum",
+            "required": false,
+            "default": "false",
+            "enumValues": [ "false", "true" ],
+            "description": "Diagnostic that logs each attribute's decoded value once per adapter start — leave OFF, it writes real device state into the log."
+          },
+          {
+            "name": "matterLogLevel",
+            "displayName": "Matter log level (diagnostic)",
+            "section": "Commissioning and diagnostics",
+            "type": "enum",
+            "required": false,
+            "default": "notice",
+            "enumValues": [ "debug", "info", "notice", "warn", "error", "fatal" ],
+            "description": "Benign diagnostics use info. Debug is for one commissioning only: it logs commissioning options, and only the log redactor keeps key material out. The adapter warns on every start while debug is set."
+          },
+          {
+            "name": "nodeOptions",
+            "displayName": "Node.js runtime options",
+            "section": "Commissioning and diagnostics",
+            "type": "text",
+            "required": false,
+            "default": "--max-old-space-size-percentage=33",
+            "description": "Advanced Node.js options. The default sets V8 old space to 33% of the container memory limit."
+          },
+          {
+            "name": "attestationMode",
+            "displayName": "Device attestation mode",
+            "section": "Commissioning and diagnostics",
+            "type": "enum",
+            "required": false,
+            "default": "test",
+            "enumValues": [ "test", "production" ],
+            "description": "test accepts any device attestation so uncertified devices commission (default); production verifies certificates against the CSA DCL and needs outbound access."
+          },
+          {
+            "name": "softwareUpdateCheck",
+            "displayName": "Firmware update checks",
+            "section": "Commissioning and diagnostics",
+            "type": "enum",
+            "required": false,
+            "default": "automatic",
+            "enumValues": [ "automatic", "off" ],
+            "description": "automatic asks the CSA ledger in the background whether the commissioned devices have newer firmware, which tells that server what is in this fabric (default); off stops those requests, and the firmware section then stays empty until an operator runs a check from the update flow. Neither setting ever installs anything on its own."
+          },
+          {
+            "name": "nodeSelector",
+            "displayName": "Node pin (optional)",
+            "section": "Placement",
+            "type": "nodeSelector",
+            "required": false,
+            "default": "",
+            "description": "Pin the single replica to one node as key=value, e.g. kubernetes.io/hostname=<node-name>, when only that node sits on the network your Matter devices are on."
+          }
+        ]
+      }
+    ]
+  }
+}

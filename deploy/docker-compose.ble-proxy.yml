@@ -1,0 +1,20 @@
+services:
+  ble-proxy:
+    image: ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy:1.0.0
+    restart: unless-stopped
+
+    network_mode: host
+
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+
+    environment:
+      - REEVE_BLE_PROXY_TOKEN=${REEVE_BLE_PROXY_TOKEN:?set REEVE_BLE_PROXY_TOKEN (openssl rand -hex 32)}
+      - REEVE_BLE_PROXY_PORT=${REEVE_BLE_PROXY_PORT:-8460}
+      - REEVE_BLE_PROXY_HOST=${REEVE_BLE_PROXY_HOST:-0.0.0.0}
+      - REEVE_BLE_PROXY_HCI
+      - REEVE_BLE_PROXY_TLS_CERT
+      - REEVE_BLE_PROXY_TLS_KEY
+      - REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS
+      - REEVE_BLE_PROXY_RADIO_TIMEOUT_MS

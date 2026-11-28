@@ -1,0 +1,10 @@
+{
+  "packFormat": 1,
+  "name": "mini",
+  "version": "1",
+  "vendorId": 65525,
+  "zap": [
+    "a.xml"
+  ],
+  "bindings": []
+}

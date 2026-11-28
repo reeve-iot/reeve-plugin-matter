@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reeve-iot/reeve-plugin-matter/main/src/Reeve.Plugins.Matter/VendorPacks/vendor-pack.schema.json",
+  "title": "Reeve Matter vendor pack manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["packFormat", "name", "version", "vendorId", "zap", "bindings"],
+  "properties": {
+    "packFormat": { "type": "integer", "const": 1 },
+    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}(?!\\n)$" },
+    "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "vendorId": { "type": "integer", "minimum": 1, "maximum": 65524 },
+    "zap": {
+      "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/relativePath" }
+    },
+    "profiles": { "$ref": "#/$defs/profiles" },
+    "bindings": { "type": "array", "items": { "$ref": "#/$defs/binding" } }
+  },
+  "$defs": {
+    "relativePath": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)(?!.*:)[A-Za-z0-9._/-]{1,200}(?!\\n)$" },
+    "identifier": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,127}(?!\\n)$" },
+    "token": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(_[a-z0-9]+)*(?!\\n)$" },
+    "tableValue": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+    "safeNumber": { "type": "number", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+    "range": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/safeNumber" } },
+    "profiles": {
+      "type": "object", "additionalProperties": false, "required": ["selector", "entries"],
+      "properties": {
+        "selector": {
+          "type": "object", "additionalProperties": false, "required": ["cluster", "attribute"],
+          "properties": { "cluster": { "$ref": "#/$defs/identifier" }, "attribute": { "$ref": "#/$defs/identifier" } }
+        },
+        "entries": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9]{1,20}(?!\\n)$" },
+          "additionalProperties": { "$ref": "#/$defs/profile" }
+        }
+      }
+    },
+    "profile": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sku": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "tables": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "$ref": "#/$defs/table" }
+        },
+        "labels": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/token" },
+          "additionalProperties": { "type": "string", "maxLength": 64 }
+        }
+      }
+    },
+    "table": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": { "allOf": [{ "$ref": "#/$defs/token" }, { "not": { "const": "none" } }] },
+      "additionalProperties": {
+        "oneOf": [
+          { "$ref": "#/$defs/tableValue" },
+          { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/tableValue" } }
+        ]
+      }
+    },
+    "binding": {
+      "type": "object", "additionalProperties": false, "required": ["canonical", "cluster", "command"],
+      "not": { "required": ["table", "scale"] },
+      "properties": {
+        "canonical": { "type": "string", "maxLength": 64, "pattern": "^[a-z]+\\.[A-Za-z]+(?!\\n)$" },
+        "cluster": { "$ref": "#/$defs/identifier" },
+        "table": { "$ref": "#/$defs/identifier" },
+        "scale": {
+          "type": "object", "additionalProperties": false, "required": ["canonical", "device"],
+          "properties": { "canonical": { "$ref": "#/$defs/range" }, "device": { "$ref": "#/$defs/range" } }
+        },
+        "command": {
+          "type": "object", "additionalProperties": false, "required": ["name", "fields"],
+          "properties": {
+            "name": { "$ref": "#/$defs/identifier" },
+            "fields": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/identifier" },
+              "additionalProperties": {
+                "type": ["number", "boolean", "string"], "minimum": -9007199254740991, "maximum": 9007199254740991
+              }
+            }
+          }
+        },
+        "state": {
+          "type": "object", "additionalProperties": false, "required": ["attribute"],
+          "properties": { "attribute": { "$ref": "#/$defs/identifier" } }
+        },
+        "clear": {
+          "type": "object", "additionalProperties": false, "required": ["command"],
+          "properties": {
+            "command": { "$ref": "#/$defs/identifier" },
+            "fields": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/identifier" },
+              "additionalProperties": {
+                "type": ["number", "boolean", "string"], "minimum": -9007199254740991, "maximum": 9007199254740991
+              }
+            },
+            "state": {
+              "oneOf": [
+                { "$ref": "#/$defs/tableValue" },
+                { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/tableValue" } }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+<configurator>
+  <struct name="AcmeEffectConfig">
+    <cluster code="0xFC10"/>
+    <item fieldId="0" name="Mode" type="int8u"/>
+    <item fieldId="1" name="Colors" type="array" entryType="int32u" optional="true"/>
+  </struct>
+  <cluster manufacturerCode="0xFFF1">
+    <name>AcmeEffects</name><code>0xFC10</code>
+    <attribute side="server" code="0x0000" type="int32u">ActiveEffect</attribute>
+    <attribute side="server" code="0x0001" type="boolean">MusicOn</attribute>
+    <attribute side="server" code="0x0002" type="int32u">MusicEffect</attribute>
+    <command source="client" code="0x00" name="StartEffect" optional="false">
+      <arg name="Effect" type="int32u"/>
+      <arg name="Transition" type="int16u" optional="true"/>
+    </command>
+    <command source="client" code="0x01" name="SetSpeed" optional="false">
+      <arg name="Speed" type="int8u"/>
+    </command>
+    <command source="client" code="0x02" name="SetSegments" optional="true">
+      <arg name="Segments" type="AcmeEffectConfig" array="true"/>
+    </command>
+    <command source="client" code="0x03" name="StopEffect" optional="false">
+    </command>
+    <command source="client" code="0x04" name="SetMusic" optional="false">
+      <arg name="On" type="boolean"/>
+      <arg name="EffectId" type="int32u" optional="true"/>
+    </command>
+  </cluster>
+</configurator>

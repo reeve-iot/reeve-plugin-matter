@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+
+ARG NODE_IMAGE=node:26-slim
+
+FROM ${NODE_IMAGE} AS builder
+WORKDIR /build
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+RUN test -f node_modules/@stoprocent/noble/build/Release/noble.node \
+ && test -d node_modules/@stoprocent/bluetooth-hci-socket \
+ && echo "BLE native bindings present"
+
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+RUN npm prune --omit=dev \
+ && rm -rf node_modules/usb node_modules/@types/w3c-web-usb \
+ && rmdir --ignore-fail-on-non-empty node_modules/@types \
+ && test ! -e node_modules/usb
+
+COPY scripts ./scripts
+RUN node scripts/third-party-notices.ts reeve-ble-proxy THIRD-PARTY-NOTICES.md --node-modules node_modules
+
+FROM ${NODE_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.title="Reeve BLE proxy" \
+      org.opencontainers.image.description="Bluetooth LE radio proxy for the Reeve Matter adapter." \
+      org.opencontainers.image.source="https://github.com/reeve-iot/reeve-plugin-matter" \
+      org.opencontainers.image.licenses="MIT"
+
+COPY --from=repo LICENSE /usr/share/licenses/reeve/LICENSE
+
+ARG APP_VERSION=0.0.0
+ENV REEVE_APP_VERSION=${APP_VERSION}
+ENV NODE_ENV=production
+
+WORKDIR /app
+COPY --from=builder /build/node_modules ./node_modules
+COPY --from=builder /build/dist ./dist
+COPY package.json ./
+COPY --from=builder /build/THIRD-PARTY-NOTICES.md ./
+
+RUN --mount=type=bind,from=repo,source=tools/third-party-notices/os-packages.sh,target=/tmp/os-packages.sh \
+    apt-get update \
+ && apt-get install -y --no-install-recommends tini \
+ && sh /tmp/os-packages.sh /usr/share/doc/reeve/OS-PACKAGES.md \
+ && rm -rf /var/lib/apt/lists/*
+RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+
+ENTRYPOINT ["/usr/bin/tini", "--", "node", "dist/bleProxyMain.js"]

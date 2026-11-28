@@ -1,0 +1,935 @@
+using System.Globalization;
+using System.Text.Json;
+using Reeve.Contracts.Devices.Canonical;
+
+namespace Reeve.Plugins.Matter;
+
+public readonly record struct WithheldValue(string Key, WithheldReason Reason);
+
+public enum WithheldReason
+{
+    RefusedMidRun,
+
+    NothingSelected,
+}
+
+public static class MatterCommandTranslator
+{
+    private const uint AttrOnOff = 0x0000;
+
+    private const uint AttrCurrentLevel = 0x0000;
+
+    private const uint AttrColorControlCurrentHue        = 0x0000;
+    private const uint AttrColorControlCurrentSaturation = 0x0001;
+    private const uint AttrColorTemperatureMireds = 0x0007;
+    private const uint AttrCurrentX = 0x0003;
+    private const uint AttrCurrentY = 0x0004;
+
+    private const uint AttrOccupiedCoolingSetpoint = 0x0011;
+    private const uint AttrOccupiedHeatingSetpoint = 0x0012;
+    private const uint AttrSystemMode = 0x001C;
+
+    private const uint AttrKeypadLockout = 0x0001;
+    private const int KeypadLockoutNone = 0;
+    private const int KeypadLockoutDefaultLevel = 1;
+
+    private const uint AttrTargetPositionLiftPercent100ths = 0x000B;
+    private const uint AttrTargetPositionTiltPercent100ths = 0x000C;
+
+    private const uint AttrDoorLockTargetState = 0x0000;
+
+    private const uint AttrFanMode = 0x0000;
+    private const uint AttrFanPercentSetting = 0x0002;
+    private const uint AttrFanAirflowDirection = 0x000B;
+
+    private const uint AttrValveTargetState = 0x0001;
+
+    private const int ZclLevelMax = 254;
+
+    private const double CentiDegreePerDegree = 100.0;
+
+    internal static readonly IReadOnlyDictionary<string, byte> SystemModeWire =
+        new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
+        {
+            [ClimateModeTokens.SystemOff] = 0,
+            [ClimateModeTokens.Auto] = 1,
+            [ClimateModeTokens.Cool] = 3,
+            [ClimateModeTokens.Heat] = 4,
+            [ClimateModeTokens.FanOnly] = 7,
+            [ClimateModeTokens.Dry] = 8,
+        };
+
+    internal static readonly IReadOnlyDictionary<string, byte> FanModeWire =
+        new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
+        {
+            [FanModeTokens.Stopped] = 0,
+            [FanModeTokens.Low] = 1,
+            [FanModeTokens.Medium] = 2,
+            [FanModeTokens.High] = 3,
+            [FanModeTokens.Auto] = 5,
+        };
+
+    internal const int LockTargetLockDoor = 0;
+    internal const int LockTargetUnlockDoor = 1;
+    internal const int LockTargetUnboltDoor = 2;
+
+    internal static readonly IReadOnlyDictionary<string, byte> CoverMotionWire =
+        new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
+        {
+            [CoverStateTokens.Open] = 0,
+            [CoverStateTokens.Close] = 1,
+            [CoverStateTokens.Stop] = 2,
+        };
+
+    private static readonly IReadOnlyDictionary<string, byte> FanDirectionWire =
+        new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
+        {
+            [FanDirectionTokens.Forward] = 0,
+            [FanDirectionTokens.Reverse] = 1,
+        };
+
+    private static bool TryMapToken(IReadOnlyDictionary<string, byte> map, string rawToken, out byte wire)
+        => map.TryGetValue(rawToken.Trim(), out wire);
+
+    private const byte ValveTargetStateOpen = 1;
+    private const byte ValveTargetStateClosed = 0;
+
+    private const uint AttrWindowCoveringMotion = 0x0001;
+
+    public readonly record struct ClusterWrite(uint ClusterId, uint AttributeId, string ValueJson);
+
+    private const uint ThermostatFeatureMapHeat = 0x01;
+    private const uint ThermostatFeatureMapCool = 0x02;
+
+    public static IReadOnlyList<ClusterWrite> Translate(DeviceCommand command)
+        => Translate(command, null);
+
+    public static IReadOnlyList<ClusterWrite> Translate(
+        DeviceCommand command,
+        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var writes = new List<ClusterWrite>(command.Values.Count);
+
+        switch (command.DeviceType)
+        {
+            case DeviceType.Light:
+                TranslateLight(command, writes);
+                break;
+            case DeviceType.Switch:
+            case DeviceType.Outlet:
+                TranslateChannels(command, writes);
+                break;
+            case DeviceType.Lock:
+                TranslateLock(command, writes, deviceSnapshot);
+                break;
+            case DeviceType.Cover:
+                TranslateCover(command, writes);
+                break;
+            case DeviceType.Climate:
+                TranslateClimate(command, writes, deviceSnapshot);
+                break;
+            case DeviceType.Fan:
+                TranslateFan(command, writes);
+                break;
+            case DeviceType.Valve:
+                TranslateValve(command, writes);
+                break;
+            case DeviceType.Camera:
+                TranslateCamera(command, writes, deviceSnapshot);
+                break;
+
+            default:
+                break;
+        }
+
+        return writes;
+    }
+
+    public static IReadOnlyCollection<uint> ClustersConsultedBy(
+        DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var probe = new MatterSnapshotProbe(snapshot);
+        Translate(command, probe);
+        TranslateInvokes(command, probe);
+        ColorIsTemperatureOnly(command, probe);
+        return probe.Consulted;
+    }
+
+    public static bool ColorIsTemperatureOnly(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (snapshot is null || !TryGetColor(command, "light.color", out _)) return false;
+
+        if (!snapshot.TryGetValue(MatterClusterMapper.ClusterColorControl, out var colorControlJson)
+            || string.IsNullOrEmpty(colorControlJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(colorControlJson);
+            if (!doc.RootElement.TryGetProperty(
+                    MatterClusterMapper.ColorControlFeatureMapAttrDecimalKey, out var featureMapElement)
+                || !featureMapElement.TryGetUInt32(out var featureMap))
+            {
+                return false;
+            }
+
+            return (featureMap
+                    & (MatterClusterMapper.ColorControlFeatureMapHS | MatterClusterMapper.ColorControlFeatureMapXY)) == 0
+                && (featureMap & MatterClusterMapper.ColorControlFeatureMapCT) != 0;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    public static bool ReachesTheWire(
+        DeviceType deviceType,
+        DeviceCommandValue value,
+        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+    {
+        var single = new DeviceCommand(deviceType, [value]);
+        return Translate(single, deviceSnapshot).Count > 0 || TranslateInvokes(single, deviceSnapshot).Count > 0;
+    }
+
+    public readonly record struct ClusterInvoke(uint ClusterId, uint CommandId, string CommandJson);
+
+    private const uint CommandChangeToMode = 0x00;
+    internal const uint CommandOperationalPause  = 0x00;
+    private const uint CommandOperationalResume = 0x03;
+    internal const uint CommandOperationalGoHome = 0x80;
+    private const uint CommandIdentify = 0x00;
+    private const int IdentifySeconds = 15;
+
+    private const string VacuumCommandKey = "vacuum.command";
+    private const string VacuumFanSpeedKey = "vacuum.fanSpeed";
+    private const string VacuumSelectedAreasKey = "vacuum.selectedAreas";
+    private const uint CommandSelectAreas = 0x00;
+
+    public static IReadOnlyList<ClusterInvoke> TranslateInvokes(
+        DeviceCommand command,
+        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        => PlanInvokes(command, deviceSnapshot).Invokes;
+
+    public static IReadOnlyList<WithheldValue> ValuesWithheldFromTheWire(
+        DeviceCommand command,
+        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        => PlanInvokes(command, deviceSnapshot).Withheld;
+
+    private static (IReadOnlyList<ClusterInvoke> Invokes, IReadOnlyList<WithheldValue> Withheld) PlanInvokes(
+        DeviceCommand command,
+        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (command.DeviceType == DeviceType.Valve)
+        {
+            return (TranslateValveInvokes(command), []);
+        }
+
+        if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
+        {
+            return ([], []);
+        }
+
+        var verbToken = command.Values
+            .Where(value => string.Equals(value.Key, VacuumCommandKey, StringComparison.Ordinal))
+            .Select(value => value.TokenValue?.Trim())
+            .FirstOrDefault(token => token is not null);
+        var haltsToIdle = verbToken == VacuumCommandTokens.Stop;
+        var staysMidRun = verbToken is not null && LeavesTheRobotMidRun(verbToken, deviceSnapshot);
+
+        var invokes = new List<ClusterInvoke>(command.Values.Count);
+        var withheld = new List<WithheldValue>();
+
+        foreach (var value in command.Values)
+        {
+            if (string.Equals(value.Key, VacuumCommandKey, StringComparison.Ordinal) &&
+                value.TokenValue is { } verb)
+            {
+                var invoke = TranslateVacuumVerb(verb.Trim(), deviceSnapshot);
+                if (invoke is not null) invokes.Add(invoke.Value);
+            }
+            else if (string.Equals(value.Key, VacuumSelectedAreasKey, StringComparison.Ordinal) &&
+                     value.TokensValue is { } rooms)
+            {
+                if (staysMidRun)
+                {
+                    withheld.Add(new WithheldValue(value.Key, WithheldReason.RefusedMidRun));
+                    continue;
+                }
+
+                if (verbToken is not null && rooms.Count == 0)
+                {
+                    withheld.Add(new WithheldValue(value.Key, WithheldReason.NothingSelected));
+                    continue;
+                }
+
+                var invoke = TranslateRoomSelection(rooms, deviceSnapshot);
+                if (invoke is not null) invokes.Add(invoke.Value);
+            }
+            else if (string.Equals(value.Key, VacuumFanSpeedKey, StringComparison.Ordinal) &&
+                     value.TextValue is { } label)
+            {
+                if (staysMidRun)
+                {
+                    withheld.Add(new WithheldValue(value.Key, WithheldReason.RefusedMidRun));
+                    continue;
+                }
+
+                var mode = MatterStateTranslator.FindModeOrdinalByLabel(
+                    deviceSnapshot, MatterClusterMapper.ClusterRvcCleanMode, label);
+                if (mode is not null)
+                {
+                    invokes.Add(new ClusterInvoke(
+                        MatterClusterMapper.ClusterRvcCleanMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
+                }
+            }
+        }
+
+        var ordered = invokes.OrderBy(invoke => invoke.ClusterId switch
+        {
+            MatterClusterMapper.ClusterServiceArea => 0,
+            MatterClusterMapper.ClusterRvcCleanMode => 1,
+            _ => 2,
+        });
+
+        if (haltsToIdle)
+        {
+            ordered = ordered.OrderBy(invoke => invoke.ClusterId is MatterClusterMapper.ClusterServiceArea
+                or MatterClusterMapper.ClusterRvcCleanMode ? 1 : 0);
+        }
+
+        return (ordered.ToArray(), withheld);
+    }
+
+    private static bool LeavesTheRobotMidRun(string verb, IReadOnlyDictionary<uint, string> snapshot) =>
+        verb is VacuumCommandTokens.Pause or VacuumCommandTokens.ReturnToBase ||
+        (verb == VacuumCommandTokens.Start && MatterStateTranslator.IsVacuumPaused(snapshot));
+
+    private static ClusterInvoke? TranslateRoomSelection(
+        IReadOnlyList<string> rooms, IReadOnlyDictionary<uint, string> snapshot)
+    {
+        if (!snapshot.TryGetValue(MatterClusterMapper.ClusterServiceArea, out var serviceAreaJson))
+        {
+            return null;
+        }
+
+        var ids = MatterServiceAreas.Read(serviceAreaJson).IdsFor(rooms);
+        return ids is null
+            ? null
+            : new ClusterInvoke(
+                MatterClusterMapper.ClusterServiceArea, CommandSelectAreas,
+                $"{{\"0\":[{string.Join(",", ids)}]}}");
+    }
+
+    private static ClusterInvoke? TranslateVacuumVerb(string verb, IReadOnlyDictionary<uint, string> snapshot)
+    {
+        switch (verb)
+        {
+            case VacuumCommandTokens.Start:
+                if (MatterStateTranslator.IsVacuumPaused(snapshot))
+                {
+                    return new ClusterInvoke(
+                        MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalResume, "{}");
+                }
+
+                return ChangeToTaggedMode(snapshot, MatterStateTranslator.RvcRunModeTagCleaning);
+
+            case VacuumCommandTokens.Stop:
+                return ChangeToTaggedMode(snapshot, MatterStateTranslator.RvcRunModeTagIdle);
+
+            case VacuumCommandTokens.Pause:
+                return new ClusterInvoke(
+                    MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalPause, "{}");
+
+            case VacuumCommandTokens.ReturnToBase:
+                return new ClusterInvoke(
+                    MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalGoHome, "{}");
+
+            case VacuumCommandTokens.Locate:
+                return new ClusterInvoke(
+                    MatterClusterMapper.ClusterIdentify, CommandIdentify, $"{{\"0\":{IdentifySeconds}}}");
+
+            default:
+                return null;
+        }
+    }
+
+    private static ClusterInvoke? ChangeToTaggedMode(IReadOnlyDictionary<uint, string> snapshot, int tag)
+    {
+        var mode = MatterStateTranslator.FindModeOrdinalByTag(
+            snapshot, MatterClusterMapper.ClusterRvcRunMode, tag);
+        return mode is null
+            ? null
+            : new ClusterInvoke(MatterClusterMapper.ClusterRvcRunMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}");
+    }
+
+    private static void TranslateLight(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, "light.isOn", out var isOn))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
+        }
+
+        if (TryGetNumber(command, "light.brightness", out var brightnessPct))
+        {
+            if (brightnessPct <= 0)
+            {
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(false)));
+            }
+            else
+            {
+                var level = Math.Max(1, PercentToZclLevel(brightnessPct));
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterLevelControl, AttrCurrentLevel, Int(level)));
+            }
+        }
+
+        if (TryGetNumber(command, "light.colorTemperature", out var kelvin) && kelvin > 0)
+        {
+            var mireds = KelvinToMireds(kelvin);
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorTemperatureMireds, Int(mireds)));
+        }
+
+        if (TryGetColor(command, "light.color", out var color))
+        {
+            if (color.Model == ColorModel.HueSaturation && color.Hue.HasValue && color.Saturation.HasValue)
+            {
+                var zclHue = (int)Math.Round(color.Hue.Value / 360.0 * 254.0);
+                var zclSat = (int)Math.Round(color.Saturation.Value / 100.0 * 254.0);
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorControlCurrentHue, Int(Math.Clamp(zclHue, 0, 254))));
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorControlCurrentSaturation, Int(Math.Clamp(zclSat, 0, 254))));
+            }
+            else
+            {
+                var (x, y) = RgbToMatterXy(color);
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentX, Int(x)));
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentY, Int(y)));
+            }
+        }
+    }
+
+    private static void TranslateChannels(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        bool? target = null;
+        foreach (var value in command.Values)
+        {
+            if (value.Kind != CapabilityKind.Toggle || value.BoolValue is not { } isOn
+                || !CanonicalPropertyKey.TryParse(value.Key, out _, out var channel, out _))
+                continue;
+
+            if (channel is not (0 or 1))
+                throw new MatterCommandNotTranslatableException(
+                    $"'{value.Key}' addresses channel {channel}, which this single on/off endpoint does not have; nothing was sent.");
+            target ??= isOn;
+        }
+
+        if (target is { } on) writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(on)));
+    }
+
+    private static void TranslateLock(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? deviceSnapshot)
+    {
+        if (!TryGetToken(command, "lock.lockState", out var token)) return;
+        var target = token.Trim();
+
+        if (target.Equals(LockStateTokens.Locked, StringComparison.OrdinalIgnoreCase))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterDoorLock, AttrDoorLockTargetState, Int(LockTargetLockDoor)));
+            return;
+        }
+
+        var unlatch = target.Equals(LockStateTokens.Unlatched, StringComparison.OrdinalIgnoreCase);
+        if (!unlatch && !target.Equals(LockStateTokens.Unlocked, StringComparison.OrdinalIgnoreCase)) return;
+
+        string? doorLockJson = null;
+        deviceSnapshot?.TryGetValue(MatterClusterMapper.ClusterDoorLock, out doorLockJson);
+        if (MatterClusterMapper.DoorLockUnbolts(doorLockJson) is not { } unbolts) return;
+
+        if (unlatch && !unbolts)
+            throw new MatterCommandNotTranslatableException(
+                "This lock has no Unbolting feature, so it cannot pull the latch apart from unlocking; nothing was sent.");
+
+        var wire = unlatch || !unbolts ? LockTargetUnlockDoor : LockTargetUnboltDoor;
+        writes.Add(new ClusterWrite(MatterClusterMapper.ClusterDoorLock, AttrDoorLockTargetState, Int(wire)));
+    }
+
+    private static void TranslateCover(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetToken(command, "cover.state", out var token) &&
+            TryMapToken(CoverMotionWire, token, out var wire))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterWindowCovering, AttrWindowCoveringMotion, Int(wire)));
+        }
+
+        if (TryGetNumber(command, "cover.position", out var positionPct))
+        {
+            var clamped = Math.Clamp(positionPct, 0, 100);
+            var lift100ths = (int)Math.Round((100 - clamped) * 100, MidpointRounding.AwayFromZero);
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterWindowCovering, AttrTargetPositionLiftPercent100ths, Int(lift100ths)));
+        }
+
+        if (TryGetNumber(command, "cover.tiltPercent", out var tiltPct))
+        {
+            var clampedTilt = Math.Clamp(tiltPct, 0, 100);
+            var tilt100ths = (int)Math.Round((100 - clampedTilt) * 100, MidpointRounding.AwayFromZero);
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterWindowCovering, AttrTargetPositionTiltPercent100ths, Int(tilt100ths)));
+        }
+    }
+
+    private static void TranslateClimate(
+        DeviceCommand command,
+        List<ClusterWrite> writes,
+        IReadOnlyDictionary<uint, string>? snapshot = null)
+    {
+        if (TryGetToken(command, "climate.mode", out var mode) &&
+            TryMapToken(SystemModeWire, mode, out var modeWire))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrSystemMode, Int(modeWire)));
+        }
+
+        if (TryGetNumber(command, "climate.targetTemperature", out var targetC))
+        {
+            var targetAttr = ResolveTargetSetpointAttr(snapshot);
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, targetAttr, Int(CelsiusToCentiDegrees(targetC))));
+        }
+
+        if (TryGetNumber(command, "climate.heatingSetpoint", out var heatingC))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrOccupiedHeatingSetpoint, Int(CelsiusToCentiDegrees(heatingC))));
+        }
+
+        if (TryGetNumber(command, "climate.coolingSetpoint", out var coolingC))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrOccupiedCoolingSetpoint, Int(CelsiusToCentiDegrees(coolingC))));
+        }
+
+        if (TryGetToken(command, "climate.childLock", out var childLock))
+        {
+            if (childLock == ChildLockTokens.Unlocked)
+            {
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostatUserInterfaceConfiguration, AttrKeypadLockout, Int(KeypadLockoutNone)));
+            }
+            else if (childLock == ChildLockTokens.Locked)
+            {
+                var held = TryReadSnapshotNumber(snapshot, MatterClusterMapper.ClusterThermostatUserInterfaceConfiguration, "1");
+                var level = held is > 0 ? (int)held.Value : KeypadLockoutDefaultLevel;
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostatUserInterfaceConfiguration, AttrKeypadLockout, Int(level)));
+            }
+        }
+    }
+
+    internal static bool TargetSetpointIsCooling(IReadOnlyDictionary<uint, string>? snapshot)
+        => ResolveTargetSetpointAttr(snapshot) == AttrOccupiedCoolingSetpoint;
+
+    internal static bool TargetSetpointIsCooling(JsonElement thermostat)
+        => ResolveTargetSetpointAttr(thermostat) == AttrOccupiedCoolingSetpoint;
+
+    private static uint ResolveTargetSetpointAttr(IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (snapshot is null ||
+            !snapshot.TryGetValue(MatterClusterMapper.ClusterThermostat, out var thermostatJson) ||
+            string.IsNullOrEmpty(thermostatJson))
+        {
+            return AttrOccupiedHeatingSetpoint;
+        }
+
+        try
+        {
+            using var doc = MatterStateTranslator.ParseCounted(thermostatJson);
+            return ResolveTargetSetpointAttr(doc.RootElement);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return AttrOccupiedHeatingSetpoint;
+        }
+    }
+
+    private static uint ResolveTargetSetpointAttr(JsonElement root)
+    {
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return AttrOccupiedHeatingSetpoint;
+
+        uint featureMap = 0;
+        if (root.TryGetProperty("65532", out var fmEl))
+        {
+            if (!fmEl.TryGetUInt32(out featureMap))
+            {
+                if (fmEl.TryGetDouble(out var d) && d >= 0 && d <= uint.MaxValue)
+                    featureMap = (uint)d;
+            }
+        }
+
+        bool supportsHeat = (featureMap & ThermostatFeatureMapHeat) != 0;
+        bool supportsCool = (featureMap & ThermostatFeatureMapCool) != 0;
+
+        if (supportsHeat && !supportsCool)
+            return AttrOccupiedHeatingSetpoint;
+        if (supportsCool && !supportsHeat)
+            return AttrOccupiedCoolingSetpoint;
+
+        if (supportsHeat && supportsCool &&
+            root.TryGetProperty("28", out var modeEl) && modeEl.TryGetInt32(out var modeOrdinal))
+        {
+            return (modeOrdinal == 3 || modeOrdinal == 6)
+                ? AttrOccupiedCoolingSetpoint
+                : AttrOccupiedHeatingSetpoint;
+        }
+
+        return AttrOccupiedHeatingSetpoint;
+    }
+
+    private static void TranslateFan(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, "fan.isOn", out var isOn))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(isOn ? (byte)4 : (byte)0)));
+        }
+
+        if (TryGetToken(command, "fan.fanMode", out var token) &&
+            TryMapToken(FanModeWire, token, out var wire))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(wire)));
+        }
+
+        if (TryGetNumber(command, "fan.percent", out var percent))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanPercentSetting, Int(PercentToFanPercent(percent))));
+        }
+
+        if (TryGetToken(command, "fan.direction", out var directionToken) &&
+            FanDirectionWire.TryGetValue(directionToken, out var directionWire))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanAirflowDirection, Int(directionWire)));
+        }
+    }
+
+    private static void TranslateValve(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, "valve.isOpen", out var isOpen))
+        {
+            var target = isOpen ? ValveTargetStateOpen : ValveTargetStateClosed;
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveTargetState, Int(target)));
+        }
+    }
+
+    private const uint CommandValveOpen = 0x00;
+    private const uint CommandValveClose = 0x01;
+    private const string ValveOpenFieldTargetLevel = "1";
+
+    private static IReadOnlyList<ClusterInvoke> TranslateValveInvokes(DeviceCommand command)
+    {
+        if (!TryGetNumber(command, "valve.position", out var percent)) return [];
+
+        var level = (int)Math.Clamp(Math.Round(percent, MidpointRounding.AwayFromZero), 0, 100);
+        return level == 0
+            ? [new ClusterInvoke(MatterClusterMapper.ClusterValveConfigurationAndControl, CommandValveClose, "{}")]
+            : [new ClusterInvoke(
+                MatterClusterMapper.ClusterValveConfigurationAndControl, CommandValveOpen,
+                $"{{\"{ValveOpenFieldTargetLevel}\":{level}}}")];
+    }
+
+    private const uint AttrCameraHdrModeEnabled = 0x000D;
+    private const uint AttrCameraSoftRecordingPrivacy = 0x0013;
+    private const uint AttrCameraSoftLivestreamPrivacy = 0x0014;
+    private const uint AttrCameraNightVision = 0x0016;
+    private const uint AttrCameraNightVisionIllum = 0x0017;
+    private const uint AttrCameraSpeakerMuted = 0x0019;
+    private const uint AttrCameraSpeakerVolumeLevel = 0x001A;
+    private const uint AttrCameraMicrophoneMuted = 0x001D;
+    private const uint AttrCameraMicrophoneVolumeLevel = 0x001E;
+    private const uint AttrCameraMicrophoneAgcEnabled = 0x0021;
+    private const uint AttrCameraImageRotation = 0x0022;
+    private const uint AttrCameraImageFlipHorizontal = 0x0023;
+    private const uint AttrCameraImageFlipVertical = 0x0024;
+    private const uint AttrCameraLocalVideoRecording = 0x0025;
+    private const uint AttrCameraLocalSnapshotRecording = 0x0026;
+    private const uint AttrCameraStatusLightEnabled = 0x0027;
+    private const uint AttrZoneSensitivity = 0x0005;
+    private const uint AttrChimeEnabled = 0x0002;
+    private const uint AttrChimeSelected = 0x0001;
+
+    internal const uint AttrPtzMptzPosition = 0x0000;
+    internal const uint AttrPtzMptzPresets = 0x0002;
+    private const string PtzWireFieldPan = "0";
+    private const string PtzWireFieldTilt = "1";
+    private const string PtzWireFieldZoom = "2";
+
+    private static readonly IReadOnlyDictionary<string, int> NightVisionWire = new Dictionary<string, int>(
+        StringComparer.OrdinalIgnoreCase)
+    {
+        [TriStateAutoTokens.Off] = 0,
+        [TriStateAutoTokens.On] = 1,
+        [TriStateAutoTokens.Auto] = 2,
+    };
+
+    private static void TranslateCamera(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        const uint av = MatterClusterMapper.ClusterCameraAvStreamManagement;
+        const uint ptz = MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement;
+
+        AddTriState("camera.nightVision", AttrCameraNightVision);
+        AddTriState("camera.nightVisionIllumination", AttrCameraNightVisionIllum);
+
+        AddToggle(av, "camera.livestreamPrivacy", AttrCameraSoftLivestreamPrivacy);
+        AddToggle(av, "camera.recordingPrivacy", AttrCameraSoftRecordingPrivacy);
+        AddToggle(av, "camera.microphoneMuted", AttrCameraMicrophoneMuted);
+        AddToggle(av, "camera.speakerMuted", AttrCameraSpeakerMuted);
+        AddToggle(av, "camera.recording", AttrCameraLocalVideoRecording);
+        AddToggle(av, "camera.snapshotRecording", AttrCameraLocalSnapshotRecording);
+        AddToggle(av, "camera.hdrMode", AttrCameraHdrModeEnabled);
+        AddToggle(av, "camera.imageFlipHorizontal", AttrCameraImageFlipHorizontal);
+        AddToggle(av, "camera.imageFlipVertical", AttrCameraImageFlipVertical);
+        AddToggle(av, "camera.microphoneAgc", AttrCameraMicrophoneAgcEnabled);
+        AddToggle(av, "camera.statusLight", AttrCameraStatusLightEnabled);
+        AddToggle(MatterClusterMapper.ClusterChime, "camera.chimeEnabled", AttrChimeEnabled);
+
+        AddRounded(av, "camera.imageRotation", AttrCameraImageRotation);
+        AddRounded(MatterClusterMapper.ClusterZoneManagement, "camera.motionSensitivity", AttrZoneSensitivity);
+
+        AddVolume("camera.microphoneVolume", AttrCameraMicrophoneVolumeLevel,
+            MatterClusterMapper.CameraAttrMicrophoneMaxLevel, MatterClusterMapper.CameraAttrMicrophoneMinLevel);
+        AddVolume("camera.speakerVolume", AttrCameraSpeakerVolumeLevel,
+            MatterClusterMapper.CameraAttrSpeakerMaxLevel, MatterClusterMapper.CameraAttrSpeakerMinLevel);
+
+        AddPtzPreset();
+        AddChimeSound();
+        AddPtz();
+
+        void AddPtzPreset()
+        {
+            if (!TryGetToken(command, "camera.ptzPreset", out var wanted)) return;
+            if (TryResolveStructListId(snapshot?.GetValueOrDefault(ptz),
+                                       MatterClusterMapper.PtzAttrMptzPresets, wanted, out var presetId))
+                writes.Add(new ClusterWrite(ptz, AttrPtzMptzPresets, Int(presetId)));
+        }
+
+        void AddChimeSound()
+        {
+            if (!TryGetToken(command, "camera.chimeSound", out var wanted)) return;
+            var chime = MatterClusterMapper.ClusterChime;
+            if (TryResolveStructListId(snapshot?.GetValueOrDefault(chime),
+                                       MatterClusterMapper.ChimeAttrInstalledSounds, wanted, out var chimeId))
+                writes.Add(new ClusterWrite(chime, AttrChimeSelected, Int(chimeId)));
+        }
+
+        void AddTriState(string key, uint attributeId)
+        {
+            if (TryGetToken(command, key, out var token) && NightVisionWire.TryGetValue(token, out var ordinal))
+                writes.Add(new ClusterWrite(av, attributeId, Int(ordinal)));
+        }
+
+        void AddToggle(uint clusterId, string key, uint attributeId)
+        {
+            if (TryGetBool(command, key, out var on)) writes.Add(new ClusterWrite(clusterId, attributeId, Bool(on)));
+        }
+
+        void AddRounded(uint clusterId, string key, uint attributeId)
+        {
+            if (TryGetNumber(command, key, out var value))
+                writes.Add(new ClusterWrite(clusterId, attributeId,
+                    Int((int)Math.Round(value, MidpointRounding.AwayFromZero))));
+        }
+
+        void AddVolume(string key, uint attributeId, string maxAttrKey, string minAttrKey)
+        {
+            if (!TryGetNumber(command, key, out var percent)) return;
+            if (TryReadSnapshotNumber(snapshot, av, maxAttrKey) is not { } max) return;
+            var min = TryReadSnapshotNumber(snapshot, av, minAttrKey) ?? 0;
+            if (max <= min) return;
+            var level = (int)Math.Clamp(
+                Math.Round(min + percent / 100.0 * (max - min), MidpointRounding.AwayFromZero), min, max);
+            writes.Add(new ClusterWrite(av, attributeId, Int(level)));
+        }
+
+        void AddPtz()
+        {
+            var fields = new List<string>(3);
+            if (TryGetNumber(command, "camera.pan", out var pan))
+                fields.Add($"\"{PtzWireFieldPan}\":{Int((int)Math.Round(pan, MidpointRounding.AwayFromZero))}");
+            if (TryGetNumber(command, "camera.tilt", out var tilt))
+                fields.Add($"\"{PtzWireFieldTilt}\":{Int((int)Math.Round(tilt, MidpointRounding.AwayFromZero))}");
+            if (TryGetNumber(command, "camera.zoom", out var zoomPercent) &&
+                TryReadSnapshotNumber(snapshot, ptz, MatterClusterMapper.PtzAttrZoomMax) is { } zoomMax &&
+                zoomMax > 1)
+            {
+                var step = (int)Math.Clamp(
+                    Math.Round(zoomPercent / 100.0 * (zoomMax - 1), MidpointRounding.AwayFromZero) + 1, 1, zoomMax);
+                fields.Add($"\"{PtzWireFieldZoom}\":{Int(step)}");
+            }
+
+            if (fields.Count > 0)
+            {
+                writes.Add(new ClusterWrite(ptz, AttrPtzMptzPosition, "{" + string.Join(",", fields) + "}"));
+            }
+        }
+    }
+
+    private static double? TryReadSnapshotNumber(
+        IReadOnlyDictionary<uint, string>? snapshot, uint clusterId, string attrKey)
+    {
+        if (snapshot is null || !snapshot.TryGetValue(clusterId, out var json) || string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            if (!doc.RootElement.TryGetProperty(attrKey, out var el)) return null;
+            return el.ValueKind == System.Text.Json.JsonValueKind.Number && el.TryGetDouble(out var n) ? n : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryGetBool(DeviceCommand command, string key, out bool value)
+    {
+        foreach (var v in command.Values)
+        {
+            if (v.Key == key && v.Kind == CapabilityKind.Toggle && v.BoolValue is { } b)
+            {
+                value = b;
+                return true;
+            }
+        }
+        value = false;
+        return false;
+    }
+
+    private static bool TryGetNumber(DeviceCommand command, string key, out double value)
+    {
+        foreach (var v in command.Values)
+        {
+            if (v.Key == key && v.Kind == CapabilityKind.Number && v.NumberValue is { } n)
+            {
+                value = n;
+                return true;
+            }
+        }
+        value = 0;
+        return false;
+    }
+
+    private static bool TryResolveStructListId(string? clusterJson, string decimalAttrKey, string name, out int id)
+    {
+        id = 0;
+        if (string.IsNullOrEmpty(clusterJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(clusterJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            if (!doc.RootElement.TryGetProperty(decimalAttrKey, out var list)) return false;
+            if (list.ValueKind != JsonValueKind.Array) return false;
+
+            foreach (var entry in list.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object) continue;
+                if (!entry.TryGetProperty(MatterClusterMapper.PresetFieldName, out var entryName) ||
+                    entryName.ValueKind != JsonValueKind.String) continue;
+                if (!string.Equals(entryName.GetString(), name, StringComparison.Ordinal)) continue;
+                if (!entry.TryGetProperty(MatterClusterMapper.PresetFieldId, out var entryId) ||
+                    entryId.ValueKind != JsonValueKind.Number) continue;
+                if (!entryId.TryGetInt32(out id)) continue;
+                return true;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return false;
+    }
+
+    private static bool TryGetToken(DeviceCommand command, string key, out string value)
+    {
+        foreach (var v in command.Values)
+        {
+            if (v.Key == key && v.TokenValue is { } t &&
+                v.Kind is CapabilityKind.Enum or CapabilityKind.OpenEnum)
+            {
+                value = t;
+                return true;
+            }
+        }
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryGetColor(DeviceCommand command, string key, out ColorValue value)
+    {
+        foreach (var v in command.Values)
+        {
+            if (v.Key == key && v.Kind == CapabilityKind.Color && v.ColorValue is { } c)
+            {
+                value = c;
+                return true;
+            }
+        }
+        value = null!;
+        return false;
+    }
+
+    internal static int PercentToZclLevel(double percent)
+    {
+        var clamped = Math.Clamp(percent, 0, 100);
+        return (int)Math.Round(clamped / 100.0 * ZclLevelMax, MidpointRounding.AwayFromZero);
+    }
+
+    internal static int PercentToFanPercent(double percent)
+        => (int)Math.Round(Math.Clamp(percent, 0, 100), MidpointRounding.AwayFromZero);
+
+    internal static int CelsiusToCentiDegrees(double celsius)
+        => (int)Math.Round(celsius * CentiDegreePerDegree, MidpointRounding.AwayFromZero);
+
+    internal static int KelvinToMireds(double kelvin)
+    {
+        if (kelvin <= 0) return 0;
+        var mireds = (int)Math.Round(1_000_000.0 / kelvin, MidpointRounding.AwayFromZero);
+        return Math.Clamp(mireds, 1, 65279);
+    }
+
+    internal static (int X, int Y) RgbToMatterXy(ColorValue color)
+    {
+        if (color.X is { } cx && color.Y is { } cy)
+        {
+            return (ClampXy(cx), ClampXy(cy));
+        }
+
+        double r = Expand(color.Red / 255.0);
+        double g = Expand(color.Green / 255.0);
+        double b = Expand(color.Blue / 255.0);
+
+        double bigX = r * 0.4124 + g * 0.3576 + b * 0.1805;
+        double bigY = r * 0.2126 + g * 0.7152 + b * 0.0722;
+        double bigZ = r * 0.0193 + g * 0.1192 + b * 0.9505;
+
+        double sum = bigX + bigY + bigZ;
+        double x = sum <= 0 ? 0 : bigX / sum;
+        double y = sum <= 0 ? 0 : bigY / sum;
+
+        return (ClampXy(x), ClampXy(y));
+
+        static double Expand(double c) => c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        static int ClampXy(double v) => (int)Math.Round(Math.Clamp(v, 0, 1) * 65535, MidpointRounding.AwayFromZero);
+    }
+
+    private static string Bool(bool value) => value ? "true" : "false";
+
+    private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    public static string WrapAttributeValueForWrite(uint clusterId, uint attributeId, string valueJson)
+    {
+        if (string.IsNullOrWhiteSpace(valueJson)) return valueJson;
+
+        return valueJson.Trim();
+    }
+}

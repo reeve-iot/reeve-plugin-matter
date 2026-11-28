@@ -1,0 +1,6 @@
+{
+  "connected": { "isConnected": true, "timestamp": "2026-09-30T09:00:00.000Z" },
+  "untrusted": { "isConnected": false, "errorReason": "untrusted", "timestamp": "2026-09-30T09:00:00.000Z" },
+  "insecure": { "isConnected": false, "errorReason": "insecure", "timestamp": "2026-09-30T09:00:00.000Z" },
+  "unconfigured": { "isConnected": false, "timestamp": "2026-09-30T09:00:00.000Z" }
+}

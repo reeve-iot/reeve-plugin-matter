@@ -1,0 +1,53 @@
+{
+  "packFormat": 1,
+  "name": "mini",
+  "version": "1",
+  "vendorId": 65521,
+  "zap": [
+    "a.xml"
+  ],
+  "bindings": [
+    {
+      "canonical": "light.effectSpeed",
+      "cluster": "C",
+      "scale": {
+        "canonical": [
+          -9007199254740991,
+          9007199254740991
+        ],
+        "device": [
+          -9007199254740991,
+          9007199254740991
+        ]
+      },
+      "command": {
+        "name": "Go",
+        "fields": {
+          "Speed": "$value",
+          "Step": -9007199254740991,
+          "Limit": 9007199254740991
+        }
+      }
+    }
+  ],
+  "profiles": {
+    "selector": {
+      "cluster": "C",
+      "attribute": "A"
+    },
+    "entries": {
+      "1": {
+        "name": "p",
+        "tables": {
+          "effects": {
+            "fire": 9007199254740991,
+            "twinkle": [
+              -9007199254740991,
+              9007199254740991
+            ]
+          }
+        }
+      }
+    }
+  }
+}

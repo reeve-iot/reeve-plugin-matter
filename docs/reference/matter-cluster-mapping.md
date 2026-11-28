@@ -1,0 +1,309 @@
+# Matter cluster mapping reference
+
+How Matter clusters become Reeve typed devices, and the unit, scale and enum behind every transform. Discovery lives in `MatterClusterMapper.cs` and live state in `MatterStateTranslator.cs`.
+
+## How the class is chosen
+
+The endpoint's `DeviceTypeList` is checked against the device-type table first, and the first hit over any entry wins. Live state is classified on one device type: the first listed type that is in the table, else the first that is not a utility type (`0x000E`, `0x0011`–`0x0014`, `0x0016`, `0x0019`, `0x0510`). Only when nothing matches does the cluster ladder decide, taking the highest row the node matches. Device type first matters where clusters mislead: a smart plug exposes the clusters of a light, a pump exposes the clusters of a dimmable light, and a sleepy thermostat, smoke alarm or lock whose defining cluster read timed out exposes little more than an optional temperature or humidity measurement.
+
+When the `Descriptor` read never answers, the single device type recorded at commissioning takes the list's place and the same table applies, because live state has nothing else to classify on.
+
+| Device type | Id | Resolves to |
+|---|---|---|
+| OnOffLight / DimmableLight / ColorTemperatureLight / ExtendedColorLight | `0x0100`,`0x0101`,`0x010C`,`0x010D` | Light |
+| OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Switch, not a light |
+| GenericSwitch | `0x000F` | Scene controller |
+| Pump / MountedOnOffControl / MountedDimmableLoadControl | `0x0303`,`0x010F`,`0x0110` | Switch, not a light, even with LevelControl |
+| Thermostat | `0x0301` | Climate, even when the cluster read timed out |
+| SmokeCoAlarm | `0x0076` | Smoke/CO detector, even when the cluster read timed out |
+| WindowCovering | `0x0202` | Cover |
+| DoorLock | `0x000A` | Lock |
+| Fan | `0x002B` | Fan |
+| WaterValve | `0x0042` | Valve |
+| RoboticVacuumCleaner | `0x0074` | Vacuum |
+| Camera / FloodlightCamera / SnapshotCamera | `0x0142`,`0x0144`,`0x0145` | Camera, even beside light clusters |
+
+Device types that do not select a class but are read for other reasons: ContactSensor `0x0015` and WaterLeakDetector `0x0043` disambiguate BooleanState, and Aggregator `0x000E` marks a bridge hub, so its children are bridged endpoints.
+
+A measurement cluster never decides the class of an endpoint that has an alarm or actuator. The device types for smoke/CO alarms, pumps, valves, relays and fans allow temperature, humidity, pressure, flow, power or air-quality measurement on the same endpoint, so the measurement clusters sit at the bottom of the ladder. The alarm and actuator shapes carry no measurement slots, so such a reading is not published, except the humidity beside a Thermostat (`climate.currentHumidity`) and the CO concentration beside a SmokeCoAlarm (`CoPpm`).
+
+## Cluster ladder
+
+Used when no device type matched. A node implementing several mapped clusters resolves to the highest row it matches, and every measurement row and BooleanState fold into one Sensor.
+
+| Matter cluster | Id | Typed device | Notes |
+|---|---|---|---|
+| CameraAvStreamManagement | `0x0551` | Camera | an endpoint streaming video whose device type is not a camera one, such as a video doorbell |
+| RvcRunMode | `0x0054` | Vacuum | a robot whose device type was not read |
+| OnOff + LevelControl + ColorControl | `0x0006`,`0x0008`,`0x0300` | Light (RGB or CT) | XY/HS → RGB, CT → colour temperature. Discovery declares colour and colour temperature from the FeatureMap (HS bit 0, XY bit 3, CT bit 4), or from `ColorMode` `0x0008` when the FeatureMap is absent. Live state publishes by `ColorMode`: 0 hue/saturation, 2 colour temperature, and XY for 1, an absent value or any other |
+| Thermostat | `0x0201` | Climate | current temp, target temp, system mode and, from `ThermostatUserInterfaceConfiguration` `0x0204` on the same endpoint, child lock; `0x0204` alone does not select a class. See "Thermostat `0x0201`" |
+| SmokeCoAlarm | `0x005C` | Smoke/CO detector | see "SmokeCoAlarm" below |
+| WindowCovering | `0x0102` | Cover | lift/tilt percent + OPEN/CLOSE/STOP. See "Attributes, enums and commands" |
+| DoorLock | `0x0101` | Lock | reads `jammed` (LockState 0, NotFullyLocked) / `locked` / `unlocked` / `unlatched`, and `unknown` when LockState is absent or outside 0–3. See "Door lock `0x0101`" |
+| FanControl | `0x0202` | Fan | `fan.isOn` (writes FanMode On 4 / Off 0) + `fan.fanMode` `stopped`/`low`/`medium`/`high`/`auto`. A device value On (4) reads `high`, Smart (6) reads null. Any other token is refused and nothing is sent |
+| ValveConfigurationAndControl | `0x0081` | Valve | open state, position and open/close commands. See "Valve `0x0081`" |
+| OnOff + LevelControl | `0x0006`,`0x0008` | Dimmable light | brightness 0..254 raw, 0–100 % canonical |
+| OnOff | `0x0006` | Switch | |
+| Switch | `0x003B` | Scene controller | GenericSwitch device type `0x000F`; event types derived from the FeatureMap |
+| TemperatureMeasurement | `0x0402` | Sensor (temperature) | measured value in centi-°C |
+| RelativeHumidityMeasurement | `0x0405` | Sensor (humidity) | 0..10000 = 0..100 % |
+| OccupancySensing | `0x0406` | Sensor (occupancy) | bitmap8 attr `0x0000`, bit 0. Matter has no motion/presence semantic distinct from occupancy |
+| IlluminanceMeasurement | `0x0400` | Sensor (illuminance) | log scale, not raw lux |
+| ElectricalPowerMeasurement | `0x0090` | Sensor (power) | see units below |
+| ElectricalEnergyMeasurement | `0x0091` | Sensor (energy) | `CumulativeEnergyImported` is a struct; field `0` is mWh |
+| PressureMeasurement | `0x0403` | Sensor (pressure) | 0.1 kPa, which is 1 hPa |
+| FlowMeasurement | `0x0404` | Sensor (flow) | 0.1 m³/h |
+| SoilMeasurement | `0x0430` | Sensor (soil moisture) | `SoilMoistureMeasuredValue` `0x0001`, percent, nullable |
+| Concentration measurement | `0x040C`,`0x040D`,`0x0413`,`0x0415`,`0x042A`–`0x042F` | Sensor (air quality) | see units below. CO `0x040C` beside a SmokeCoAlarm fills the detector's `CoPpm` instead |
+| AirQuality | `0x005B` | (raw property only) | categorical enum — see "not mapped" below |
+| BooleanState | `0x0045` | Sensor (contact or leak) | ambiguous — resolved by the endpoint's device type; shares one Sensor with any measurement beside it |
+| PowerSource | `0x002F` | (battery enrichment) | half-percents: `BatPercentRemaining / 2`. See "Battery" below |
+| BridgedDeviceBasicInformation | `0x0039` | (name + reachability enrichment) | present on endpoints behind an Aggregator (`0x000E`); see "Bridged device names". `NodeLabel` `0x0005`, `ProductName` `0x0003` and `Reachable` `0x0011` are read; vendor, model and serial are not |
+
+Read-once identity and utility clusters on the root endpoint are never mapped to a device: BasicInformation `0x0028` (read for `VendorID`, `ProductID` and `UniqueID`), ICD Management `0x0046`, AccessControl `0x001F` and OperationalCredentials `0x003E`. Descriptor `0x001D` is read on every endpoint to drive classification and contributes no device field. A bridged device's reachability comes from its `Reachable` `0x0011` reports.
+
+Anything else is dropped, and an unmapped cluster never reaches a device as an opaque `matter_cluster_0xXXXX` blob. A cluster worth keeping travels as a named unmapped property instead: `matter_air_quality_enum` for the AirQuality enum, `matter_battery_percent` and `matter_battery_low` for PowerSource on the Light and Switch shapes (which have no battery slot), and `matter_boolean_state` for a BooleanState the endpoint's device type does not disambiguate.
+
+## Units and scales
+
+| Source | Raw unit | Transform | Canonical |
+|---|---|---|---|
+| LevelControl `CurrentLevel` `0x0000` | ZCL level 0..254 | ×100/254 | % |
+| ColorControl Hue / Saturation | 0..254 | ×360/254 and ×100/254 | degrees / % |
+| ColorControl colour temperature | mireds | 1e6 ÷ mireds, clamped 1000..12000 | K |
+| TemperatureMeasurement / Thermostat | centi-°C | ÷100 | °C |
+| RelativeHumidityMeasurement | centi-percent 0..10000 | ÷100 | % |
+| IlluminanceMeasurement `MeasuredValue` | `10000·log10(lux)+1` | `10^((v−1)/10000)`, 1 d.p. | lux |
+| WindowCovering lift `0x000E` / tilt `0x000F` `…Percent100ths` | 0..10000, 0 = fully open | ÷100 then inverted | % open (0 = closed, 100 = open) |
+| ElectricalPowerMeasurement Voltage `0x0004` | mV | ÷1000 | V |
+| ElectricalPowerMeasurement ActiveCurrent `0x0005` | mA | ÷1000 | A |
+| ElectricalPowerMeasurement ActivePower `0x0008` | mW | ÷1000 | W |
+| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 000 | kWh |
+| PowerSource `BatPercentRemaining` `0x000C` | half-percent, 0..200 | ÷2 | % |
+| PowerSource `BatChargeLevel` `0x000E` | OK=0, Warning=1, Critical=2 | ≥1 | battery low |
+| PressureMeasurement `MeasuredValue` | 0.1 kPa | none | hPa |
+| FlowMeasurement `MeasuredValue` | 0.1 m³/h | ÷10 | m³/h |
+| SoilMeasurement `SoilMoistureMeasuredValue` `0x0001` | % | none | % |
+| Concentration `MeasuredValue 0x0000` | per `MeasurementUnit 0x0008` | unit-aware | ppm (CO2, CO) / µg/m³ (VOC, PM, formaldehyde, NO₂, ozone) / Bq/m³ (radon) |
+
+`MeasurementUnitEnum`: `PPM=0, PPB=1, PPT=2, MGM3=3, UGM3=4, NGM3=5, PM3=6, BQM3=7`. Concentrations convert only within a kind. A ppm field accepts PPM, PPB and PPT, and a µg/m³ field accepts UGM3, MGM3 and NGM3. Any other reported unit leaves the field null. Radon accepts only `BQM3`. When `MeasurementUnit` is absent the value is taken as PPM for a ppm field, UGM3 for a µg/m³ field and BQM3 for radon. The AirQuality enum is surfaced only for ordinals 1–6 (0 publishes nothing), and only on the Sensor shape.
+
+The concentration clusters share one two-attribute shape: CO `0x040C`, CO2 `0x040D`, NO₂ `0x0413`, ozone `0x0415`, PM2.5 `0x042A`, formaldehyde `0x042B`, PM1 `0x042C`, PM10 `0x042D`, TVOC `0x042E` and radon `0x042F`.
+
+Window covering lift reads `CurrentPositionLiftPercent100ths` (`0x000E`), and falls back to whole-percent `CurrentPositionLiftPercentage` (`0x0008`) when only that is present. Tilt is `0x000F`, not `0x000E`, which is the lift attribute.
+
+## Attributes, enums and commands
+
+### Thermostat `0x0201`
+
+| Attribute | Id | Canonical |
+|---|---|---|
+| `LocalTemperature` | `0x0000` | current temperature |
+| `OccupiedCoolingSetpoint` / `OccupiedHeatingSetpoint` | `0x0011` / `0x0012` | `climate.coolingSetpoint` / `climate.heatingSetpoint`, declared only when both are present |
+| `SystemMode` | `0x001C` | `0` system_off, `1` auto, `3` cool, `4` heat, `7` fan_only, `8` dry |
+| `ControlSequenceOfOperation` | `0x001B` | fallback for the supported modes |
+
+`system_off` is always offered. The other modes come from the FeatureMap (bit 0 heat, bit 1 cool, bit 5 auto), plus `fan_only` when FanControl is on the endpoint. Without a FeatureMap, `ControlSequenceOfOperation` decides. When neither is readable, or no mode beyond `system_off` results, the whole canonical mode list is offered. `climate.targetTemperature` follows the FeatureMap; on a heat and cool device, SystemMode 3 or 6 writes the cooling setpoint.
+
+`KeypadLockout` `0x0001` of `ThermostatUserInterfaceConfiguration` `0x0204` is `climate.childLock`, declared when the cluster lists it. Level 0 reads `unlocked` and any higher level reads `locked`. `locked` writes the level the device already holds, else 1, and `unlocked` writes 0.
+
+### Door lock `0x0101`
+
+`DoorState` `0x0003` reads `0` open, `1` closed, `5` ajar into the lock's door state. `locked` sends `LockDoor 0x00`. With the Unbolting feature (FeatureMap bit 12) `UnlockDoor` also pulls the latch, so `unlocked` sends `UnboltDoor 0x27` and `unlatched` sends `UnlockDoor 0x01`. Without it `unlocked` sends `UnlockDoor` and `unlatched` is neither offered nor sent. An unlock is refused and nothing is sent while the FeatureMap is unknown.
+
+### Fan `0x0202`
+
+Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. `FanMode` reads `0` stopped, `1` low, `2` medium, `3` high, `4` high, `5` auto. `AirflowDirection` `0x000B` reads `0` forward, `1` reverse.
+
+### Valve `0x0081`
+
+`CurrentState` `0x0004` gives `IsOpen`, true only for Open (1), so Transitioning (2) reads closed. `CurrentLevel` `0x0006` gives the position and is declared only when present. `valve.isOpen` sends `Open 0x00` or `Close 0x01`. `valve.position` 1–100 sends `Open` with `TargetLevel` (field 1), and 0 sends `Close`.
+
+### Window covering `0x0102`
+
+`Type` `0x0000` selects the cover class: `0`–`3`, `5`, `6` shade, `4` curtain, `7`, `8` blind. Commands are `UpOrOpen 0x00`, `DownOrClose 0x01`, `StopMotion 0x02`, `GoToLiftPercentage 0x05` and `GoToTiltPercentage 0x08`. A canonical position of 100 sends lift percentage 0 (open).
+
+### Light
+
+Writes become `On 0x01` / `Off 0x00`, `MoveToLevelWithOnOff 0x04`, `MoveToColorTemperature 0x0A`, `MoveToHueAndSaturation 0x06` and `MoveToColor 0x07`. Brightness 0 sends `Off`; any other percent sends at least level 1. `CurrentX` / `CurrentY` (`0x0003` / `0x0004`) are divided by 65535.
+
+### Battery
+
+PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light and Switch have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
+
+### Camera
+
+An endpoint resolves to Camera by device type or by `CameraAvStreamManagement` `0x0551`. Four clusters are mapped.
+
+| Cluster | Attributes (decimal ids) | Canonical |
+|---|---|---|
+| CameraAvStreamManagement `0x0551` | `TwoWayTalkSupport` 9, `CurrentFrameRate` 12, `HDRModeEnabled` 13, `SoftRecordingPrivacyModeEnabled` 19, `SoftLivestreamPrivacyModeEnabled` 20, `HardPrivacyModeOn` 21, `NightVision` 22, `NightVisionIllum` 23, `LocalVideoRecordingEnabled` 37, `LocalSnapshotRecordingEnabled` 38, `StatusLightEnabled` 39, `ImageRotation` 34, `ImageFlipHorizontal` 35, `ImageFlipVertical` 36 | privacy shutter, livestream and recording privacy, night vision and its illumination, frame rate, HDR, two-way talk, recording, snapshot recording, status light, image orientation |
+| CameraAvStreamManagement `0x0551` audio | speaker `SpeakerMuted` 25, level 26, max 27, min 28; microphone `MicrophoneMuted` 29, level 30, max 31, min 32, `MicrophoneAGCEnabled` 33 | mute, volume percent, AGC |
+| CameraAvSettingsUserLevelManagement `0x0552` | `MPTZPosition` 0 (pan 0, tilt 1, zoom 2), `MPTZPresets` 2, `ZoomMax` 4, `TiltMin`/`TiltMax` 5/6, `PanMin`/`PanMax` 7/8, `MovementState` 9 | pan, tilt, zoom, moving, preset |
+| ZoneManagement `0x0550` | `Sensitivity` 5, `SensitivityMax` 4 | `camera.motionSensitivity` |
+| Chime `0x0556` | `InstalledSounds` 0, `SelectedChime` 1, `Enabled` 2 | chime sound, chime enabled |
+
+OccupancySensing bit 0 on a camera endpoint reads as `camera.motion`. Volume percent is `(level − min) / (max − min) × 100`. Zoom percent is `(step − 1) / (ZoomMax − 1) × 100`. `NightVision` reads `0` off, `1` on, `2` auto. `TwoWayTalkSupport` reads `0` none, `1` half_duplex, `2` full_duplex. Pan, tilt and zoom are commanded with `MPTZSetPosition` (zoom is field 2) and presets with `MPTZMoveToPreset`.
+
+## Bridged device names
+
+A device behind an Aggregator is named from its own BridgedDeviceBasicInformation: `NodeLabel` `0x0005`, else `ProductName` `0x0003`, else the node's name. The cluster numbers its attributes like BasicInformation, so `0x0001` is `VendorName`, which a bridge reports identically for every device it exposes and which is never used as a name. Only `NodeLabel`, `ProductName` and `Reachable` are read from a bridged device. Its vendor, serial number and unique id are ignored: bridged devices are keyed by node and endpoint, and identity comes from the root node. A bridged device whose endpoint number changes is a new device.
+
+The walk records the name in the endpoint's stored interview, and a path with no read of its own (a reconnect re-publishing from the stored interview, or a re-walk whose read timed out) publishes the recorded one. A bridged endpoint with no recorded name makes a reconnect walk the node again so the name is read. The backend takes the name when it first creates the device and never overwrites it, so a user's rename in Reeve sticks, and so does the device's first name.
+
+## Contact versus leak
+
+BooleanState backs both contact and leak sensors, so it is routed by the endpoint's device type, and the polarity differs:
+
+| Device type | Canonical field | Polarity |
+|---|---|---|
+| Contact `0x0015` | `ContactOpen` | inverted: `!StateValue` |
+| WaterLeakDetector `0x0043` | `LeakDetected` | pass-through: `StateValue` |
+| anything else or unknown | | not mapped, carried as the `matter_boolean_state` named property |
+
+Discovery reads the device type from the node, and the state path cannot see the node, so the plugin caches it per source id at discovery time. A missing entry degrades to the raw property. When BooleanState is the only cluster an endpoint exposes there is no shape to carry the property, so discovery reports an unknown device holding that one property.
+
+## Multi-endpoint nodes
+
+On a multi-endpoint node the application clusters live on endpoint 1 and up, and endpoint 0 is the root and utility endpoint. A battery-powered thermostat typically reports `PowerSource` on endpoint 0 and the thermostat on endpoint 1, so the plugin reads endpoint 0's `PowerSource` during discovery and associates it with the application endpoint's device. Later endpoint 0 `PowerSource` reports are redirected the same way. A node whose endpoint 0 is permanently unreadable is bounded by a retry cap rather than blocking discovery.
+
+### Switch channels
+
+A power strip or multi-gang switch is one device, not one per endpoint. When a walk finds two or more on/off endpoints that map to Switch (the plug and plug-in-unit types, Pump, MountedOnOffControl, MountedDimmableLoadControl, and an OnOff-only endpoint of no declared type) on a node with no Aggregator and no bridged endpoint, they are published as one switch device.
+
+The source id is `{nodeId}:{lowest endpoint}`. Each endpoint is a channel numbered by its endpoint id (`switch.channels[5].isOn` is endpoint 5), with the channel id `ep{endpoint}`. A channel is named by its endpoint's `UserLabel` (`0x0041`), else its `FixedLabel` (`0x0040`), else `Endpoint {n}`; duplicate names get the endpoint id appended. Only the lowest endpoint's extra properties (battery, unmapped properties, vendor-pack fields) reach the strip. Lights and the endpoints of a bridge stay one device per endpoint.
+
+The published state is every channel's last known value, held until every channel has a value. A command to the strip's own source is routed by channel number to the endpoint; a command naming a channel the strip does not have, or carrying anything but a channel on/off, is refused and nothing is sent. Reeve's Rediscover device action (the host route `POST api/devices/sources/{sourceId}/rediscover`, where `{sourceId}` is the device source's id in Reeve) re-interviews the node without publishing; a node whose session another replica holds answers `NotOwner`.
+
+The strip is formed or dissolved only by a walk that read the PartsList and gave every listed endpoint a verdict (its Descriptor answered and, if it advertises OnOff, OnOff was read). Any other walk keeps the last model.
+
+### Thermostat measurement endpoints
+
+A thermostat whose humidity (and often its own temperature) sits on a separate endpoint is one Climate device. A walk folds when the node has no Aggregator or bridged endpoint, exactly one endpoint maps to a thermostat and carries no humidity of its own, and exactly one other endpoint carries `RelativeHumidityMeasurement`. The folded endpoints advertise only `TemperatureMeasurement` and/or `RelativeHumidityMeasurement` (plus `Descriptor`, `PowerSource` and unmapped clusters), carry no manufacturer cluster, are not bridged and publish no device.
+
+The humidity endpoint's value is `climate.currentHumidity`. A folded temperature endpoint never overrides the thermostat's `LocalTemperature`, and any other report from a folded endpoint is dropped. As with switch channels, only a complete walk forms or dissolves a fold. When a walk first folds a node, the Sensor device on the measurement endpoint is removed like any vanished device. A node with a bridge, two thermostats, two humidity endpoints or a thermostat with humidity of its own is published per endpoint. An endpoint with any other cluster is published per endpoint too, and the rest of the node still folds when it meets the rule above.
+
+### Walking the PartsList
+
+Discovery reads every endpoint the root `PartsList` names, one after another. A ceiling of 1024 endpoints per node bounds the walk: entries past it get no device, the walk raises the `matter_parts_list_past_walk_ceiling` issue and the Endpoints view says how many were left out. An endpoint whose Descriptor does not answer is probed blind, cluster by cluster, each read up to 15 s; after two slow, empty endpoints in a row the rest wait for the next walk. An endpoint without a reading keeps its last device, interview and view entry, and one never read shows as `not-read`.
+
+### The Endpoints view
+
+The Endpoints view lists, per node, every endpoint with its device types, outcome and a cluster table (`Cluster`, `Name`, `Class`, `Owner`). Endpoint 0 has the outcome `root`, and an endpoint whose Descriptor does not answer is `unreadable`. For each cluster that holds values the generated model table names, the view prints the attributes with raw and readable values: an enum reads as its value name, a bitmap as its set bits, a null as `unknown`, and a list shows at most 10 entries. Octet strings, records, fabric-sensitive attributes, `AccessControl` and `GroupKeyManagement` are not shown, and a cluster with hidden attributes says how many. Values come from this replica's accumulator without a live read; a replica that cannot hold values says `Values are shown by the owner replica.` The page lists at most 3000 value rows.
+
+## SmokeCoAlarm `0x005C`
+
+Decimal attribute keys: `ExpressedState 0`, `SmokeState 1`, `COState 2`, `BatteryAlert 3`, `DeviceMuted 4`, `TestInProgress 5`, `HardwareFaultAlert 6`, `EndOfServiceAlert 7`, `SmokeSensitivityLevel 11`, `FeatureMap 65532`.
+
+- `AlarmStateEnum` is `Normal=0, Warning=1, Critical=2`. Any non-zero value means detected, because an alarm that only fires at Critical silently misses the warning level. The reported alarm state is the higher severity of the states present, and null (not "normal") when neither attribute is present.
+- `EndOfLife = (EndOfServiceAlert == 1)`. `BatteryLow` comes from PowerSource `BatChargeLevel` when present and falls back to `BatteryAlert != 0`. `BatteryAlert` is an enum, so it never yields a battery level.
+- A combined smoke and CO node maps to one device with both slots filled. Capability comes from the FeatureMap (bit 0 smoke, bit 1 CO) with attribute presence as the fallback. A smoke-only node leaves the CO fields null, not `false`.
+- `SmokeSensitivityLevel` maps `0` to high, `1` to standard and `2` to low. This is the cluster's `SensitivityEnum` order (High 0, Standard 1, Low 2).
+- The SmokeCoAlarm cluster carries no CO concentration attribute. `CoPpm` is filled from CarbonMonoxideConcentrationMeasurement `0x040C` on the same endpoint and is null without it.
+
+## Robotic vacuum `0x0074`
+
+The device type classifies a robot. When it was not read, the ladder's `RvcRunMode` row does, since no other class carries that cluster.
+
+| Cluster | Id | Attribute | Canonical |
+|---|---|---|---|
+| RvcRunMode | `0x0054` | `SupportedModes` `0x0000`, `CurrentMode` `0x0001` | `vacuum.command` (start/stop), activity fallback |
+| RvcOperationalState | `0x0061` | `OperationalState` `0x0004` | `vacuum.activity`, `vacuum.command` (pause/return_to_base) |
+| RvcCleanMode | `0x0055` | `SupportedModes` `0x0000`, `CurrentMode` `0x0001` | `vacuum.fanSpeed` |
+| Identify | `0x0003` | — | `vacuum.command` (locate) |
+| PowerSource | `0x002F` | `BatPercentRemaining` `0x000C` | `vacuum.batteryLevel` (half-percents ÷ 2) |
+
+Mode ordinals are vendor-assigned and never assumed. A run mode is found by its `ModeTags` (`Idle 0x4000`, `Cleaning 0x4001`), ignoring tags that carry a manufacturer code, and a clean mode by its `Label`. A robot offering no Cleaning-tagged mode gets no `ChangeToMode` for `start`, and one with no Idle-tagged mode gets none for `stop`.
+
+### Activity
+
+`OperationalState` is what the machine is doing and wins whenever it is present. `RvcRunMode` is the job selected and stands in only until the state arrives, because the two clusters are subscribed independently and the first push can carry one without the other.
+
+| `OperationalState` | Canonical |
+|---|---|
+| `0x00` Stopped | `idle` |
+| `0x01` Running | `cleaning` |
+| `0x02` Paused | `paused` |
+| `0x03` Error | `error` |
+| `0x40` | `returning` |
+| `0x41`, `0x42` | `docked` |
+| `0x43`, `0x44`, `0x45` | `docked` |
+| `0x46` | `idle` |
+
+An ordinal outside the table yields null. The run mode serves as the fallback for an absent state: a mode tagged Cleaning reads `cleaning`, one tagged Idle reads `idle`, and any other reads null.
+
+### Commands
+
+Every canonical vacuum value reaches the wire as a cluster command, so the translator emits `ClusterInvoke` and not `ClusterWrite`, and the send path counts both as reaching the wire (`ReachesTheWire`). `start` on a paused robot issues `RvcOperationalState.Resume 0x03` instead of `ChangeToMode`.
+
+| Verb | Cluster | Command |
+|---|---|---|
+| `start` | RvcRunMode, or RvcOperationalState when paused | `ChangeToMode 0x00` → Cleaning-tagged mode, or `Resume 0x03` |
+| `stop` | RvcRunMode | `ChangeToMode 0x00` → Idle-tagged mode |
+| `pause` | RvcOperationalState | `Pause 0x00` |
+| `return_to_base` | RvcOperationalState | `GoHome 0x80` |
+| `locate` | Identify | `Identify 0x00`, 15 s |
+| `vacuum.selectedAreas` | ServiceArea | `SelectAreas 0x00` → the chosen rooms' `AreaId`s |
+
+A verb is advertised only when the cluster carrying it is present, so a node without `RvcOperationalState` never offers `pause`. `locate` is always advertised for a vacuum.
+
+Every verb's answer is read, because a refusal rides a delivered, successful invoke and the transport check sees nothing wrong:
+
+| Cluster | Response | Status at |
+|---|---|---|
+| RvcRunMode, RvcCleanMode | the mode-change response | field 0, `StatusText` at 1 |
+| RvcOperationalState | the operational-command response | field 0 is a struct whose field 0 is the error id; its label is at field 1, else field 2 |
+| ServiceArea | the select-areas response | field 0, `StatusText` at 1 |
+
+The operational response nests a struct where the other two carry the status flat.
+
+What the job is goes out before the order to do it: `SelectAreas`, then `RvcCleanMode`, then the verbs, whatever order the caller composed the values in. A verb that leaves the robot mid-run (`pause`, `return_to_base`, or a `start` that resolves to `Resume`) goes out alone, and beside one of them every setting is withheld. `stop` ends the run, so settings beside it are accepted and sent after the halt. A robot can refuse a room or clean-mode change while it runs (`InvalidInMode`; `CleaningInProgress` is mapped too), and a refusal aborts the invokes queued behind it.
+
+An empty room selection is never carried beside any verb. The picker has no clear gesture, so an empty set arriving beside a verb is the UI echoing back what the robot reported, and an empty `NewAreas` clears the selection, which robots read as the whole home. The read-back after a command always runs, because a refused verb leaves earlier invokes applied and the tile would otherwise show the old selection. Withheld settings carry a reason: `RefusedMidRun` (the device would refuse them in the state the verb leaves it in, warn, and the resident sets them again after the run) or `NothingSelected` (an empty picker echo, nothing refused and nothing to redo).
+
+### ServiceArea `0x0150` rooms
+
+The wire addresses a room by `AreaId` (uint32) and a resident addresses it by name. `MatterServiceAreas` reads `SupportedAreas 0x0000` into the map between the two.
+
+| `AreaStruct` | Field | Read as |
+|---|---|---|
+| `AreaId` | 0 | the id every command carries |
+| `AreaInfo.LocationInfo.LocationName` | 2 → 0 → 0 | the token, when present |
+
+- An area need not have a name. `LocationInfo` is nullable, and a nameless area is still a room the robot cleans, so it becomes `Area <AreaId>`.
+- A name need not be unique. Two rooms may both be named the same, and both are then suffixed with their `AreaId`. The suffix is the `AreaId` and not a positional index, so deleting one of two same-named rooms never re-points a stored token at the other. Suffixing is bounded, since a resident can name a room `Bedroom (4)`, and whatever is still ambiguous falls back to `Area <AreaId>`.
+- Two `AreaStruct`s under one `AreaId` are one addressable area and keep one token, first name wins. A control character in a room name becomes a space.
+- The name-to-id map is derived from the snapshot at send time and never cached, so a room renamed in the robot's own app cannot send a command to a different room.
+
+| Attribute | Id | Canonical | Absent reads as |
+|---|---|---|---|
+| `SupportedAreas` | `0x0000` | the offered token list | no areas |
+| `SelectedAreas` | `0x0002` | `vacuum.selectedAreas` | `null` |
+| `CurrentArea` | `0x0003` | `vacuum.currentArea` | `null` |
+
+| Direction | Reaches the wire as |
+|---|---|
+| discovery | a `selected_areas` token-set feature and a read-only `current_area` enum feature |
+| command | `SelectAreas 0x00` on `0x0150`, `{"0":[<AreaId>,…]}` |
+
+A robot that names no areas is offered no picker, because an allow-list of nothing is a control on which every choice is invalid.
+
+The empty set is not an absence. `SelectedAreas: []` means the robot cleans the whole home, while an absent attribute means it has never said. An absent attribute reads `null` and a reported `[]` reads empty. A `SelectedAreas` entry that is not a parseable `uint32` makes the whole attribute unreadable rather than shortening the list, and so does a selection naming only rooms the device no longer lists. In both of those cases the model receives `null`, which means "not reported". A non-empty selection is otherwise filtered to the rooms the device still lists but never filtered down to nothing, because that would manufacture "whole home" from a stale read. `CurrentArea` drops an entry outside the allowed values the same way.
+
+The command direction is whole or nothing. A request naming even one room the device no longer offers is refused whole, because narrowing it would clean fewer rooms than asked while reporting success. The report direction filters instead of refusing, because narrowing a report changes only what the resident is told, and blanking it would make the picker echo back a set missing every room.
+
+`SelectAreas` answers with a response carrying Status at field 0 and StatusText at field 1. A robot that rejects the rooms (`UnsupportedArea`, `InvalidInMode`, `InvalidSet`) still returns a delivered command, so the plugin reads the response payload. An unreadable response is taken as acceptance.
+
+`AllowedValues` is published by discovery, so the descriptor is re-published whenever the observed room set differs from what was last published for that source. The comparison is order-insensitive, since Matter guarantees no list order. The state path only revises a descriptor that discovery already sent, so it never creates a device from a poll. After a plugin restart the record of what was last published is empty, so a room renamed during the downtime stays stale until a discovery emit runs for that node. The picker is built from `ServiceArea` alone, with no `RvcRunMode` requirement.
+
+### Commands on a replica that saw no report
+
+Attribute reports reach only the replica that holds the adapter session, but a command can be handled by any replica. Every vacuum control is translated against accumulated state: the verb reads RvcRunMode and RvcOperationalState, the fan speed reads RvcCleanMode, and rooms read ServiceArea. The replication described in [the plugin page](../architecture/plugin.md#replicas) keeps every replica's accumulator current. When a replica cannot vouch for its view, the send path works out which clusters the translation consults and reads them from the device, in at most three rounds.
+
+The same key consults different clusters depending on the verb: `start` resolves a run-mode ordinal and the operational state that separates it from `resume`, `stop` resolves only the ordinal, and `pause`, `return_to_base` and `locate` read nothing. On a replica that is not the session owner, clusters already present are re-read too, and the result is an overlay that is never seeded into the accumulator. A request naming rooms is refused if `SupportedAreas` is absent after the read.
+
+## Not mapped
+
+- `AirQualityIndex`. Matter's AirQuality cluster (`0x005B`) is a categorical enum (ordinals 1–6), and the canonical slot is a 0 to 500 US-AQI numeric scale that other producers fill. The enum is surfaced as the raw property `matter_air_quality_enum` instead.
+- `Noise`, `UvIndex`, `PresenceDetected`, `VibrationDetected` and `TamperDetected`. No cluster in the mapping table feeds them, so they stay unfilled.
+- Valve `state`. Matter's `ValveStateEnum` has `Transitioning`, which does not say whether the valve is opening or closing, so the token stays null and the raw ordinal survives in the snapshot. `IsOpen` is derived directly. Discovery still declares a `valve_state` enum feature (`opening`/`closing`/`stopped`) that state never fills.

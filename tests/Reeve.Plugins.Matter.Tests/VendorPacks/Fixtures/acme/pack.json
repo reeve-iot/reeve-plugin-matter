@@ -1,0 +1,27 @@
+{
+  "packFormat": 1,
+  "name": "acme",
+  "version": "2026.09.11",
+  "vendorId": 65521,
+  "zap": ["acme-info.xml", "acme-effects.xml"],
+  "profiles": {
+    "selector": { "cluster": "AcmeInfo", "attribute": "ModelCode" },
+    "entries": {
+      "7": {
+        "name": "Acme Strip",
+        "sku": ["AC-7"],
+        "tables": { "effects": { "rainbow": 4, "fire": 19, "twinkle": [30, 31] } },
+        "labels": { "rainbow": "Rainbow", "fire": "Fire", "twinkle": "Twinkle" }
+      },
+      "8": { "name": "Acme Bulb", "tables": { "effects": { "fire": 2 } } }
+    }
+  },
+  "bindings": [
+    { "canonical": "light.effect", "cluster": "AcmeEffects", "table": "effects",
+      "command": { "name": "StartEffect", "fields": { "Effect": "$value" } },
+      "state": { "attribute": "ActiveEffect" } },
+    { "canonical": "light.effectSpeed", "cluster": "AcmeEffects",
+      "scale": { "canonical": [0, 100], "device": [1, 255] },
+      "command": { "name": "SetSpeed", "fields": { "Speed": "$value" } } }
+  ]
+}

@@ -1,0 +1,86 @@
+<Project>
+  <UsingTask TaskName="ReeveWriteThirdPartyNotices"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Works ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <PackageLicences ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <PackageRoots ParameterType="System.String[]" />
+      <ExcludedPackagePrefixes ParameterType="System.String[]" />
+      <LicencesNeedingCopyright ParameterType="System.String[]" />
+      <LicenseTextDirectory ParameterType="System.String" Required="true" />
+      <Artefact ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)WriteThirdPartyNotices.cs" />
+    </Task>
+  </UsingTask>
+
+  <UsingTask TaskName="ReeveSelectPluginLayerPackages"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <ProjectAssetsFile ParameterType="System.String" Required="true" />
+      <TargetFramework ParameterType="System.String" Required="true" />
+      <HostSharedAssemblies ParameterType="System.String[]" Required="true" />
+      <LayerPackages ParameterType="System.String[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)SelectPluginLayerPackages.cs" />
+    </Task>
+  </UsingTask>
+
+  <PropertyGroup>
+    <ReeveThirdPartyNoticesFile>$(IntermediateOutputPath)THIRD-PARTY-NOTICES.md</ReeveThirdPartyNoticesFile>
+    <ReeveThirdPartyNoticesArtefact Condition="'$(ReeveThirdPartyNoticesArtefact)' == ''">$(MSBuildProjectName)</ReeveThirdPartyNoticesArtefact>
+  </PropertyGroup>
+
+  <Target Name="ReeveCollectThirdPartyNotices">
+    <ItemGroup>
+      <_ReeveThirdPartyFile Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+    </ItemGroup>
+
+    <ReadLinesFromFile Condition="'$(ReeveStripHostSharedOnPublish)' == 'true'" File="$(ReeveHostSharedAssembliesFile)">
+      <Output TaskParameter="Lines" ItemName="_ReeveNoticesHostShared" />
+    </ReadLinesFromFile>
+
+    <ReeveSelectPluginLayerPackages Condition="'$(ReeveStripHostSharedOnPublish)' == 'true'"
+                                    ProjectAssetsFile="$(ProjectAssetsFile)"
+                                    TargetFramework="$(TargetFramework)"
+                                    HostSharedAssemblies="@(_ReeveNoticesHostShared)">
+      <Output TaskParameter="LayerPackages" ItemName="_ReeveLayerPackage" />
+    </ReeveSelectPluginLayerPackages>
+
+    <PropertyGroup Condition="'$(ReeveStripHostSharedOnPublish)' == 'true'">
+      <_ReeveLayerPackageList>|@(_ReeveLayerPackage, '|')|</_ReeveLayerPackageList>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(ReeveStripHostSharedOnPublish)' == 'true'">
+      <_ReeveThirdPartyFile Remove="@(_ReeveThirdPartyFile)"
+                            Condition="!$(_ReeveLayerPackageList.Contains('|%(_ReeveThirdPartyFile.NuGetPackageId)|', System.StringComparison.OrdinalIgnoreCase))" />
+    </ItemGroup>
+
+    <ReeveWriteThirdPartyNotices Files="@(_ReeveThirdPartyFile)"
+                                 Works="@(ReeveThirdPartyWork)"
+                                 PackageLicences="@(ReeveThirdPartyPackageLicence)"
+                                 PackageRoots="$(NuGetPackageRoot);$(NetCoreTargetingPackRoot)"
+                                 ExcludedPackagePrefixes="Reeve.;ReeveWorkflow."
+                                 LicencesNeedingCopyright="MIT;BSD-2-Clause;BSD-3-Clause;ISC"
+                                 LicenseTextDirectory="$(MSBuildThisFileDirectory)licenses"
+                                 Artefact="$(ReeveThirdPartyNoticesArtefact)"
+                                 OutputFile="$(ReeveThirdPartyNoticesFile)" />
+  </Target>
+
+  <Target Name="ReevePublishThirdPartyNotices"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          DependsOnTargets="ReeveCollectThirdPartyNotices"
+          Condition="'$(ReeveThirdPartyNotices)' == 'publish'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ReeveThirdPartyNoticesFile)"
+                             RelativePath="THIRD-PARTY-NOTICES.md"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

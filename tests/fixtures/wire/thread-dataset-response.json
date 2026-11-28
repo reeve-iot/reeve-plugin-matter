@@ -1,0 +1,20 @@
+{
+  "dataset": {
+    "correlationId": "00000000-0000-4000-8000-000000000003",
+    "success": true,
+    "operationalDatasetTlv": "0e080000000000010000000300000f35060004001fffe0",
+    "borderAgentId": "aabb"
+  },
+  "notConfigured": {
+    "correlationId": "00000000-0000-4000-8000-000000000003",
+    "success": false,
+    "errorCode": "thread_disabled",
+    "errorMessage": "Thread is not configured on this adapter: choose a threadSource and fill in threadBorderRouterUrl or threadDataset"
+  },
+  "unavailable": {
+    "correlationId": "00000000-0000-4000-8000-000000000003",
+    "success": false,
+    "errorCode": "tbr_read_failed",
+    "errorMessage": "the border router did not answer"
+  }
+}

@@ -1,0 +1,33 @@
+x-matter-adapter: &matter-adapter
+  build:
+    context: ../src/Reeve.Adapters.Matter.Node
+    dockerfile: Dockerfile
+    additional_contexts:
+      repo: ..
+    args:
+      APP_VERSION: "${MATTER_VERSION:-dev}"
+  image: matter-adapter:${MATTER_VERSION:-dev}
+  container_name: reeve-adapter-matter
+  network_mode: host
+  restart: unless-stopped
+  stop_grace_period: 45s
+  deploy:
+    resources:
+      limits:
+        memory: 768M
+        cpus: "0.50"
+  environment:
+    REEVE_GATEWAY_URL: "${REEVE_GATEWAY_URL:-ws://localhost:8080/ws/workloads/matter-1}"
+    REEVE_WORKLOAD_TOKEN: "${REEVE_WORKLOAD_TOKEN:-}"
+    REEVE_SPEC_HASH: "${REEVE_SPEC_HASH:-}"
+    REEVE_INSTANCE_ID: "${REEVE_INSTANCE_ID:-matter-1}"
+    MATTER_THREAD_SOURCE: "${MATTER_THREAD_SOURCE:-none}"
+    MATTER_THREAD_BORDER_ROUTER_URL: "${MATTER_THREAD_BORDER_ROUTER_URL:-}"
+    MATTER_THREAD_DATASET: "${MATTER_THREAD_DATASET:-}"
+    MATTER_MDNS_SCOPE: "${MATTER_MDNS_SCOPE:-all}"
+    Matter__MdnsNetworkInterface: "${MATTER_MDNS_INTERFACE:-}"
+    Matter__MdnsNetworkSubnet: "${MATTER_MDNS_SUBNET:-}"
+
+services:
+  matter-adapter:
+    <<: *matter-adapter

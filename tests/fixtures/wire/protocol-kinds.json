@@ -1,0 +1,82 @@
+{
+  "commandKinds": [
+    "matter.discover",
+    "matter.commission",
+    "matter.decommission",
+    "matter.cluster.read",
+    "matter.cluster.write",
+    "matter.cluster.invoke",
+    "matter.cluster.subscribe",
+    "matter.fabric.reset",
+    "matter.commissioning.open-window",
+    "matter.commission.by-address",
+    "matter.thread.get-dataset",
+    "matter.thread.set-network",
+    "matter.thread.read-shared-dataset",
+    "matter.thread.list-sharing-code-offers",
+    "matter.ota.available",
+    "matter.ota.check",
+    "matter.ota.start",
+    "matter.ota.status",
+    "matter.ota.cancel",
+    "matter.camera.provide-offer",
+    "matter.camera.provide-ice-candidates",
+    "matter.camera.end-session",
+    "matter.commissioning.revoke-window",
+    "matter.vendor-schema.load"
+  ],
+  "fastLaneKinds": [
+    "matter.cluster.read",
+    "matter.cluster.write",
+    "matter.cluster.invoke",
+    "matter.cluster.subscribe",
+    "matter.thread.get-dataset",
+    "matter.ota.available",
+    "matter.ota.status",
+    "matter.ota.cancel"
+  ],
+  "dataKinds": [
+    "health",
+    "matterAdapterStarted",
+    "matterBleProxyLinkStatus",
+    "matterCameraSignal",
+    "matterClusterEvent",
+    "matterClusterSubscribeEvent",
+    "matterIcdCheckin",
+    "matterKvRequest",
+    "matterNodeReachability",
+    "matterSubscriptionEstablished",
+    "matterSubscriptionKeepAlive",
+    "matterThreadStatus"
+  ],
+  "reverseCommandKinds": [
+    "matter.kv.response"
+  ],
+  "controlCommandKinds": [
+    "matter.command.cancel"
+  ],
+  "kvOps": [
+    "load",
+    "save",
+    "check"
+  ],
+  "kvErrorCodes": [
+    "generation_conflict",
+    "internal_error",
+    "malformed_request",
+    "migration_in_progress",
+    "storage_unavailable"
+  ],
+  "sharedDatasetErrorCodes": [
+    "sharing-code-consumed",
+    "sharing-code-malformed",
+    "sharing-code-no-answer",
+    "sharing-code-not-offered",
+    "sharing-code-rejected",
+    "sharing-code-timeout"
+  ],
+  "threadNetworkErrorCodes": [
+    "invalid-dataset",
+    "source-configured"
+  ]
+}

@@ -1,0 +1,273 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using static Reeve.Plugins.Matter.VendorPacks.ManifestJson;
+
+namespace Reeve.Plugins.Matter.VendorPacks;
+
+public sealed record VendorPackManifest(
+    int PackFormat, string Name, string Version, ushort VendorId, IReadOnlyList<string> Zap,
+    VendorPackProfiles? Profiles, IReadOnlyList<VendorPackBinding> Bindings);
+
+public sealed record VendorPackProfiles(VendorPackSelector Selector, IReadOnlyDictionary<string, VendorPackProfile> Entries);
+
+public sealed record VendorPackSelector(string Cluster, string Attribute);
+
+public sealed record VendorPackProfile(
+    string Name, IReadOnlyList<string> Sku,
+    IReadOnlyDictionary<string, IReadOnlyList<KeyValuePair<string, long[]>>> Tables,
+    IReadOnlyDictionary<string, string> Labels);
+
+public sealed record VendorPackBinding(
+    string Canonical, string Cluster, string? Table, VendorPackScale? Scale, VendorPackCommand Command,
+    VendorPackState? State, VendorPackClear? Clear);
+
+public sealed record VendorPackClear(
+    string Command, IReadOnlyDictionary<string, JsonElement> Fields, IReadOnlyList<long> States);
+
+public sealed record VendorPackScale(double CanonicalMin, double CanonicalMax, double DeviceMin, double DeviceMax);
+
+public sealed record VendorPackCommand(string Name, IReadOnlyDictionary<string, JsonElement> Fields);
+
+public sealed record VendorPackState(string Attribute);
+
+public static partial class VendorPackManifestReader
+{
+    public const int SupportedPackFormat = 1;
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}\\z")] private static partial Regex NamePattern();
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,127}\\z")] private static partial Regex IdentifierPattern();
+    [GeneratedRegex("^[a-z0-9]+(_[a-z0-9]+)*\\z")] private static partial Regex TokenPattern();
+    [GeneratedRegex("^[a-z]+\\.[A-Za-z]+\\z")] private static partial Regex CanonicalPattern();
+    [GeneratedRegex("^(?!/)(?!.*\\.\\.)(?!.*:)[A-Za-z0-9._/-]{1,200}\\z")] private static partial Regex PathPattern();
+    [GeneratedRegex("^[0-9]{1,20}\\z")] private static partial Regex ProfileKeyPattern();
+
+    private const int IdentifierLength = 128;
+    private const int TokenLength = 64;
+    private const int CanonicalLength = 64;
+
+    private const int DisplayLength = 64;
+
+    public const int MaxTableEntries = 128;
+
+    public const int MaxTableRowValues = 16;
+
+    public const string ClearToken = "none";
+
+    public const long MaxSafeInteger = 9007199254740991;
+
+    private const int MaxShownFault = 256;
+
+    public static VendorPackManifest? Read(string pack, string json, List<VendorPackIssue> issues) =>
+        Read(pack, json, issues, out _);
+
+    public static VendorPackManifest? Read(
+        string pack, string json, List<VendorPackIssue> issues, out string? fault)
+    {
+        try
+        {
+            using var doc = Parse(json);
+            Unambiguous(doc.RootElement, ManifestPath.Root);
+            fault = null;
+            return ReadManifest(doc.RootElement);
+        }
+        catch (JsonException ex)
+        {
+            fault = Clip(ex.Message, MaxShownFault, MaxShownFault);
+            issues.Add(new VendorPackIssue(VendorPackIssueLevel.Manifest, pack, "pack.json", Show(ex.Message, MaxShownFault)));
+            return null;
+        }
+        catch (ManifestException ex)
+        {
+            fault = ex.Raw;
+            issues.Add(new VendorPackIssue(VendorPackIssueLevel.Manifest, pack, "pack.json", ex.Message));
+            return null;
+        }
+    }
+
+    private static VendorPackManifest ReadManifest(JsonElement root)
+    {
+        var at = ManifestPath.Root;
+        Shape(root, at, ["packFormat", "name", "version", "vendorId", "zap", "bindings"], ["profiles"]);
+        if (!TryInteger(root.GetProperty("packFormat"), out var format) || format != SupportedPackFormat)
+            throw Fail(at.Key("packFormat"), $"expected packFormat {SupportedPackFormat}");
+        var name = Text(root.GetProperty("name"), at.Key("name"), NamePattern());
+        var version = Text(root.GetProperty("version"), at.Key("version"), null, 64);
+        var vendor = (ushort)Integer(root.GetProperty("vendorId"), at.Key("vendorId"), 1, 0xFFF4);
+        var zapAt = at.Key("zap");
+        var zap = Items(root.GetProperty("zap"), zapAt, 1, 16).Select((e, i) => Text(e, zapAt.Item(i), PathPattern())).ToList();
+        if (zap.Distinct(StringComparer.Ordinal).Count() != zap.Count) throw Fail(zapAt, "duplicate entries");
+        var profiles = root.TryGetProperty("profiles", out var p) ? ReadProfiles(p, at.Key("profiles")) : null;
+        var bindingsAt = at.Key("bindings");
+        var bindings = Items(root.GetProperty("bindings"), bindingsAt, 0, int.MaxValue)
+            .Select((e, i) => ReadBinding(e, bindingsAt.Item(i))).ToList();
+        return new VendorPackManifest((int)format, name, version, vendor, zap, profiles, bindings);
+    }
+
+    private static VendorPackProfiles ReadProfiles(JsonElement element, ManifestPath at)
+    {
+        Shape(element, at, ["selector", "entries"], []);
+        var selector = element.GetProperty("selector");
+        var selectorAt = at.Key("selector");
+        Shape(selector, selectorAt, ["cluster", "attribute"], []);
+        var entries = element.GetProperty("entries");
+        var entriesAt = at.Key("entries");
+        if (entries.ValueKind != JsonValueKind.Object) throw Fail(entriesAt, "expected an object");
+        var profiles = new Dictionary<string, VendorPackProfile>(StringComparer.Ordinal);
+        foreach (var entry in entries.EnumerateObject())
+        {
+            if (!ProfileKeyPattern().IsMatch(entry.Name))
+                throw Fail(entriesAt, "'", entry.Name, "' is not a selector value");
+            profiles[entry.Name] = ReadProfile(entry.Value, entriesAt.Key(entry.Name));
+        }
+        return new VendorPackProfiles(
+            new VendorPackSelector(
+                Text(selector.GetProperty("cluster"), selectorAt.Key("cluster"), IdentifierPattern()),
+                Text(selector.GetProperty("attribute"), selectorAt.Key("attribute"), IdentifierPattern())),
+            profiles);
+    }
+
+    private static VendorPackProfile ReadProfile(JsonElement element, ManifestPath at)
+    {
+        Shape(element, at, ["name"], ["sku", "tables", "labels"]);
+        var skuAt = at.Key("sku");
+        List<string> sku = element.TryGetProperty("sku", out var s)
+            ? Items(s, skuAt, 0, int.MaxValue).Select((e, i) => Text(e, skuAt.Item(i), null)).ToList()
+            : [];
+        var tables = new Dictionary<string, IReadOnlyList<KeyValuePair<string, long[]>>>(StringComparer.Ordinal);
+        var tablesAt = at.Key("tables");
+        if (element.TryGetProperty("tables", out var t))
+        {
+            foreach (var table in Members(t, tablesAt, IdentifierPattern(), IdentifierLength))
+            {
+                var tableAt = tablesAt.Key(table.Name);
+                var rows = new List<KeyValuePair<string, long[]>>();
+                foreach (var row in Members(table.Value, tableAt, TokenPattern(), TokenLength))
+                {
+                    if (row.Name == ClearToken)
+                        throw Fail(tableAt, $"'{ClearToken}' is reserved: a binding declares it with clear");
+                    if (rows.Count == MaxTableEntries)
+                        throw Fail(tableAt, $"expected at most {MaxTableEntries} entries");
+                    var rowAt = tableAt.Key(row.Name);
+                    long[] values = row.Value.ValueKind == JsonValueKind.Array
+                        ? Items(row.Value, rowAt, 1, MaxTableRowValues).Select((e, i) => Integer(e, rowAt.Item(i), -MaxSafeInteger, MaxSafeInteger)).ToArray()
+                        : [Integer(row.Value, rowAt, -MaxSafeInteger, MaxSafeInteger)];
+                    rows.Add(new(row.Name, values));
+                }
+                tables[table.Name] = rows;
+            }
+        }
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        var labelsAt = at.Key("labels");
+        if (element.TryGetProperty("labels", out var l))
+            foreach (var label in Members(l, labelsAt, TokenPattern(), TokenLength))
+                labels[label.Name] = Text(label.Value, labelsAt.Key(label.Name), null, DisplayLength, allowEmpty: true);
+        return new VendorPackProfile(
+            Text(element.GetProperty("name"), at.Key("name"), null, DisplayLength), sku, tables, labels);
+    }
+
+    private static VendorPackBinding ReadBinding(JsonElement element, ManifestPath at)
+    {
+        Shape(element, at, ["canonical", "cluster", "command"], ["table", "scale", "state", "clear"]);
+        if (element.TryGetProperty("table", out _) && element.TryGetProperty("scale", out _))
+            throw Fail(at, "a binding has a table or a scale, not both");
+
+        var command = element.GetProperty("command");
+        var commandAt = at.Key("command");
+        Shape(command, commandAt, ["name", "fields"], []);
+        var fields = ReadFields(command.GetProperty("fields"), commandAt.Key("fields"));
+
+        VendorPackScale? scale = null;
+        if (element.TryGetProperty("scale", out var s))
+        {
+            var scaleAt = at.Key("scale");
+            Shape(s, scaleAt, ["canonical", "device"], []);
+            var canonical = Range(s.GetProperty("canonical"), scaleAt.Key("canonical"));
+            var device = Range(s.GetProperty("device"), scaleAt.Key("device"));
+            scale = new VendorPackScale(canonical[0], canonical[1], device[0], device[1]);
+        }
+
+        VendorPackState? state = null;
+        if (element.TryGetProperty("state", out var st))
+        {
+            var stateAt = at.Key("state");
+            Shape(st, stateAt, ["attribute"], []);
+            state = new VendorPackState(Text(st.GetProperty("attribute"), stateAt.Key("attribute"), IdentifierPattern()));
+        }
+
+        VendorPackClear? clear = null;
+        if (element.TryGetProperty("clear", out var cl))
+        {
+            var clearAt = at.Key("clear");
+            Shape(cl, clearAt, ["command"], ["fields", "state"]);
+            var clearFields = cl.TryGetProperty("fields", out var cf)
+                ? ReadFields(cf, clearAt.Key("fields"))
+                : [];
+            long[] states = [];
+            if (cl.TryGetProperty("state", out var cs))
+            {
+                var stateAt = clearAt.Key("state");
+                states = cs.ValueKind == JsonValueKind.Array
+                    ? Items(cs, stateAt, 1, MaxTableRowValues)
+                        .Select((e, i) => Integer(e, stateAt.Item(i), -MaxSafeInteger, MaxSafeInteger)).ToArray()
+                    : [Integer(cs, stateAt, -MaxSafeInteger, MaxSafeInteger)];
+            }
+            clear = new VendorPackClear(
+                Text(cl.GetProperty("command"), clearAt.Key("command"), IdentifierPattern()), clearFields, states);
+        }
+
+        return new VendorPackBinding(
+            Text(element.GetProperty("canonical"), at.Key("canonical"), CanonicalPattern(), CanonicalLength),
+            Text(element.GetProperty("cluster"), at.Key("cluster"), IdentifierPattern()),
+            element.TryGetProperty("table", out var t) ? Text(t, at.Key("table"), IdentifierPattern()) : null,
+            scale,
+            new VendorPackCommand(Text(command.GetProperty("name"), commandAt.Key("name"), IdentifierPattern()), fields),
+            state, clear);
+    }
+
+    private static Dictionary<string, JsonElement> ReadFields(JsonElement element, ManifestPath at)
+    {
+        var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var field in Members(element, at, IdentifierPattern(), IdentifierLength))
+        {
+            var fieldAt = at.Key(field.Name);
+            if (field.Value.ValueKind == JsonValueKind.Number) Number(field.Value, fieldAt);
+            else if (field.Value.ValueKind == JsonValueKind.String) Decode(() => field.Value.GetString()!, fieldAt);
+            else if (field.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw Fail(fieldAt, "expected a number, string or boolean");
+            fields[field.Name] = field.Value.Clone();
+        }
+        return fields;
+    }
+
+    private static void Shape(JsonElement element, ManifestPath at, string[] required, string[] optional)
+    {
+        if (element.ValueKind != JsonValueKind.Object) throw Fail(at, "expected an object");
+        foreach (var property in element.EnumerateObject())
+            if (!required.Contains(property.Name) && !optional.Contains(property.Name))
+                throw Fail(at, "unknown key '", property.Name, "'");
+        foreach (var key in required)
+            if (!element.TryGetProperty(key, out _)) throw Fail(at, $"missing '{key}'");
+    }
+
+    private static IEnumerable<JsonProperty> Members(JsonElement element, ManifestPath at, Regex keys, int maxLength)
+    {
+        if (element.ValueKind != JsonValueKind.Object) throw Fail(at, "expected an object");
+        foreach (var property in element.EnumerateObject())
+        {
+            if (Exceeds(property.Name, maxLength) || !keys.IsMatch(property.Name))
+                throw Fail(at, "invalid key '", property.Name, "'");
+            yield return property;
+        }
+    }
+
+    private static List<JsonElement> Items(JsonElement element, ManifestPath at, int min, int max)
+    {
+        if (element.ValueKind != JsonValueKind.Array) throw Fail(at, "expected an array");
+        var items = element.EnumerateArray().ToList();
+        if (items.Count < min || items.Count > max) throw Fail(at, $"expected {min}..{max} items");
+        return items;
+    }
+
+    private static double[] Range(JsonElement element, ManifestPath at) =>
+        Items(element, at, 2, 2).Select((e, i) => Number(e, at.Item(i))).ToArray();
+}

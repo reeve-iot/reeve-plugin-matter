@@ -1,0 +1,115 @@
+# Contributing
+
+## Building
+
+You need the .NET 11 SDK and, for the adapter, Node.js 26 or newer (`engines` in
+`src/Reeve.Adapters.Matter.Node/package.json`). The native Bluetooth binding is ABI-sensitive, so the adapter images are built
+on the same Node major. Every .NET project targets `net11.0`. The Reeve SDK packages come from nuget.org and the adapter's
+`@reeve-iot/workload-client` from npmjs.com.
+
+```bash
+dotnet build ReeveMatter.slnx -c Release
+
+cd src/Reeve.Adapters.Matter.Node
+npm ci
+npm run build       # tsc, output in dist/
+npm run bundle      # the single file the adapter image runs, bundle/main.mjs
+```
+
+The images build with Docker BuildKit for `linux/amd64` and `linux/arm64`; CI and the release build each architecture natively on its own runner. Pass `--platform linux/amd64` or `--platform linux/arm64` to choose the architecture. The Dockerfiles live in `src/Reeve.Adapters.Matter.Node`, which is the build context; the
+repository root is passed as the named context `repo`, from which the images take `LICENSE` and
+`tools/third-party-notices/os-packages.sh`:
+
+```bash
+docker build -f src/Reeve.Adapters.Matter.Node/Dockerfile \
+  --build-context repo=. -t matter-adapter:dev src/Reeve.Adapters.Matter.Node
+
+docker build -f src/Reeve.Adapters.Matter.Node/Dockerfile.ble-proxy \
+  --build-context repo=. -t reeve-ble-proxy:dev src/Reeve.Adapters.Matter.Node
+```
+
+`deploy/docker-compose.matter.yml` builds the adapter image from this tree. `deploy/docker-compose.ble-proxy.yml` pulls the
+proxy image at the tag written in the file, the release the file belongs to; the release changes it, see
+[Releasing](#releasing).
+
+How the adapter is bundled, and how the third-party notices of the images are generated, is in
+[docs/development](docs/development/README.md).
+
+To pack the plugin, install the `Reeve.PluginDev` tool and run it against the manifest:
+
+```bash
+dotnet tool install Reeve.PluginDev --version 1.0.0 --tool-path .reeve-tools
+.reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
+  --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
+```
+
+## Testing
+
+```bash
+dotnet test ReeveMatter.slnx -c Release
+sh tools/third-party-notices/test-os-packages.sh
+
+cd src/Reeve.Adapters.Matter.Node
+npm run typecheck
+npm run test:unit
+npm run test:e2e
+npm run bundle
+MATTER_E2E_ENTRY=bundle/main.mjs npx vitest run --config vitest.e2e.config.ts test/e2e/process.e2e.test.ts
+```
+
+The .NET tests and the adapter's unit suite need no Docker, no radio and no Reeve backend. The e2e suite starts real matter.js
+nodes and commissions them over real mDNS on the local machine, so it needs multicast on the loopback or a LAN interface and
+takes minutes; do not run two e2e suites at once on one machine, because they starve each other and fail with commissioning
+timeouts. The last command runs the process-level suite against the bundle the image runs. A test whose pass depends on machine
+speed runs only with `REEVE_RUN_PERFORMANCE_TESTS=1`.
+
+A test should assert what the code does, not that a constant still holds its literal. The exceptions compare two artefacts that
+must agree, and so read files other than fixtures; they are listed in [docs/development](docs/development/README.md#tests-that-read-source).
+
+## Things to keep in step
+
+- The plugin and the adapter share no assembly. The JSON files under `tests/fixtures/` hold the message payloads, frame kinds, error codes, timeouts and limits the two sides must agree on: the
+  adapter's tests pin what its serializers emit and what its parsers accept to those files, and the C# tests read the same files
+  through the real records and constants. Change a message in `src/Reeve.Matter.Protocol` and in the adapter together, and update
+  the fixture. Matter wire types belong in `Reeve.Matter.Protocol`, never in the shared `Reeve.Adapters.Protocol`.
+- `<ReeveContractsVersion>` in `Directory.Build.props` pins `Reeve.Adapters.Protocol`, `Reeve.PluginAbstractions` and
+  `Reeve.Contracts`. `reeve-plugindev pack` derives the manifest floor from the resolved `Reeve.PluginAbstractions`, so when you
+  move the pin, set `minBackendVersion` in `reeve-plugin.json` to the same version. `manifestGuards.test.ts` fails when they
+  drift. Move `PLUGINDEV_VERSION` in both workflows and the `--version` of `Reeve.PluginDev` in the command above with it.
+- `<ReeveAdapterProtocolVersion>` in `Directory.Build.props` and `@reeve-iot/workload-client` in the adapter's `package.json`
+  must be equal; `versionPin.test.ts` asserts it. The two pins move independently of `<ReeveContractsVersion>`.
+- `@matter/*` is pinned to an exact version, because the adapter relies on behaviour verified against it. Bumping it also
+  regenerates the embedded Matter model table, see [docs/development](docs/development/README.md#regenerating-the-model-table).
+- When a deadline on one side of the wire changes, change the one that must outlast it. The pairs are tabled in
+  [the architecture overview](docs/architecture/README.md#deadlines-that-must-stay-ordered).
+- `<EnableDynamicLoading>true</EnableDynamicLoading>` stays on the plugin project. Without it the build emits no `.deps.json` and
+  Reeve cannot resolve the plugin's dependencies.
+- Matter message kinds, store keys, manifest parameter ids and volume ids are persisted or on the wire. Do not rename them.
+
+## Pull requests
+
+Open pull requests against `main`. The CI workflow (`.github/workflows/ci.yml`) builds the solution, runs the .NET tests on amd64 and the
+adapter's typecheck and unit suites on both architectures, the adapter's e2e and process suites on amd64 only, the OS package
+notices test `tools/third-party-notices/test-os-packages.sh`, builds both images on both architectures without pushing them, and
+packs the plugin without a signature. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour, configuration, ports or the
+manifest change.
+
+Renovate keeps NuGet packages, npm packages, the Dockerfile base images and GitHub Actions up to date. The Reeve SDK packages, `@matter/*`
+and the major versions of .NET and Node are bumped by hand.
+
+## Releasing
+
+1. Move the changes under a new version heading `## [X.Y.Z]` in `CHANGELOG.md`; the release fails without that heading.
+2. Set `version` to `X.Y.Z` in `reeve-plugin.json`, `src/Reeve.Adapters.Matter.Node/package.json` and its `package-lock.json`, and set the proxy image tag in `deploy/docker-compose.ble-proxy.yml` to `X.Y.Z`.
+3. Merge to `main`, wait for its CI run to pass, then push the tag `vX.Y.Z`. The tag sets the version of all three artefacts.
+
+The Release workflow (`.github/workflows/release.yml`) runs CI and, at the same time, checks that the `REEVE_PLUGIN_SIGNING_KEY`
+secret holds the Reeve publisher key, packs and signs the plugin once against a placeholder image digest, builds both images
+natively for amd64 and arm64 and extracts the release notes. Nothing is pushed until all of those have passed. Then it pushes each architecture's image to ghcr by digest and joins them into a multi-architecture index tagged `X.Y.Z` in
+`ghcr.io/reeve-iot/reeve-plugin-matter/matter-adapter` and `ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy`. It stamps the
+digest of the adapter's index and the tag into the manifest, packs the plugin with `reeve-plugindev pack`, signing it under the
+`reeve` signer label, and pushes it to `ghcr.io/reeve-iot/reeve-plugin-matter:X.Y.Z`. Then it creates the GitHub Release with that
+version's `CHANGELOG.md` section as its notes. A version whose plugin artifact is already on ghcr is not pushed again, and an image
+tag that holds different per-architecture images fails the run, so do not move a published tag; to correct a bad release, publish
+the next version. A registry answer other than "not found" or "denied" (ghcr answers "denied" for a package that does not exist yet) fails the run instead of being read as "not published". The run also fails when the tag is not on `main` or `deploy/docker-compose.ble-proxy.yml` does not use the proxy image of that version. After a failed
+run, re-run only the failed jobs: a full re-run rebuilds the images, whose digests differ from the ones already tagged.

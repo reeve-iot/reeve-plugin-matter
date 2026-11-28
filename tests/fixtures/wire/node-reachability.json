@@ -1,0 +1,17 @@
+{
+  "nodes": {
+    "nodes": [
+      {
+        "nodeId": 1234605616436508552,
+        "addressCount": 0,
+        "isReachable": false,
+        "isResolving": true,
+        "timeOfflineMs": 3600000,
+        "lastKnownAddress": "fd00:db8:0:1::1234"
+      },
+      { "nodeId": 6, "addressCount": 2, "isReachable": true, "isResolving": false, "timeOfflineMs": 0 }
+    ],
+    "timestamp": "2026-08-15T09:00:00.000Z"
+  },
+  "emptyFabric": { "nodes": [], "timestamp": "2026-08-15T09:00:00.000Z" }
+}

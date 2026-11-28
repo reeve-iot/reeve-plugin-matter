@@ -1,0 +1,6 @@
+{
+  "wrongPasscode": "wrong_passcode",
+  "deviceNotFound": "device_not_found",
+  "noDiscoveryTransport": "no_discovery_transport",
+  "fabricsFull": "fabrics_full"
+}

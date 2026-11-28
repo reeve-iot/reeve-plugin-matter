@@ -1,0 +1,2878 @@
+{
+  "devices": {
+    "10": "DoorLock",
+    "11": "DoorLockController",
+    "14": "Aggregator",
+    "15": "GenericSwitch",
+    "17": "PowerSource",
+    "18": "OtaRequestor",
+    "19": "BridgedNode",
+    "20": "OtaProvider",
+    "21": "ContactSensor",
+    "22": "RootNode",
+    "23": "SolarPower",
+    "24": "BatteryStorage",
+    "25": "SecondaryNetworkInterface",
+    "34": "Speaker",
+    "35": "CastingVideoPlayer",
+    "36": "ContentApp",
+    "39": "ModeSelect",
+    "40": "BasicVideoPlayer",
+    "41": "CastingVideoClient",
+    "42": "VideoRemoteControl",
+    "43": "Fan",
+    "44": "AirQualitySensor",
+    "45": "AirPurifier",
+    "64": "IrrigationSystem",
+    "65": "WaterFreezeDetector",
+    "66": "WaterValve",
+    "67": "WaterLeakDetector",
+    "68": "RainSensor",
+    "69": "SoilSensor",
+    "112": "Refrigerator",
+    "113": "TemperatureControlledCabinet",
+    "114": "RoomAirConditioner",
+    "115": "LaundryWasher",
+    "116": "RoboticVacuumCleaner",
+    "117": "Dishwasher",
+    "118": "SmokeCoAlarm",
+    "119": "CookSurface",
+    "120": "Cooktop",
+    "121": "MicrowaveOven",
+    "122": "ExtractorHood",
+    "123": "Oven",
+    "124": "LaundryDryer",
+    "144": "NetworkInfrastructureManager",
+    "145": "ThreadBorderRouter",
+    "256": "OnOffLight",
+    "257": "DimmableLight",
+    "259": "OnOffLightSwitch",
+    "260": "DimmerSwitch",
+    "261": "ColorDimmerSwitch",
+    "262": "LightSensor",
+    "263": "OccupancySensor",
+    "266": "OnOffPlugInUnit",
+    "267": "DimmablePlugInUnit",
+    "268": "ColorTemperatureLight",
+    "269": "ExtendedColorLight",
+    "271": "MountedOnOffControl",
+    "272": "MountedDimmableLoadControl",
+    "304": "JointFabricAdministrator",
+    "320": "Intercom",
+    "321": "AudioDoorbell",
+    "322": "Camera",
+    "323": "VideoDoorbell",
+    "324": "FloodlightCamera",
+    "325": "SnapshotCamera",
+    "326": "Chime",
+    "327": "CameraController",
+    "328": "Doorbell",
+    "514": "WindowCovering",
+    "515": "WindowCoveringController",
+    "560": "Closure",
+    "561": "ClosurePanel",
+    "574": "ClosureController",
+    "769": "Thermostat",
+    "770": "TemperatureSensor",
+    "771": "Pump",
+    "772": "PumpController",
+    "773": "PressureSensor",
+    "774": "FlowSensor",
+    "775": "HumiditySensor",
+    "777": "HeatPump",
+    "778": "ThermostatController",
+    "1292": "EnergyEvse",
+    "1293": "DeviceEnergyManagement",
+    "1295": "WaterHeater",
+    "1296": "ElectricalSensor",
+    "1297": "ElectricalUtilityMeter",
+    "1298": "MeterReferencePoint",
+    "1299": "ElectricalEnergyTariff",
+    "1300": "ElectricalMeter",
+    "2112": "ControlBridge",
+    "2128": "OnOffSensor"
+  },
+  "enums": {
+    "ACCapacityFormatEnum": { "0": "BtUh" },
+    "ACCompressorTypeEnum": { "0": "Unknown", "1": "T1", "2": "T2", "3": "T3" },
+    "ACLouverPositionEnum": { "1": "Closed", "2": "Open", "3": "Quarter", "4": "Half", "5": "ThreeQuarters" },
+    "ACRefrigerantTypeEnum": { "0": "Unknown", "1": "R22", "2": "R410A", "3": "R407C" },
+    "ACTypeEnum": { "0": "Unknown", "1": "CoolingFixed", "2": "HeatPumpFixed", "3": "CoolingInverter", "4": "HeatPumpInverter" },
+    "AirflowDirectionEnum": { "0": "Forward", "1": "Reverse" },
+    "AirQualityEnum": {
+      "0": "Unknown",
+      "1": "Good",
+      "2": "Fair",
+      "3": "Moderate",
+      "4": "Poor",
+      "5": "VeryPoor",
+      "6": "ExtremelyPoor"
+    },
+    "AlarmStateEnum": { "0": "Normal", "1": "Warning", "2": "Critical" },
+    "ApplicationStatusEnum": { "0": "Stopped", "1": "ActiveVisibleFocus", "2": "ActiveHidden", "3": "ActiveVisibleNotFocus" },
+    "BatApprovedChemistryEnum": {
+      "0": "Unspecified",
+      "1": "Alkaline",
+      "2": "LithiumCarbonFluoride",
+      "3": "LithiumChromiumOxide",
+      "4": "LithiumCopperOxide",
+      "5": "LithiumIronDisulfide",
+      "6": "LithiumManganeseDioxide",
+      "7": "LithiumThionylChloride",
+      "8": "Magnesium",
+      "9": "MercuryOxide",
+      "10": "NickelOxyhydride",
+      "11": "SilverOxide",
+      "12": "ZincAir",
+      "13": "ZincCarbon",
+      "14": "ZincChloride",
+      "15": "ZincManganeseDioxide",
+      "16": "LeadAcid",
+      "17": "LithiumCobaltOxide",
+      "18": "LithiumIon",
+      "19": "LithiumIonPolymer",
+      "20": "LithiumIronPhosphate",
+      "21": "LithiumSulfur",
+      "22": "LithiumTitanate",
+      "23": "NickelCadmium",
+      "24": "NickelHydrogen",
+      "25": "NickelIron",
+      "26": "NickelMetalHydride",
+      "27": "NickelZinc",
+      "28": "SilverZinc",
+      "29": "SodiumIon",
+      "30": "SodiumSulfur",
+      "31": "ZincBromide",
+      "32": "ZincCerium"
+    },
+    "BatChargeFaultEnum": {
+      "0": "Unspecified",
+      "1": "AmbientTooHot",
+      "2": "AmbientTooCold",
+      "3": "BatteryTooHot",
+      "4": "BatteryTooCold",
+      "5": "BatteryAbsent",
+      "6": "BatteryOverVoltage",
+      "7": "BatteryUnderVoltage",
+      "8": "ChargerOverVoltage",
+      "9": "ChargerUnderVoltage",
+      "10": "SafetyTimeout"
+    },
+    "BatChargeLevelEnum": { "0": "Ok", "1": "Warning", "2": "Critical" },
+    "BatChargeStateEnum": { "0": "Unknown", "1": "IsCharging", "2": "IsAtFullCharge", "3": "IsNotCharging" },
+    "BatCommonDesignationEnum": {
+      "0": "Unspecified",
+      "1": "Aaa",
+      "2": "Aa",
+      "3": "C",
+      "4": "D",
+      "5": "4V5",
+      "6": "6V0",
+      "7": "9V0",
+      "8": "12Aa",
+      "9": "Aaaa",
+      "10": "A",
+      "11": "B",
+      "12": "F",
+      "13": "N",
+      "14": "No6",
+      "15": "SubC",
+      "16": "A23",
+      "17": "A27",
+      "18": "Ba5800",
+      "19": "Duplex",
+      "20": "4Sr44",
+      "21": "523",
+      "22": "531",
+      "23": "15V0",
+      "24": "22V5",
+      "25": "30V0",
+      "26": "45V0",
+      "27": "67V5",
+      "28": "J",
+      "29": "Cr123A",
+      "30": "Cr2",
+      "31": "2Cr5",
+      "32": "CrP2",
+      "33": "CrV3",
+      "34": "Sr41",
+      "35": "Sr43",
+      "36": "Sr44",
+      "37": "Sr45",
+      "38": "Sr48",
+      "39": "Sr54",
+      "40": "Sr55",
+      "41": "Sr57",
+      "42": "Sr58",
+      "43": "Sr59",
+      "44": "Sr60",
+      "45": "Sr63",
+      "46": "Sr64",
+      "47": "Sr65",
+      "48": "Sr66",
+      "49": "Sr67",
+      "50": "Sr68",
+      "51": "Sr69",
+      "52": "Sr516",
+      "53": "Sr731",
+      "54": "Sr712",
+      "55": "Lr932",
+      "56": "A5",
+      "57": "A10",
+      "58": "A13",
+      "59": "A312",
+      "60": "A675",
+      "61": "Ac41E",
+      "62": "10180",
+      "63": "10280",
+      "64": "10440",
+      "65": "14250",
+      "66": "14430",
+      "67": "14500",
+      "68": "14650",
+      "69": "15270",
+      "70": "16340",
+      "71": "Rcr123A",
+      "72": "17500",
+      "73": "17670",
+      "74": "18350",
+      "75": "18500",
+      "76": "18650",
+      "77": "19670",
+      "78": "25500",
+      "79": "26650",
+      "80": "32600"
+    },
+    "BatFaultEnum": { "0": "Unspecified", "1": "OverTemp", "2": "UnderTemp" },
+    "BatReplaceabilityEnum": { "0": "Unspecified", "1": "NotReplaceable", "2": "UserReplaceable", "3": "FactoryReplaceable" },
+    "BoostStateEnum": { "0": "Inactive", "1": "Active" },
+    "BootReasonEnum": {
+      "0": "Unspecified",
+      "1": "PowerOnReboot",
+      "2": "BrownOutReset",
+      "3": "SoftwareWatchdogReset",
+      "4": "HardwareWatchdogReset",
+      "5": "SoftwareUpdateCompleted",
+      "6": "SoftwareReset"
+    },
+    "CalendarTypeEnum": {
+      "0": "Buddhist",
+      "1": "Chinese",
+      "2": "Coptic",
+      "3": "Ethiopian",
+      "4": "Gregorian",
+      "5": "Hebrew",
+      "6": "Indian",
+      "7": "Islamic",
+      "8": "Japanese",
+      "9": "Korean",
+      "10": "Persian",
+      "11": "Taiwanese",
+      "255": "UseActiveLocale"
+    },
+    "ChangeIndicationEnum": { "0": "Ok", "1": "Warning", "2": "Critical" },
+    "ClosureErrorEnum": { "0": "PhysicallyBlocked", "1": "BlockedBySensor", "2": "TemperatureLimited", "3": "MaintenanceRequired", "4": "InternalInterference" },
+    "ClosureUnitEnum": { "0": "Millimeter", "1": "Degree" },
+    "ColorLoopActive": { "0": "Inactive", "1": "Active" },
+    "ColorLoopDirectionEnum": { "0": "Decrement", "1": "Increment" },
+    "ColorModeEnum": { "0": "CurrentHueAndCurrentSaturation", "1": "CurrentXAndCurrentY", "2": "ColorTemperatureMireds" },
+    "CommissioningWindowStatusEnum": { "0": "WindowNotOpen", "1": "EnhancedWindowOpen", "2": "BasicWindowOpen" },
+    "ContaminationStateEnum": { "0": "Normal", "1": "Low", "2": "Warning", "3": "Critical" },
+    "ControlModeEnum": { "0": "ConstantSpeed", "1": "ConstantPressure", "2": "ProportionalPressure", "3": "ConstantFlow", "5": "ConstantTemperature", "7": "Automatic" },
+    "ControlSequenceOfOperationEnum": { "0": "CoolingOnly", "1": "CoolingWithReheat", "2": "HeatingOnly", "3": "HeatingWithReheat", "4": "CoolingAndHeating", "5": "CoolingAndHeatingWithReheat" },
+    "DayEntryRandomizationTypeEnum": { "0": "None", "1": "Fixed", "2": "Random", "3": "RandomPositive", "4": "RandomNegative" },
+    "DegradationDirectionEnum": { "0": "Up", "1": "Down" },
+    "DoorStateEnum": { "0": "DoorOpen", "1": "DoorClosed", "2": "DoorJammed", "3": "DoorForcedOpen", "4": "DoorUnspecifiedError", "5": "DoorAjar" },
+    "DriftCompensationEnum": { "0": "None", "1": "OtherOrUnknown", "2": "TemperatureMonitoring", "3": "OpticalLuminanceMonitoringAndFeedback", "4": "OpticalColorMonitoringAndFeedback" },
+    "DrynessLevelEnum": { "0": "Low", "1": "Normal", "2": "Extra", "3": "Max" },
+    "EndOfServiceEnum": { "0": "Normal", "1": "Expired" },
+    "EndProductTypeEnum": {
+      "0": "RollerShade",
+      "1": "RomanShade",
+      "2": "BalloonShade",
+      "3": "WovenWood",
+      "4": "PleatedShade",
+      "5": "CellularShade",
+      "6": "LayeredShade",
+      "7": "LayeredShade2D",
+      "8": "SheerShade",
+      "9": "TiltOnlyInteriorBlind",
+      "10": "InteriorBlind",
+      "11": "VerticalBlindStripCurtain",
+      "12": "InteriorVenetianBlind",
+      "13": "ExteriorVenetianBlind",
+      "14": "LateralLeftCurtain",
+      "15": "LateralRightCurtain",
+      "16": "CentralCurtain",
+      "17": "RollerShutter",
+      "18": "ExteriorVerticalScreen",
+      "19": "AwningTerracePatio",
+      "20": "AwningVerticalScreen",
+      "21": "TiltOnlyPergola",
+      "22": "SwingingShutter",
+      "23": "SlidingShutter",
+      "255": "Unknown"
+    },
+    "EnergyPriorityEnum": { "0": "Comfort", "1": "Speed", "2": "Efficiency", "3": "WaterConsumption" },
+    "EnhancedColorModeEnum": { "0": "CurrentHueAndCurrentSaturation", "1": "CurrentXAndCurrentY", "2": "ColorTemperatureMireds", "3": "EnhancedCurrentHueAndCurrentSaturation" },
+    "ESAStateEnum": { "0": "Offline", "1": "Online", "2": "Fault", "3": "PowerAdjustActive", "4": "Paused" },
+    "ESATypeEnum": {
+      "0": "Evse",
+      "1": "SpaceHeating",
+      "2": "WaterHeating",
+      "3": "SpaceCooling",
+      "4": "SpaceHeatingCooling",
+      "5": "BatteryStorage",
+      "6": "SolarPv",
+      "7": "FridgeFreezer",
+      "8": "WashingMachine",
+      "9": "Dishwasher",
+      "10": "Cooking",
+      "11": "HomeWaterPump",
+      "12": "IrrigationWaterPump",
+      "13": "PoolPump",
+      "255": "Other"
+    },
+    "ExpressedStateEnum": {
+      "0": "Normal",
+      "1": "SmokeAlarm",
+      "2": "CoAlarm",
+      "3": "BatteryAlert",
+      "4": "Testing",
+      "5": "HardwareFault",
+      "6": "EndOfService",
+      "7": "InterconnectSmoke",
+      "8": "InterconnectCo",
+      "9": "Inoperative"
+    },
+    "FanModeEnum": {
+      "0": "Off",
+      "1": "Low",
+      "2": "Medium",
+      "3": "High",
+      "4": "On",
+      "5": "Auto",
+      "6": "Smart"
+    },
+    "FanModeSequenceEnum": { "0": "OffLowMedHigh", "1": "OffLowHigh", "2": "OffLowMedHighAuto", "3": "OffLowHighAuto", "4": "OffHighAuto", "5": "OffHigh" },
+    "FaultStateEnum": {
+      "0": "NoError",
+      "1": "MeterFailure",
+      "2": "OverVoltage",
+      "3": "UnderVoltage",
+      "4": "OverCurrent",
+      "5": "ContactWetFailure",
+      "6": "ContactDryFailure",
+      "7": "GroundFault",
+      "8": "PowerLoss",
+      "9": "PowerQuality",
+      "10": "PilotShortCircuit",
+      "11": "EmergencyStop",
+      "12": "EvDisconnected",
+      "13": "WrongPowerSupply",
+      "14": "LiveNeutralSwap",
+      "15": "OverTemperature",
+      "255": "Other"
+    },
+    "GranularityEnum": { "0": "NoTimeGranularity", "1": "MinutesGranularity", "2": "SecondsGranularity", "3": "MillisecondsGranularity", "4": "MicrosecondsGranularity" },
+    "HardwareFaultEnum": {
+      "0": "Unspecified",
+      "1": "Radio",
+      "2": "Sensor",
+      "3": "ResettableOverTemp",
+      "4": "NonResettableOverTemp",
+      "5": "PowerSource",
+      "6": "VisualDisplayFault",
+      "7": "AudioOutputFault",
+      "8": "UserInterfaceFault",
+      "9": "NonVolatileMemoryError",
+      "10": "TamperDetected"
+    },
+    "HourFormatEnum": { "0": "12Hr", "1": "24Hr", "255": "UseActiveLocale" },
+    "IdentifyTypeEnum": { "0": "None", "1": "LightOutput", "2": "VisibleIndicator", "3": "AudibleBeep", "4": "Display", "5": "Actuator" },
+    "KeypadLockoutEnum": { "0": "NoLockout", "1": "Lockout1", "2": "Lockout2", "3": "Lockout3", "4": "Lockout4", "5": "Lockout5" },
+    "LEDSettingEnum": { "0": "NoLedSignal", "1": "NoLedSignalAccessAllowed", "2": "LedSignalAll" },
+    "LevelValueEnum": { "0": "Unknown", "1": "Low", "2": "Medium", "3": "High", "4": "Critical" },
+    "LightSensorTypeEnum": { "0": "Photodiode", "1": "Cmos" },
+    "LockStateEnum": { "0": "NotFullyLocked", "1": "Locked", "2": "Unlocked", "3": "Unlatched" },
+    "LockTypeEnum": {
+      "0": "DeadBolt",
+      "1": "Magnetic",
+      "2": "Other",
+      "3": "Mortise",
+      "4": "Rim",
+      "5": "LatchBolt",
+      "6": "CylindricalLock",
+      "7": "TubularLock",
+      "8": "InterconnectedLock",
+      "9": "DeadLatch",
+      "10": "DoorFurniture",
+      "11": "Eurocylinder"
+    },
+    "MainStateEnum": {
+      "0": "Stopped",
+      "1": "Moving",
+      "2": "WaitingForMotion",
+      "3": "Error",
+      "4": "Calibrating",
+      "5": "Protected",
+      "6": "Disengaged",
+      "7": "SetupRequired"
+    },
+    "MeasurementMediumEnum": { "0": "Air", "1": "Water", "2": "Soil" },
+    "MeasurementUnitEnum": {
+      "0": "Ppm",
+      "1": "Ppb",
+      "2": "Ppt",
+      "3": "Mgm3",
+      "4": "Ugm3",
+      "5": "Ngm3",
+      "6": "Pm3",
+      "7": "Bqm3"
+    },
+    "MeterTypeEnum": { "0": "Utility", "1": "Private", "2": "Generic" },
+    "ModulationTypeEnum": { "0": "SlatsOrientation", "1": "SlatsOpenwork", "2": "StripesAlignment", "3": "Opacity", "4": "Ventilation" },
+    "MuteStateEnum": { "0": "NotMuted", "1": "Muted" },
+    "namespace": {
+      "1": "CommonClosure",
+      "2": "CommonCompassDirection",
+      "3": "CommonCompassLocation",
+      "4": "CommonDirection",
+      "5": "CommonLevel",
+      "6": "CommonLocation",
+      "7": "CommonNumber",
+      "8": "CommonPosition",
+      "10": "ElectricalMeasurement",
+      "11": "CommodityTariffChronology",
+      "13": "CommodityTariffCommodity",
+      "14": "Laundry",
+      "15": "PowerSource",
+      "16": "CommonAreaNamespace",
+      "17": "CommonLandmarkNamespace",
+      "18": "CommonRelativePosition",
+      "19": "CommodityTariffFlow",
+      "65": "Refrigerator",
+      "66": "RoomAirConditioner",
+      "67": "Switches",
+      "68": "Closure",
+      "69": "ClosurePanel",
+      "70": "ClosureCovering",
+      "71": "ClosureWindow",
+      "72": "ClosureCabinet",
+      "73": "IdentifiedObject",
+      "74": "IdentifiedSound",
+      "75": "IdentifiedHumanActivity"
+    },
+    "GeneralDiagnostics.NetworkFaultEnum": { "0": "Unspecified", "1": "HardwareFailure", "2": "NetworkJammed", "3": "ConnectionFailed" },
+    "ThreadNetworkDiagnostics.NetworkFaultEnum": { "0": "Unspecified", "1": "LinkDown", "2": "HardwareFailure", "3": "NetworkJammed" },
+    "NumberOfRinsesEnum": { "0": "None", "1": "Normal", "2": "Extra", "3": "Max" },
+    "OccupancySensorTypeEnum": { "0": "Pir", "1": "Ultrasonic", "2": "PirAndUltrasonic", "3": "PhysicalContact" },
+    "IcdManagement.OperatingModeEnum": { "0": "Sit", "1": "Lit" },
+    "DoorLock.OperatingModeEnum": { "0": "Normal", "1": "Vacation", "2": "Privacy", "3": "NoRemoteLockUnlock", "4": "Passage" },
+    "OperationalStateEnum": { "0": "Stopped", "1": "Running", "2": "Paused", "3": "Error" },
+    "OperationModeEnum": { "0": "Normal", "1": "Minimum", "2": "Maximum", "3": "Local" },
+    "OptOutStateEnum": { "0": "NoOptOut", "1": "LocalOptOut", "2": "GridOptOut", "3": "OptOut" },
+    "OverflowEnum": {
+      "0": "NoOverflow",
+      "1": "Inside",
+      "2": "Outside",
+      "3": "TopInside",
+      "4": "TopOutside",
+      "5": "BottomInside",
+      "6": "BottomOutside",
+      "7": "LeftInside",
+      "8": "LeftOutside",
+      "9": "RightInside",
+      "10": "RightOutside"
+    },
+    "PHYRateEnum": {
+      "0": "Rate10M",
+      "1": "Rate100M",
+      "2": "Rate1G",
+      "3": "Rate25G",
+      "4": "Rate5G",
+      "5": "Rate10G",
+      "6": "Rate40G",
+      "7": "Rate100G",
+      "8": "Rate200G",
+      "9": "Rate400G"
+    },
+    "PhysicalMovementEnum": { "0": "Idle", "1": "Moving" },
+    "PlaybackStateEnum": { "0": "Playing", "1": "Paused", "2": "NotPlaying", "3": "Buffering" },
+    "PowerModeEnum": { "0": "Unknown", "1": "Dc", "2": "Ac" },
+    "PowerSourceStatusEnum": { "0": "Unspecified", "1": "Active", "2": "Standby", "3": "Unavailable" },
+    "RadioFaultEnum": {
+      "0": "Unspecified",
+      "1": "WiFiFault",
+      "2": "CellularFault",
+      "3": "ThreadFault",
+      "4": "NfcFault",
+      "5": "BleFault",
+      "6": "EthernetFault"
+    },
+    "RegulatoryLocationTypeEnum": { "0": "Indoor", "1": "Outdoor", "2": "IndoorOutdoor" },
+    "RotationAxisEnum": {
+      "0": "Left",
+      "1": "CenteredVertical",
+      "2": "LeftAndRight",
+      "3": "Right",
+      "4": "Top",
+      "5": "CenteredHorizontal",
+      "6": "TopAndBottom",
+      "7": "Bottom",
+      "8": "LeftBarrier",
+      "9": "LeftAndRightBarriers",
+      "10": "RightBarrier"
+    },
+    "RoutingRoleEnum": {
+      "0": "Unspecified",
+      "1": "Unassigned",
+      "2": "SleepyEndDevice",
+      "3": "EndDevice",
+      "4": "Reed",
+      "5": "Router",
+      "6": "Leader"
+    },
+    "ScheduleProgrammingVisibilityEnum": { "0": "ScheduleProgrammingPermitted", "1": "ScheduleProgrammingDenied" },
+    "SecurityTypeEnum": { "0": "Unspecified", "1": "None", "2": "Wep", "3": "Wpa", "4": "Wpa2", "5": "Wpa3" },
+    "SensitivityEnum": { "0": "High", "1": "Standard", "2": "Low" },
+    "SetpointChangeSourceEnum": { "0": "Manual", "1": "Schedule", "2": "External" },
+    "SoundVolumeEnum": { "0": "Silent", "1": "Low", "2": "High", "3": "Medium" },
+    "StartUpOnOffEnum": { "0": "Off", "1": "On", "2": "Toggle" },
+    "StateEnum": {
+      "0": "NotPluggedIn",
+      "1": "PluggedInNoDemand",
+      "2": "PluggedInDemand",
+      "3": "PluggedInCharging",
+      "4": "PluggedInDischarging",
+      "5": "SessionEnding",
+      "6": "Fault"
+    },
+    "StreamUsageEnum": { "0": "Internal", "1": "Recording", "2": "Analysis", "3": "LiveView" },
+    "SupplyStateEnum": { "0": "Disabled", "1": "ChargingEnabled", "2": "DischargingEnabled", "3": "DisabledError", "4": "DisabledDiagnostics", "5": "Enabled" },
+    "SystemModeEnum": {
+      "0": "Off",
+      "1": "Auto",
+      "3": "Cool",
+      "4": "Heat",
+      "5": "EmergencyHeat",
+      "6": "Precooling",
+      "7": "FanOnly",
+      "8": "Dry",
+      "9": "Sleep"
+    },
+    "TariffUnitEnum": { "0": "KWh", "1": "KVAh" },
+    "TemperatureDisplayModeEnum": { "0": "Celsius", "1": "Fahrenheit" },
+    "TemperatureSetpointHoldEnum": { "0": "SetpointHoldOff", "1": "SetpointHoldOn" },
+    "TempUnitEnum": { "0": "Fahrenheit", "1": "Celsius", "2": "Kelvin" },
+    "ThermostatRunningModeEnum": { "0": "Off", "3": "Cool", "4": "Heat" },
+    "TimeSourceEnum": {
+      "0": "None",
+      "1": "Unknown",
+      "2": "Admin",
+      "3": "NodeTimeCluster",
+      "4": "NonMatterSntp",
+      "5": "NonMatterNtp",
+      "6": "MatterSntp",
+      "7": "MatterNtp",
+      "8": "MixedNtp",
+      "9": "NonMatterSntpnts",
+      "10": "NonMatterNtpnts",
+      "11": "MatterSntpnts",
+      "12": "MatterNtpnts",
+      "13": "MixedNtpnts",
+      "14": "CloudSource",
+      "15": "Ptp",
+      "16": "Gnss"
+    },
+    "TimeZoneDatabaseEnum": { "0": "Full", "1": "Partial", "2": "None" },
+    "TranslationDirectionEnum": {
+      "0": "Downward",
+      "1": "Upward",
+      "2": "VerticalMask",
+      "3": "VerticalSymmetry",
+      "4": "Leftward",
+      "5": "Rightward",
+      "6": "HorizontalMask",
+      "7": "HorizontalSymmetry",
+      "8": "Forward",
+      "9": "Backward",
+      "10": "DepthMask",
+      "11": "DepthSymmetry"
+    },
+    "TwoWayTalkSupportTypeEnum": { "0": "NotSupported", "1": "HalfDuplex", "2": "FullDuplex" },
+    "TypeEnum": {
+      "0": "Rollershade",
+      "1": "Rollershade2Motor",
+      "2": "RollershadeExterior",
+      "3": "RollershadeExterior2Motor",
+      "4": "Drapery",
+      "5": "Awning",
+      "6": "Shutter",
+      "7": "TiltBlindTiltOnly",
+      "8": "TiltBlindLift",
+      "9": "ProjectorScreen",
+      "255": "Unknown"
+    },
+    "UpdateStateEnum": {
+      "0": "Unknown",
+      "1": "Idle",
+      "2": "Querying",
+      "3": "DelayedOnQuery",
+      "4": "Downloading",
+      "5": "Applying",
+      "6": "DelayedOnApply",
+      "7": "RollingBack",
+      "8": "DelayedOnUserConsent"
+    },
+    "ValveStateEnum": { "0": "Closed", "1": "Open", "2": "Transitioning" },
+    "WiFiBandEnum": { "0": "2G4", "1": "3G65", "2": "5G", "3": "6G", "4": "60G", "5": "1G" },
+    "WiFiVersionEnum": {
+      "0": "A",
+      "1": "B",
+      "2": "G",
+      "3": "N",
+      "4": "Ac",
+      "5": "Ax",
+      "6": "Ah"
+    },
+    "WiredCurrentTypeEnum": { "0": "Ac", "1": "Dc" },
+    "WiredFaultEnum": { "0": "Unspecified", "1": "OverVoltage", "2": "UnderVoltage" }
+  },
+  "bitmaps": {
+    "ACErrorCodeBitmap": [
+      { "bit": 0, "name": "CompressorFail" },
+      { "bit": 1, "name": "RoomSensorFail" },
+      { "bit": 2, "name": "OutdoorSensorFail" },
+      { "bit": 3, "name": "CoilSensorFail" },
+      { "bit": 4, "name": "FanFail" }
+    ],
+    "RefrigeratorAlarm.AlarmBitmap": [
+      { "bit": 0, "name": "DoorOpen" }
+    ],
+    "DishwasherAlarm.AlarmBitmap": [
+      { "bit": 0, "name": "InflowError" },
+      { "bit": 1, "name": "DrainError" },
+      { "bit": 2, "name": "DoorError" },
+      { "bit": 3, "name": "TempTooLow" },
+      { "bit": 4, "name": "TempTooHigh" },
+      { "bit": 5, "name": "WaterLevelError" }
+    ],
+    "TemperatureAlarm.AlarmBitmap": [
+      { "bit": 0, "name": "CriticalOverTemperatureAlarm" },
+      { "bit": 1, "name": "MajorOverTemperatureAlarm" },
+      { "bit": 2, "name": "MinorOverTemperatureAlarm" },
+      { "bit": 3, "name": "MinorUnderTemperatureAlarm" },
+      { "bit": 4, "name": "MajorUnderTemperatureAlarm" },
+      { "bit": 5, "name": "CriticalUnderTemperatureAlarm" }
+    ],
+    "AlarmModeBitmap": [
+      { "bit": 0, "name": "Visual" },
+      { "bit": 1, "name": "Audible" }
+    ],
+    "ColorCapabilitiesBitmap": [
+      { "bit": 0, "name": "HueSaturation" },
+      { "bit": 1, "name": "EnhancedHue" },
+      { "bit": 2, "name": "ColorLoop" },
+      { "bit": 3, "name": "Xy" },
+      { "bit": 4, "name": "ColorTemperature" }
+    ],
+    "ConfigStatusBitmap": [
+      { "bit": 0, "name": "Operational" },
+      { "bit": 1, "name": "OnlineReserved" },
+      { "bit": 2, "name": "LiftMovementReversed" },
+      { "bit": 3, "name": "LiftPositionAware" },
+      { "bit": 4, "name": "TiltPositionAware" },
+      { "bit": 5, "name": "LiftEncoderControlled" },
+      { "bit": 6, "name": "TiltEncoderControlled" }
+    ],
+    "ConfigurationRegisterBitmap": [
+      { "bit": 0, "name": "LocalProgramming" },
+      { "bit": 1, "name": "KeypadInterface" },
+      { "bit": 2, "name": "RemoteInterface" },
+      { "bit": 5, "name": "SoundVolume" },
+      { "bit": 6, "name": "AutoRelockTime" },
+      { "bit": 7, "name": "LedSettings" }
+    ],
+    "CredentialRulesBitmap": [
+      { "bit": 0, "name": "Single" },
+      { "bit": 1, "name": "Dual" },
+      { "bit": 2, "name": "Tri" }
+    ],
+    "HVACSystemTypeBitmap": [
+      { "bit": 0, "to": 1, "name": "CoolingStage" },
+      { "bit": 2, "to": 3, "name": "HeatingStage" },
+      { "bit": 4, "name": "HeatingIsHeatPump" },
+      { "bit": 5, "name": "HeatingUsesFuel" }
+    ],
+    "LatchControlModesBitmap": [
+      { "bit": 0, "name": "RemoteLatching" },
+      { "bit": 1, "name": "RemoteUnlatching" }
+    ],
+    "LocalProgrammingFeaturesBitmap": [
+      { "bit": 0, "name": "AddUsersCredentialsSchedules" },
+      { "bit": 1, "name": "ModifyUsersCredentialsSchedules" },
+      { "bit": 2, "name": "ClearUsersCredentialsSchedules" },
+      { "bit": 3, "name": "AdjustSettings" }
+    ],
+    "ModeBitmap": [
+      { "bit": 0, "name": "MotorDirectionReversed" },
+      { "bit": 1, "name": "CalibrationMode" },
+      { "bit": 2, "name": "MaintenanceMode" },
+      { "bit": 3, "name": "LedFeedback" }
+    ],
+    "NameSupportBitmap": [
+      { "bit": 7, "name": "GroupNames" }
+    ],
+    "OccupancyBitmap": [
+      { "bit": 0, "name": "Occupied" }
+    ],
+    "OccupancySensorTypeBitmap": [
+      { "bit": 0, "name": "Pir" },
+      { "bit": 1, "name": "Ultrasonic" },
+      { "bit": 2, "name": "PhysicalContact" }
+    ],
+    "OperatingModesBitmap": [
+      { "bit": 0, "name": "Normal" },
+      { "bit": 1, "name": "Vacation" },
+      { "bit": 2, "name": "Privacy" },
+      { "bit": 3, "name": "NoRemoteLockUnlock" },
+      { "bit": 4, "name": "Passage" },
+      { "bit": 5, "to": 15, "name": "AlwaysSet" }
+    ],
+    "OperationalStatusBitmap": [
+      { "bit": 0, "to": 1, "name": "Global" },
+      { "bit": 2, "to": 3, "name": "Lift" },
+      { "bit": 4, "to": 5, "name": "Tilt" }
+    ],
+    "LevelControl.OptionsBitmap": [
+      { "bit": 0, "name": "ExecuteIfOff" },
+      { "bit": 1, "name": "CoupleColorTempToLevel" }
+    ],
+    "ColorControl.OptionsBitmap": [
+      { "bit": 0, "name": "ExecuteIfOff" }
+    ],
+    "ProgrammingOperationModeBitmap": [
+      { "bit": 0, "name": "ScheduleActive" },
+      { "bit": 1, "name": "AutoRecovery" },
+      { "bit": 2, "name": "Economy" }
+    ],
+    "PumpStatusBitmap": [
+      { "bit": 0, "name": "DeviceFault" },
+      { "bit": 1, "name": "SupplyFault" },
+      { "bit": 2, "name": "SpeedLow" },
+      { "bit": 3, "name": "SpeedHigh" },
+      { "bit": 4, "name": "LocalOverride" },
+      { "bit": 5, "name": "Running" },
+      { "bit": 6, "name": "RemotePressure" },
+      { "bit": 7, "name": "RemoteFlow" },
+      { "bit": 8, "name": "RemoteTemperature" }
+    ],
+    "RelayStateBitmap": [
+      { "bit": 0, "name": "Heat" },
+      { "bit": 1, "name": "Cool" },
+      { "bit": 2, "name": "Fan" },
+      { "bit": 3, "name": "HeatStage2" },
+      { "bit": 4, "name": "CoolStage2" },
+      { "bit": 5, "name": "FanStage2" },
+      { "bit": 6, "name": "FanStage3" }
+    ],
+    "RemoteSensingBitmap": [
+      { "bit": 0, "name": "LocalTemperature" },
+      { "bit": 1, "name": "OutdoorTemperature" },
+      { "bit": 2, "name": "Occupancy" }
+    ],
+    "RockBitmap": [
+      { "bit": 0, "name": "RockLeftRight" },
+      { "bit": 1, "name": "RockUpDown" },
+      { "bit": 2, "name": "RockRound" }
+    ],
+    "SafetyStatusBitmap": [
+      { "bit": 0, "name": "RemoteLockout" },
+      { "bit": 1, "name": "TamperDetection" },
+      { "bit": 2, "name": "FailedCommunication" },
+      { "bit": 3, "name": "PositionFailure" },
+      { "bit": 4, "name": "ThermalProtection" },
+      { "bit": 5, "name": "ObstacleDetected" },
+      { "bit": 6, "name": "Power" },
+      { "bit": 7, "name": "StopInput" },
+      { "bit": 8, "name": "MotorJammed" },
+      { "bit": 9, "name": "HardwareFailure" },
+      { "bit": 10, "name": "ManualOperation" },
+      { "bit": 11, "name": "Protection" }
+    ],
+    "SensorFaultBitmap": [
+      { "bit": 0, "name": "GeneralFault" }
+    ],
+    "SupportedProtocolsBitmap": [
+      { "bit": 0, "name": "Dash" },
+      { "bit": 1, "name": "Hls" }
+    ],
+    "ThermostatSuggestionNotFollowingReasonBitmap": [
+      { "bit": 0, "name": "DemandResponseEvent" },
+      { "bit": 1, "name": "OngoingHold" },
+      { "bit": 2, "name": "Schedule" },
+      { "bit": 3, "name": "Occupancy" },
+      { "bit": 4, "name": "VacationMode" },
+      { "bit": 5, "name": "TimeOfUseCostSavings" },
+      { "bit": 6, "name": "PreCoolingOrPreHeating" },
+      { "bit": 7, "name": "ConflictingSuggestions" }
+    ],
+    "ThreadCapabilitiesBitmap": [
+      { "bit": 0, "name": "IsBorderRouterCapable" },
+      { "bit": 1, "name": "IsRouterCapable" },
+      { "bit": 2, "name": "IsSleepyEndDeviceCapable" },
+      { "bit": 3, "name": "IsFullThreadDevice" },
+      { "bit": 4, "name": "IsSynchronizedSleepyEndDeviceCapable" }
+    ],
+    "UserActiveModeTriggerBitmap": [
+      { "bit": 0, "name": "PowerCycle" },
+      { "bit": 1, "name": "SettingsMenu" },
+      { "bit": 2, "name": "CustomInstruction" },
+      { "bit": 3, "name": "DeviceManual" },
+      { "bit": 4, "name": "ActuateSensor" },
+      { "bit": 5, "name": "ActuateSensorSeconds" },
+      { "bit": 6, "name": "ActuateSensorTimes" },
+      { "bit": 7, "name": "ActuateSensorLightsBlink" },
+      { "bit": 8, "name": "ResetButton" },
+      { "bit": 9, "name": "ResetButtonLightsBlink" },
+      { "bit": 10, "name": "ResetButtonSeconds" },
+      { "bit": 11, "name": "ResetButtonTimes" },
+      { "bit": 12, "name": "SetupButton" },
+      { "bit": 13, "name": "SetupButtonSeconds" },
+      { "bit": 14, "name": "SetupButtonLightsBlink" },
+      { "bit": 15, "name": "SetupButtonTimes" },
+      { "bit": 16, "name": "AppDefinedButton" }
+    ],
+    "ValveFaultBitmap": [
+      { "bit": 0, "name": "GeneralFault" },
+      { "bit": 1, "name": "Blocked" },
+      { "bit": 2, "name": "Leaking" },
+      { "bit": 3, "name": "NotConnected" },
+      { "bit": 4, "name": "ShortCircuit" },
+      { "bit": 5, "name": "CurrentExceeded" }
+    ],
+    "WaterHeaterHeatSourceBitmap": [
+      { "bit": 0, "name": "ImmersionElement1" },
+      { "bit": 1, "name": "ImmersionElement2" },
+      { "bit": 2, "name": "HeatPump" },
+      { "bit": 3, "name": "Boiler" },
+      { "bit": 4, "name": "Other" }
+    ],
+    "WindBitmap": [
+      { "bit": 0, "name": "SleepWind" },
+      { "bit": 1, "name": "NaturalWind" }
+    ]
+  },
+  "clusters": {
+    "3": {
+      "name": "Identify",
+      "attributes": {
+        "0": { "name": "IdentifyTime", "kind": "number" },
+        "1": { "name": "IdentifyType", "kind": "enum", "ref": "IdentifyTypeEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "4": {
+      "name": "Groups",
+      "attributes": {
+        "0": { "name": "NameSupport", "kind": "bitmap", "ref": "NameSupportBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "GroupNames" }
+    },
+    "6": {
+      "name": "OnOff",
+      "attributes": {
+        "0": { "name": "OnOff", "kind": "bool" },
+        "16384": { "name": "GlobalSceneControl", "kind": "bool" },
+        "16385": { "name": "OnTime", "kind": "number" },
+        "16386": { "name": "OffWaitTime", "kind": "number" },
+        "16387": { "name": "StartUpOnOff", "kind": "enum", "ref": "StartUpOnOffEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Lighting", "1": "DeadFrontBehavior", "2": "OffOnly" }
+    },
+    "8": {
+      "name": "LevelControl",
+      "attributes": {
+        "0": { "name": "CurrentLevel", "kind": "number" },
+        "1": { "name": "RemainingTime", "kind": "number" },
+        "2": { "name": "MinLevel", "kind": "number" },
+        "3": { "name": "MaxLevel", "kind": "number" },
+        "4": { "name": "CurrentFrequency", "kind": "number" },
+        "5": { "name": "MinFrequency", "kind": "number" },
+        "6": { "name": "MaxFrequency", "kind": "number" },
+        "15": { "name": "Options", "kind": "bitmap", "ref": "LevelControl.OptionsBitmap" },
+        "16": { "name": "OnOffTransitionTime", "kind": "number" },
+        "17": { "name": "OnLevel", "kind": "number" },
+        "18": { "name": "OnTransitionTime", "kind": "number" },
+        "19": { "name": "OffTransitionTime", "kind": "number" },
+        "20": { "name": "DefaultMoveRate", "kind": "number" },
+        "16384": { "name": "StartUpCurrentLevel", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff", "1": "Lighting", "2": "Frequency" }
+    },
+    "29": {
+      "name": "Descriptor",
+      "attributes": {
+        "1": { "name": "ServerList", "kind": "number", "list": true },
+        "2": { "name": "ClientList", "kind": "number", "list": true },
+        "3": { "name": "PartsList", "kind": "number", "list": true },
+        "5": { "name": "EndpointUniqueId", "kind": "text" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TagList" }
+    },
+    "30": {
+      "name": "Binding",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "37": {
+      "name": "Actions",
+      "attributes": {
+        "2": { "name": "SetupUrl", "kind": "text" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "40": {
+      "name": "BasicInformation",
+      "attributes": {
+        "0": { "name": "DataModelRevision", "kind": "number" },
+        "1": { "name": "VendorName", "kind": "text" },
+        "2": { "name": "VendorId", "kind": "number" },
+        "3": { "name": "ProductName", "kind": "text" },
+        "4": { "name": "ProductId", "kind": "number" },
+        "5": { "name": "NodeLabel", "kind": "text" },
+        "6": { "name": "Location", "kind": "text" },
+        "7": { "name": "HardwareVersion", "kind": "number" },
+        "8": { "name": "HardwareVersionString", "kind": "text" },
+        "9": { "name": "SoftwareVersion", "kind": "number" },
+        "10": { "name": "SoftwareVersionString", "kind": "text" },
+        "11": { "name": "ManufacturingDate", "kind": "text" },
+        "12": { "name": "PartNumber", "kind": "text" },
+        "13": { "name": "ProductUrl", "kind": "text" },
+        "14": { "name": "ProductLabel", "kind": "text" },
+        "15": { "name": "SerialNumber", "kind": "text" },
+        "16": { "name": "LocalConfigDisabled", "kind": "bool" },
+        "17": { "name": "Reachable", "kind": "bool" },
+        "18": { "name": "UniqueId", "kind": "text" },
+        "21": { "name": "SpecificationVersion", "kind": "number" },
+        "22": { "name": "MaxPathsPerInvoke", "kind": "number" },
+        "24": { "name": "ConfigurationVersion", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "41": {
+      "name": "OtaSoftwareUpdateProvider",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "42": {
+      "name": "OtaSoftwareUpdateRequestor",
+      "attributes": {
+        "1": { "name": "UpdatePossible", "kind": "bool" },
+        "2": { "name": "UpdateState", "kind": "enum", "ref": "UpdateStateEnum" },
+        "3": { "name": "UpdateStateProgress", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "43": {
+      "name": "LocalizationConfiguration",
+      "attributes": {
+        "0": { "name": "ActiveLocale", "kind": "text" },
+        "1": { "name": "SupportedLocales", "kind": "text", "list": true },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "44": {
+      "name": "TimeFormatLocalization",
+      "attributes": {
+        "0": { "name": "HourFormat", "kind": "enum", "ref": "HourFormatEnum" },
+        "1": { "name": "ActiveCalendarType", "kind": "enum", "ref": "CalendarTypeEnum" },
+        "2": { "name": "SupportedCalendarTypes", "kind": "enum", "list": true, "ref": "CalendarTypeEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "CalendarFormat" }
+    },
+    "45": {
+      "name": "UnitLocalization",
+      "attributes": {
+        "0": { "name": "TemperatureUnit", "kind": "enum", "ref": "TempUnitEnum" },
+        "1": { "name": "SupportedTemperatureUnits", "kind": "enum", "list": true, "ref": "TempUnitEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TemperatureUnit" }
+    },
+    "46": {
+      "name": "PowerSourceConfiguration",
+      "attributes": {
+        "0": { "name": "Sources", "kind": "number", "list": true },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "47": {
+      "name": "PowerSource",
+      "attributes": {
+        "0": { "name": "Status", "kind": "enum", "ref": "PowerSourceStatusEnum" },
+        "1": { "name": "Order", "kind": "number" },
+        "2": { "name": "Description", "kind": "text" },
+        "3": { "name": "WiredAssessedInputVoltage", "kind": "number" },
+        "4": { "name": "WiredAssessedInputFrequency", "kind": "number" },
+        "5": { "name": "WiredCurrentType", "kind": "enum", "ref": "WiredCurrentTypeEnum" },
+        "6": { "name": "WiredAssessedCurrent", "kind": "number" },
+        "7": { "name": "WiredNominalVoltage", "kind": "number" },
+        "8": { "name": "WiredMaximumCurrent", "kind": "number" },
+        "9": { "name": "WiredPresent", "kind": "bool" },
+        "10": { "name": "ActiveWiredFaults", "kind": "enum", "list": true, "ref": "WiredFaultEnum" },
+        "11": { "name": "BatVoltage", "kind": "number", "unit": "V", "div": 1000 },
+        "12": { "name": "BatPercentRemaining", "kind": "number", "unit": "%", "div": 2 },
+        "13": { "name": "BatTimeRemaining", "kind": "number", "format": "duration-s" },
+        "14": { "name": "BatChargeLevel", "kind": "enum", "ref": "BatChargeLevelEnum" },
+        "15": { "name": "BatReplacementNeeded", "kind": "bool" },
+        "16": { "name": "BatReplaceability", "kind": "enum", "ref": "BatReplaceabilityEnum" },
+        "17": { "name": "BatPresent", "kind": "bool" },
+        "18": { "name": "ActiveBatFaults", "kind": "enum", "list": true, "ref": "BatFaultEnum" },
+        "19": { "name": "BatReplacementDescription", "kind": "text" },
+        "20": { "name": "BatCommonDesignation", "kind": "enum", "ref": "BatCommonDesignationEnum" },
+        "21": { "name": "BatAnsiDesignation", "kind": "text" },
+        "22": { "name": "BatIecDesignation", "kind": "text" },
+        "23": { "name": "BatApprovedChemistry", "kind": "enum", "ref": "BatApprovedChemistryEnum" },
+        "24": { "name": "BatCapacity", "kind": "number" },
+        "25": { "name": "BatQuantity", "kind": "number" },
+        "26": { "name": "BatChargeState", "kind": "enum", "ref": "BatChargeStateEnum" },
+        "27": { "name": "BatTimeToFullCharge", "kind": "number", "format": "duration-s" },
+        "28": { "name": "BatFunctionalWhileCharging", "kind": "bool" },
+        "29": { "name": "BatChargingCurrent", "kind": "number" },
+        "30": { "name": "ActiveBatChargeFaults", "kind": "enum", "list": true, "ref": "BatChargeFaultEnum" },
+        "31": { "name": "EndpointList", "kind": "number", "list": true },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Wired", "1": "Battery", "2": "Rechargeable", "3": "Replaceable" }
+    },
+    "48": {
+      "name": "GeneralCommissioning",
+      "attributes": {
+        "0": { "name": "Breadcrumb", "kind": "number" },
+        "2": { "name": "RegulatoryConfig", "kind": "enum", "ref": "RegulatoryLocationTypeEnum" },
+        "3": { "name": "LocationCapability", "kind": "enum", "ref": "RegulatoryLocationTypeEnum" },
+        "4": { "name": "SupportsConcurrentConnection", "kind": "bool" },
+        "12": { "name": "IsCommissioningWithoutPower", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TermsAndConditions", "1": "NetworkRecovery" }
+    },
+    "49": {
+      "name": "NetworkCommissioning",
+      "attributes": {
+        "2": { "name": "ScanMaxTimeSeconds", "kind": "number" },
+        "3": { "name": "ConnectMaxTimeSeconds", "kind": "number" },
+        "4": { "name": "InterfaceEnabled", "kind": "bool" },
+        "8": { "name": "SupportedWiFiBands", "kind": "enum", "list": true, "ref": "WiFiBandEnum" },
+        "9": { "name": "SupportedThreadFeatures", "kind": "bitmap", "ref": "ThreadCapabilitiesBitmap" },
+        "10": { "name": "ThreadVersion", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "WiFiNetworkInterface", "1": "ThreadNetworkInterface", "2": "EthernetNetworkInterface" }
+    },
+    "50": {
+      "name": "DiagnosticLogs",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "51": {
+      "name": "GeneralDiagnostics",
+      "attributes": {
+        "1": { "name": "RebootCount", "kind": "number" },
+        "2": { "name": "UpTime", "kind": "number", "format": "duration-s" },
+        "3": { "name": "TotalOperationalHours", "kind": "number", "unit": "h", "div": 1 },
+        "4": { "name": "BootReason", "kind": "enum", "ref": "BootReasonEnum" },
+        "5": { "name": "ActiveHardwareFaults", "kind": "enum", "list": true, "ref": "HardwareFaultEnum" },
+        "6": { "name": "ActiveRadioFaults", "kind": "enum", "list": true, "ref": "RadioFaultEnum" },
+        "7": { "name": "ActiveNetworkFaults", "kind": "enum", "list": true, "ref": "GeneralDiagnostics.NetworkFaultEnum" },
+        "8": { "name": "TestEventTriggersEnabled", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "DataModelTest" }
+    },
+    "52": {
+      "name": "SoftwareDiagnostics",
+      "attributes": {
+        "1": { "name": "CurrentHeapFree", "kind": "number" },
+        "2": { "name": "CurrentHeapUsed", "kind": "number" },
+        "3": { "name": "CurrentHeapHighWatermark", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Watermarks" }
+    },
+    "53": {
+      "name": "ThreadNetworkDiagnostics",
+      "attributes": {
+        "0": { "name": "Channel", "kind": "number" },
+        "1": { "name": "RoutingRole", "kind": "enum", "ref": "RoutingRoleEnum" },
+        "2": { "name": "NetworkName", "kind": "text" },
+        "3": { "name": "PanId", "kind": "number" },
+        "4": { "name": "ExtendedPanId", "kind": "number" },
+        "6": { "name": "OverrunCount", "kind": "number" },
+        "9": { "name": "PartitionId", "kind": "number" },
+        "10": { "name": "Weighting", "kind": "number" },
+        "11": { "name": "DataVersion", "kind": "number" },
+        "12": { "name": "StableDataVersion", "kind": "number" },
+        "13": { "name": "LeaderRouterId", "kind": "number" },
+        "14": { "name": "DetachedRoleCount", "kind": "number" },
+        "15": { "name": "ChildRoleCount", "kind": "number" },
+        "16": { "name": "RouterRoleCount", "kind": "number" },
+        "17": { "name": "LeaderRoleCount", "kind": "number" },
+        "18": { "name": "AttachAttemptCount", "kind": "number" },
+        "19": { "name": "PartitionIdChangeCount", "kind": "number" },
+        "20": { "name": "BetterPartitionAttachAttemptCount", "kind": "number" },
+        "21": { "name": "ParentChangeCount", "kind": "number" },
+        "22": { "name": "TxTotalCount", "kind": "number" },
+        "23": { "name": "TxUnicastCount", "kind": "number" },
+        "24": { "name": "TxBroadcastCount", "kind": "number" },
+        "25": { "name": "TxAckRequestedCount", "kind": "number" },
+        "26": { "name": "TxAckedCount", "kind": "number" },
+        "27": { "name": "TxNoAckRequestedCount", "kind": "number" },
+        "28": { "name": "TxDataCount", "kind": "number" },
+        "29": { "name": "TxDataPollCount", "kind": "number" },
+        "30": { "name": "TxBeaconCount", "kind": "number" },
+        "31": { "name": "TxBeaconRequestCount", "kind": "number" },
+        "32": { "name": "TxOtherCount", "kind": "number" },
+        "33": { "name": "TxRetryCount", "kind": "number" },
+        "34": { "name": "TxDirectMaxRetryExpiryCount", "kind": "number" },
+        "35": { "name": "TxIndirectMaxRetryExpiryCount", "kind": "number" },
+        "36": { "name": "TxErrCcaCount", "kind": "number" },
+        "37": { "name": "TxErrAbortCount", "kind": "number" },
+        "38": { "name": "TxErrBusyChannelCount", "kind": "number" },
+        "39": { "name": "RxTotalCount", "kind": "number" },
+        "40": { "name": "RxUnicastCount", "kind": "number" },
+        "41": { "name": "RxBroadcastCount", "kind": "number" },
+        "42": { "name": "RxDataCount", "kind": "number" },
+        "43": { "name": "RxDataPollCount", "kind": "number" },
+        "44": { "name": "RxBeaconCount", "kind": "number" },
+        "45": { "name": "RxBeaconRequestCount", "kind": "number" },
+        "46": { "name": "RxOtherCount", "kind": "number" },
+        "47": { "name": "RxAddressFilteredCount", "kind": "number" },
+        "48": { "name": "RxDestAddrFilteredCount", "kind": "number" },
+        "49": { "name": "RxDuplicatedCount", "kind": "number" },
+        "50": { "name": "RxErrNoFrameCount", "kind": "number" },
+        "51": { "name": "RxErrUnknownNeighborCount", "kind": "number" },
+        "52": { "name": "RxErrInvalidSrcAddrCount", "kind": "number" },
+        "53": { "name": "RxErrSecCount", "kind": "number" },
+        "54": { "name": "RxErrFcsCount", "kind": "number" },
+        "55": { "name": "RxErrOtherCount", "kind": "number" },
+        "56": { "name": "ActiveTimestamp", "kind": "number" },
+        "57": { "name": "PendingTimestamp", "kind": "number" },
+        "58": { "name": "Delay", "kind": "number" },
+        "62": { "name": "ActiveNetworkFaultsList", "kind": "enum", "list": true, "ref": "ThreadNetworkDiagnostics.NetworkFaultEnum" },
+        "63": { "name": "ExtAddress", "kind": "number" },
+        "64": { "name": "Rloc16", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PacketCounts", "1": "ErrorCounts", "2": "MleCounts", "3": "MacCounts" }
+    },
+    "54": {
+      "name": "WiFiNetworkDiagnostics",
+      "attributes": {
+        "1": { "name": "SecurityType", "kind": "enum", "ref": "SecurityTypeEnum" },
+        "2": { "name": "WiFiVersion", "kind": "enum", "ref": "WiFiVersionEnum" },
+        "3": { "name": "ChannelNumber", "kind": "number" },
+        "4": { "name": "Rssi", "kind": "number" },
+        "5": { "name": "BeaconLostCount", "kind": "number" },
+        "6": { "name": "BeaconRxCount", "kind": "number" },
+        "7": { "name": "PacketMulticastRxCount", "kind": "number" },
+        "8": { "name": "PacketMulticastTxCount", "kind": "number" },
+        "9": { "name": "PacketUnicastRxCount", "kind": "number" },
+        "10": { "name": "PacketUnicastTxCount", "kind": "number" },
+        "11": { "name": "CurrentMaxRate", "kind": "number" },
+        "12": { "name": "OverrunCount", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PacketCounts", "1": "ErrorCounts" }
+    },
+    "55": {
+      "name": "EthernetNetworkDiagnostics",
+      "attributes": {
+        "0": { "name": "PhyRate", "kind": "enum", "ref": "PHYRateEnum" },
+        "1": { "name": "FullDuplex", "kind": "bool" },
+        "2": { "name": "PacketRxCount", "kind": "number" },
+        "3": { "name": "PacketTxCount", "kind": "number" },
+        "4": { "name": "TxErrCount", "kind": "number" },
+        "5": { "name": "CollisionCount", "kind": "number" },
+        "6": { "name": "OverrunCount", "kind": "number" },
+        "7": { "name": "CarrierDetect", "kind": "bool" },
+        "8": { "name": "TimeSinceReset", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PacketCounts", "1": "ErrorCounts" }
+    },
+    "56": {
+      "name": "TimeSynchronization",
+      "attributes": {
+        "0": { "name": "UtcTime", "kind": "number", "format": "epoch-us" },
+        "1": { "name": "Granularity", "kind": "enum", "ref": "GranularityEnum" },
+        "2": { "name": "TimeSource", "kind": "enum", "ref": "TimeSourceEnum" },
+        "4": { "name": "DefaultNtp", "kind": "text" },
+        "7": { "name": "LocalTime", "kind": "number", "format": "epoch-us" },
+        "8": { "name": "TimeZoneDatabase", "kind": "enum", "ref": "TimeZoneDatabaseEnum" },
+        "9": { "name": "NtpServerAvailable", "kind": "bool" },
+        "10": { "name": "TimeZoneListMaxSize", "kind": "number" },
+        "11": { "name": "DstOffsetListMaxSize", "kind": "number" },
+        "12": { "name": "SupportsDnsResolve", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TimeZone", "1": "NtpClient", "2": "NtpServer", "3": "TimeSyncClient" }
+    },
+    "57": {
+      "name": "BridgedDeviceBasicInformation",
+      "attributes": {
+        "0": { "name": "DataModelRevision", "kind": "number" },
+        "1": { "name": "VendorName", "kind": "text" },
+        "2": { "name": "VendorId", "kind": "number" },
+        "3": { "name": "ProductName", "kind": "text" },
+        "4": { "name": "ProductId", "kind": "number" },
+        "5": { "name": "NodeLabel", "kind": "text" },
+        "6": { "name": "Location", "kind": "text" },
+        "7": { "name": "HardwareVersion", "kind": "number" },
+        "8": { "name": "HardwareVersionString", "kind": "text" },
+        "9": { "name": "SoftwareVersion", "kind": "number" },
+        "10": { "name": "SoftwareVersionString", "kind": "text" },
+        "11": { "name": "ManufacturingDate", "kind": "text" },
+        "12": { "name": "PartNumber", "kind": "text" },
+        "13": { "name": "ProductUrl", "kind": "text" },
+        "14": { "name": "ProductLabel", "kind": "text" },
+        "15": { "name": "SerialNumber", "kind": "text" },
+        "16": { "name": "LocalConfigDisabled", "kind": "bool" },
+        "17": { "name": "Reachable", "kind": "bool" },
+        "18": { "name": "UniqueId", "kind": "text" },
+        "21": { "name": "SpecificationVersion", "kind": "number" },
+        "22": { "name": "MaxPathsPerInvoke", "kind": "number" },
+        "24": { "name": "ConfigurationVersion", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "20": "BridgedIcdSupport" }
+    },
+    "59": {
+      "name": "Switch",
+      "attributes": {
+        "0": { "name": "NumberOfPositions", "kind": "number" },
+        "1": { "name": "CurrentPosition", "kind": "number" },
+        "2": { "name": "MultiPressMax", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "LatchingSwitch", "1": "MomentarySwitch", "2": "MomentarySwitchRelease", "3": "MomentarySwitchLongPress", "4": "MomentarySwitchMultiPress", "5": "ActionSwitch" }
+    },
+    "60": {
+      "name": "AdministratorCommissioning",
+      "attributes": {
+        "0": { "name": "WindowStatus", "kind": "enum", "ref": "CommissioningWindowStatusEnum" },
+        "1": { "name": "AdminFabricIndex", "kind": "number" },
+        "2": { "name": "AdminVendorId", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Basic" }
+    },
+    "62": {
+      "name": "OperationalCredentials",
+      "attributes": {
+        "2": { "name": "SupportedFabrics", "kind": "number" },
+        "3": { "name": "CommissionedFabrics", "kind": "number" },
+        "5": { "name": "CurrentFabricIndex", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "64": {
+      "name": "FixedLabel",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "65": {
+      "name": "UserLabel",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "69": {
+      "name": "BooleanState",
+      "attributes": {
+        "0": { "name": "StateValue", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ChangeEvent" }
+    },
+    "70": {
+      "name": "IcdManagement",
+      "attributes": {
+        "0": { "name": "IdleModeDuration", "kind": "number" },
+        "1": { "name": "ActiveModeDuration", "kind": "number" },
+        "2": { "name": "ActiveModeThreshold", "kind": "number" },
+        "5": { "name": "ClientsSupportedPerFabric", "kind": "number" },
+        "6": { "name": "UserActiveModeTriggerHint", "kind": "bitmap", "ref": "UserActiveModeTriggerBitmap" },
+        "7": { "name": "UserActiveModeTriggerInstruction", "kind": "text" },
+        "8": { "name": "OperatingMode", "kind": "enum", "ref": "IcdManagement.OperatingModeEnum" },
+        "9": { "name": "MaximumCheckInBackoff", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "CheckInProtocolSupport", "1": "UserActiveModeTrigger", "2": "LongIdleTimeSupport", "3": "DynamicSitLitSupport" }
+    },
+    "72": {
+      "name": "OvenCavityOperationalState",
+      "attributes": {
+        "0": { "name": "PhaseList", "kind": "text", "list": true },
+        "1": { "name": "CurrentPhase", "kind": "number" },
+        "2": { "name": "CountdownTime", "kind": "number", "format": "duration-s" },
+        "4": { "name": "OperationalState", "kind": "enum", "ref": "OperationalStateEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "73": {
+      "name": "OvenMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "74": {
+      "name": "LaundryDryerControls",
+      "attributes": {
+        "0": { "name": "SupportedDrynessLevels", "kind": "enum", "list": true, "ref": "DrynessLevelEnum" },
+        "1": { "name": "SelectedDrynessLevel", "kind": "enum", "ref": "DrynessLevelEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "80": {
+      "name": "ModeSelect",
+      "attributes": {
+        "0": { "name": "Description", "kind": "text" },
+        "1": { "name": "StandardNamespace", "kind": "enum", "ref": "namespace" },
+        "3": { "name": "CurrentMode", "kind": "number" },
+        "4": { "name": "StartUpMode", "kind": "number" },
+        "5": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "81": {
+      "name": "LaundryWasherMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "82": {
+      "name": "RefrigeratorAndTemperatureControlledCabinetMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "83": {
+      "name": "LaundryWasherControls",
+      "attributes": {
+        "0": { "name": "SpinSpeeds", "kind": "text", "list": true },
+        "1": { "name": "SpinSpeedCurrent", "kind": "number" },
+        "2": { "name": "NumberOfRinses", "kind": "enum", "ref": "NumberOfRinsesEnum" },
+        "3": { "name": "SupportedRinses", "kind": "enum", "list": true, "ref": "NumberOfRinsesEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Spin", "1": "Rinse" }
+    },
+    "84": {
+      "name": "RvcRunMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff", "20": "DirectModeChange" }
+    },
+    "85": {
+      "name": "RvcCleanMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff", "20": "DirectModeChange" }
+    },
+    "86": {
+      "name": "TemperatureControl",
+      "attributes": {
+        "0": { "name": "TemperatureSetpoint", "kind": "number", "unit": "°C", "div": 100 },
+        "1": { "name": "MinTemperature", "kind": "number", "unit": "°C", "div": 100 },
+        "2": { "name": "MaxTemperature", "kind": "number", "unit": "°C", "div": 100 },
+        "3": { "name": "Step", "kind": "number", "unit": "°C", "div": 100 },
+        "4": { "name": "SelectedTemperatureLevel", "kind": "number" },
+        "5": { "name": "SupportedTemperatureLevels", "kind": "text", "list": true },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TemperatureNumber", "1": "TemperatureLevel", "2": "TemperatureStep" }
+    },
+    "87": {
+      "name": "RefrigeratorAlarm",
+      "attributes": {
+        "0": { "name": "Mask", "kind": "bitmap", "ref": "RefrigeratorAlarm.AlarmBitmap" },
+        "1": { "name": "Latch", "kind": "bitmap", "ref": "RefrigeratorAlarm.AlarmBitmap" },
+        "2": { "name": "State", "kind": "bitmap", "ref": "RefrigeratorAlarm.AlarmBitmap" },
+        "3": { "name": "Supported", "kind": "bitmap", "ref": "RefrigeratorAlarm.AlarmBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Reset" }
+    },
+    "89": {
+      "name": "DishwasherMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "91": {
+      "name": "AirQuality",
+      "attributes": {
+        "0": { "name": "AirQuality", "kind": "enum", "ref": "AirQualityEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Fair", "1": "Moderate", "2": "VeryPoor", "3": "ExtremelyPoor" }
+    },
+    "92": {
+      "name": "SmokeCoAlarm",
+      "attributes": {
+        "0": { "name": "ExpressedState", "kind": "enum", "ref": "ExpressedStateEnum" },
+        "1": { "name": "SmokeState", "kind": "enum", "ref": "AlarmStateEnum" },
+        "2": { "name": "CoState", "kind": "enum", "ref": "AlarmStateEnum" },
+        "3": { "name": "BatteryAlert", "kind": "enum", "ref": "AlarmStateEnum" },
+        "4": { "name": "DeviceMuted", "kind": "enum", "ref": "MuteStateEnum" },
+        "5": { "name": "TestInProgress", "kind": "bool" },
+        "6": { "name": "HardwareFaultAlert", "kind": "bool" },
+        "7": { "name": "EndOfServiceAlert", "kind": "enum", "ref": "EndOfServiceEnum" },
+        "8": { "name": "InterconnectSmokeAlarm", "kind": "enum", "ref": "AlarmStateEnum" },
+        "9": { "name": "InterconnectCoAlarm", "kind": "enum", "ref": "AlarmStateEnum" },
+        "10": { "name": "ContaminationState", "kind": "enum", "ref": "ContaminationStateEnum" },
+        "11": { "name": "SmokeSensitivityLevel", "kind": "enum", "ref": "SensitivityEnum" },
+        "12": { "name": "ExpiryDate", "kind": "number", "format": "epoch-s" },
+        "13": { "name": "Unmounted", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "SmokeAlarm", "1": "CoAlarm" }
+    },
+    "93": {
+      "name": "DishwasherAlarm",
+      "attributes": {
+        "0": { "name": "Mask", "kind": "bitmap", "ref": "DishwasherAlarm.AlarmBitmap" },
+        "1": { "name": "Latch", "kind": "bitmap", "ref": "DishwasherAlarm.AlarmBitmap" },
+        "2": { "name": "State", "kind": "bitmap", "ref": "DishwasherAlarm.AlarmBitmap" },
+        "3": { "name": "Supported", "kind": "bitmap", "ref": "DishwasherAlarm.AlarmBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Reset" }
+    },
+    "94": {
+      "name": "MicrowaveOvenMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "95": {
+      "name": "MicrowaveOvenControl",
+      "attributes": {
+        "0": { "name": "CookTime", "kind": "number", "format": "duration-s" },
+        "1": { "name": "MaxCookTime", "kind": "number", "format": "duration-s" },
+        "2": { "name": "PowerSetting", "kind": "number" },
+        "3": { "name": "MinPower", "kind": "number" },
+        "4": { "name": "MaxPower", "kind": "number" },
+        "5": { "name": "PowerStep", "kind": "number" },
+        "6": { "name": "SupportedWatts", "kind": "number", "list": true },
+        "7": { "name": "SelectedWattIndex", "kind": "number" },
+        "8": { "name": "WattRating", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PowerAsNumber", "1": "PowerInWatts", "2": "PowerNumberLimits" }
+    },
+    "96": {
+      "name": "OperationalState",
+      "attributes": {
+        "0": { "name": "PhaseList", "kind": "text", "list": true },
+        "1": { "name": "CurrentPhase", "kind": "number" },
+        "2": { "name": "CountdownTime", "kind": "number", "format": "duration-s" },
+        "4": { "name": "OperationalState", "kind": "enum", "ref": "OperationalStateEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "97": {
+      "name": "RvcOperationalState",
+      "attributes": {
+        "0": { "name": "PhaseList", "kind": "text", "list": true },
+        "1": { "name": "CurrentPhase", "kind": "number" },
+        "2": { "name": "CountdownTime", "kind": "number", "format": "duration-s" },
+        "4": { "name": "OperationalState", "kind": "enum", "ref": "OperationalStateEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "98": {
+      "name": "ScenesManagement",
+      "attributes": {
+        "1": { "name": "SceneTableSize", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "SceneNames" }
+    },
+    "100": {
+      "name": "TemperatureAlarm",
+      "attributes": {
+        "0": { "name": "Mask", "kind": "bitmap", "ref": "TemperatureAlarm.AlarmBitmap" },
+        "1": { "name": "Latch", "kind": "bitmap", "ref": "TemperatureAlarm.AlarmBitmap" },
+        "2": { "name": "State", "kind": "bitmap", "ref": "TemperatureAlarm.AlarmBitmap" },
+        "3": { "name": "Supported", "kind": "bitmap", "ref": "TemperatureAlarm.AlarmBitmap" },
+        "128": { "name": "CriticalOverTemperatureThreshold", "kind": "number", "unit": "°C", "div": 100 },
+        "129": { "name": "MajorOverTemperatureThreshold", "kind": "number", "unit": "°C", "div": 100 },
+        "130": { "name": "MinorOverTemperatureThreshold", "kind": "number", "unit": "°C", "div": 100 },
+        "131": { "name": "MinorUnderTemperatureThreshold", "kind": "number", "unit": "°C", "div": 100 },
+        "132": { "name": "MajorUnderTemperatureThreshold", "kind": "number", "unit": "°C", "div": 100 },
+        "133": { "name": "CriticalUnderTemperatureThreshold", "kind": "number", "unit": "°C", "div": 100 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "Reset",
+        "20": "OverTemperature",
+        "21": "UnderTemperature",
+        "22": "MajorThreshold",
+        "23": "MinorThreshold",
+        "24": "OverCriticalAdjustable",
+        "25": "OverMajorAdjustable",
+        "26": "OverMinorAdjustable",
+        "27": "UnderMinorAdjustable",
+        "28": "UnderMajorAdjustable",
+        "29": "UnderCriticalAdjustable"
+      }
+    },
+    "101": {
+      "name": "Groupcast",
+      "attributes": {
+        "1": { "name": "MaxMembershipCount", "kind": "number" },
+        "2": { "name": "MaxMcastAddrCount", "kind": "number" },
+        "3": { "name": "UsedMcastAddrCount", "kind": "number" },
+        "4": { "name": "FabricUnderTest", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Listener", "1": "Sender", "2": "PerGroup" }
+    },
+    "113": {
+      "name": "HepaFilterMonitoring",
+      "attributes": {
+        "0": { "name": "Condition", "kind": "number", "unit": "%", "div": 1 },
+        "1": { "name": "DegradationDirection", "kind": "enum", "ref": "DegradationDirectionEnum" },
+        "2": { "name": "ChangeIndication", "kind": "enum", "ref": "ChangeIndicationEnum" },
+        "3": { "name": "InPlaceIndicator", "kind": "bool" },
+        "4": { "name": "LastChangedTime", "kind": "number", "format": "epoch-s" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Condition", "1": "Warning", "2": "ReplacementProductList" }
+    },
+    "114": {
+      "name": "ActivatedCarbonFilterMonitoring",
+      "attributes": {
+        "0": { "name": "Condition", "kind": "number", "unit": "%", "div": 1 },
+        "1": { "name": "DegradationDirection", "kind": "enum", "ref": "DegradationDirectionEnum" },
+        "2": { "name": "ChangeIndication", "kind": "enum", "ref": "ChangeIndicationEnum" },
+        "3": { "name": "InPlaceIndicator", "kind": "bool" },
+        "4": { "name": "LastChangedTime", "kind": "number", "format": "epoch-s" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Condition", "1": "Warning", "2": "ReplacementProductList" }
+    },
+    "121": {
+      "name": "WaterTankLevelMonitoring",
+      "attributes": {
+        "0": { "name": "Condition", "kind": "number", "unit": "%", "div": 1 },
+        "1": { "name": "DegradationDirection", "kind": "enum", "ref": "DegradationDirectionEnum" },
+        "2": { "name": "ChangeIndication", "kind": "enum", "ref": "ChangeIndicationEnum" },
+        "3": { "name": "InPlaceIndicator", "kind": "bool" },
+        "4": { "name": "LastChangedTime", "kind": "number", "format": "epoch-s" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Condition", "1": "Warning", "2": "ReplacementProductList" }
+    },
+    "128": {
+      "name": "BooleanStateConfiguration",
+      "attributes": {
+        "0": { "name": "CurrentSensitivityLevel", "kind": "number" },
+        "1": { "name": "SupportedSensitivityLevels", "kind": "number" },
+        "2": { "name": "DefaultSensitivityLevel", "kind": "number" },
+        "3": { "name": "AlarmsActive", "kind": "bitmap", "ref": "AlarmModeBitmap" },
+        "4": { "name": "AlarmsSuppressed", "kind": "bitmap", "ref": "AlarmModeBitmap" },
+        "5": { "name": "AlarmsEnabled", "kind": "bitmap", "ref": "AlarmModeBitmap" },
+        "6": { "name": "AlarmsSupported", "kind": "bitmap", "ref": "AlarmModeBitmap" },
+        "7": { "name": "SensorFault", "kind": "bitmap", "ref": "SensorFaultBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Visual", "1": "Audible", "2": "AlarmSuppress", "3": "SensitivityLevel", "4": "FaultEvents" }
+    },
+    "129": {
+      "name": "ValveConfigurationAndControl",
+      "attributes": {
+        "0": { "name": "OpenDuration", "kind": "number", "format": "duration-s" },
+        "1": { "name": "DefaultOpenDuration", "kind": "number", "format": "duration-s" },
+        "2": { "name": "AutoCloseTime", "kind": "number", "format": "epoch-us" },
+        "3": { "name": "RemainingDuration", "kind": "number", "format": "duration-s" },
+        "4": { "name": "CurrentState", "kind": "enum", "ref": "ValveStateEnum" },
+        "5": { "name": "TargetState", "kind": "enum", "ref": "ValveStateEnum" },
+        "6": { "name": "CurrentLevel", "kind": "number", "unit": "%", "div": 1 },
+        "7": { "name": "TargetLevel", "kind": "number", "unit": "%", "div": 1 },
+        "8": { "name": "DefaultOpenLevel", "kind": "number", "unit": "%", "div": 1 },
+        "9": { "name": "ValveFault", "kind": "bitmap", "ref": "ValveFaultBitmap" },
+        "10": { "name": "LevelStep", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TimeSync", "1": "Level" }
+    },
+    "144": {
+      "name": "ElectricalPowerMeasurement",
+      "attributes": {
+        "0": { "name": "PowerMode", "kind": "enum", "ref": "PowerModeEnum" },
+        "1": { "name": "NumberOfMeasurementTypes", "kind": "number" },
+        "4": { "name": "Voltage", "kind": "number", "unit": "V", "div": 1000 },
+        "5": { "name": "ActiveCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "6": { "name": "ReactiveCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "7": { "name": "ApparentCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "8": { "name": "ActivePower", "kind": "number", "unit": "W", "div": 1000 },
+        "9": { "name": "ReactivePower", "kind": "number", "unit": "var", "div": 1000 },
+        "10": { "name": "ApparentPower", "kind": "number", "unit": "VA", "div": 1000 },
+        "11": { "name": "RmsVoltage", "kind": "number", "unit": "V", "div": 1000 },
+        "12": { "name": "RmsCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "13": { "name": "RmsPower", "kind": "number", "unit": "W", "div": 1000 },
+        "14": { "name": "Frequency", "kind": "number" },
+        "17": { "name": "PowerFactor", "kind": "number" },
+        "18": { "name": "NeutralCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "DirectCurrent", "1": "AlternatingCurrent", "2": "PolyphasePower", "3": "Harmonics", "4": "PowerQuality" }
+    },
+    "145": {
+      "name": "ElectricalEnergyMeasurement",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ImportedEnergy", "1": "ExportedEnergy", "2": "CumulativeEnergy", "3": "PeriodicEnergy", "4": "ApparentEnergy", "5": "ReactiveEnergy" }
+    },
+    "148": {
+      "name": "WaterHeaterManagement",
+      "attributes": {
+        "0": { "name": "HeaterTypes", "kind": "bitmap", "ref": "WaterHeaterHeatSourceBitmap" },
+        "1": { "name": "HeatDemand", "kind": "bitmap", "ref": "WaterHeaterHeatSourceBitmap" },
+        "2": { "name": "TankVolume", "kind": "number" },
+        "3": { "name": "EstimatedHeatRequired", "kind": "number", "unit": "Wh", "div": 1000 },
+        "4": { "name": "TankPercentage", "kind": "number", "unit": "%", "div": 1 },
+        "5": { "name": "BoostState", "kind": "enum", "ref": "BoostStateEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "EnergyManagement", "1": "TankPercent" }
+    },
+    "149": {
+      "name": "CommodityPrice",
+      "attributes": {
+        "0": { "name": "TariffUnit", "kind": "enum", "ref": "TariffUnitEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Forecasting" }
+    },
+    "151": {
+      "name": "Messages",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ReceivedConfirmation", "1": "ConfirmationResponse", "2": "ConfirmationReply", "3": "ProtectedMessages" }
+    },
+    "152": {
+      "name": "DeviceEnergyManagement",
+      "attributes": {
+        "0": { "name": "EsaType", "kind": "enum", "ref": "ESATypeEnum" },
+        "1": { "name": "EsaCanGenerate", "kind": "bool" },
+        "2": { "name": "EsaState", "kind": "enum", "ref": "ESAStateEnum" },
+        "3": { "name": "AbsMinPower", "kind": "number", "unit": "W", "div": 1000 },
+        "4": { "name": "AbsMaxPower", "kind": "number", "unit": "W", "div": 1000 },
+        "7": { "name": "OptOutState", "kind": "enum", "ref": "OptOutStateEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "PowerAdjustment",
+        "1": "PowerForecastReporting",
+        "2": "StateForecastReporting",
+        "3": "StartTimeAdjustment",
+        "4": "Pausable",
+        "5": "ForecastAdjustment",
+        "6": "ConstraintBasedAdjustment"
+      }
+    },
+    "153": {
+      "name": "EnergyEvse",
+      "attributes": {
+        "0": { "name": "State", "kind": "enum", "ref": "StateEnum" },
+        "1": { "name": "SupplyState", "kind": "enum", "ref": "SupplyStateEnum" },
+        "2": { "name": "FaultState", "kind": "enum", "ref": "FaultStateEnum" },
+        "3": { "name": "ChargingEnabledUntil", "kind": "number", "format": "epoch-s" },
+        "4": { "name": "DischargingEnabledUntil", "kind": "number", "format": "epoch-s" },
+        "5": { "name": "CircuitCapacity", "kind": "number", "unit": "A", "div": 1000 },
+        "6": { "name": "MinimumChargeCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "7": { "name": "MaximumChargeCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "8": { "name": "MaximumDischargeCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "9": { "name": "UserMaximumChargeCurrent", "kind": "number", "unit": "A", "div": 1000 },
+        "10": { "name": "RandomizationDelayWindow", "kind": "number", "format": "duration-s" },
+        "35": { "name": "NextChargeStartTime", "kind": "number", "format": "epoch-s" },
+        "36": { "name": "NextChargeTargetTime", "kind": "number", "format": "epoch-s" },
+        "37": { "name": "NextChargeRequiredEnergy", "kind": "number", "unit": "Wh", "div": 1000 },
+        "38": { "name": "NextChargeTargetSoC", "kind": "number", "unit": "%", "div": 1 },
+        "39": { "name": "ApproximateEvEfficiency", "kind": "number" },
+        "48": { "name": "StateOfCharge", "kind": "number", "unit": "%", "div": 1 },
+        "49": { "name": "BatteryCapacity", "kind": "number", "unit": "Wh", "div": 1000 },
+        "50": { "name": "VehicleId", "kind": "text" },
+        "64": { "name": "SessionId", "kind": "number" },
+        "65": { "name": "SessionDuration", "kind": "number", "format": "duration-s" },
+        "66": { "name": "SessionEnergyCharged", "kind": "number", "unit": "Wh", "div": 1000 },
+        "67": { "name": "SessionEnergyDischarged", "kind": "number", "unit": "Wh", "div": 1000 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ChargingPreferences", "1": "SoCReporting", "2": "PlugAndCharge", "3": "Rfid", "4": "V2X" }
+    },
+    "155": {
+      "name": "EnergyPreference",
+      "attributes": {
+        "1": { "name": "CurrentEnergyBalance", "kind": "number" },
+        "2": { "name": "EnergyPriorities", "kind": "enum", "list": true, "ref": "EnergyPriorityEnum" },
+        "4": { "name": "CurrentLowPowerModeSensitivity", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "EnergyBalance", "1": "LowPowerModeSensitivity" }
+    },
+    "156": {
+      "name": "PowerTopology",
+      "attributes": {
+        "0": { "name": "AvailableEndpoints", "kind": "number", "list": true },
+        "1": { "name": "ActiveEndpoints", "kind": "number", "list": true },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NodeTopology", "1": "TreeTopology", "2": "SetTopology", "3": "DynamicPowerFlow" }
+    },
+    "157": {
+      "name": "EnergyEvseMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "158": {
+      "name": "WaterHeaterMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "159": {
+      "name": "DeviceEnergyManagementMode",
+      "attributes": {
+        "1": { "name": "CurrentMode", "kind": "number" },
+        "2": { "name": "StartUpMode", "kind": "number" },
+        "3": { "name": "OnMode", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "OnOff" }
+    },
+    "160": {
+      "name": "ElectricalGridConditions",
+      "attributes": {
+        "0": { "name": "LocalGenerationAvailable", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Forecasting" }
+    },
+    "257": {
+      "name": "DoorLock",
+      "attributes": {
+        "0": { "name": "LockState", "kind": "enum", "ref": "LockStateEnum" },
+        "1": { "name": "LockType", "kind": "enum", "ref": "LockTypeEnum" },
+        "2": { "name": "ActuatorEnabled", "kind": "bool" },
+        "3": { "name": "DoorState", "kind": "enum", "ref": "DoorStateEnum" },
+        "4": { "name": "DoorOpenEvents", "kind": "number" },
+        "5": { "name": "DoorClosedEvents", "kind": "number" },
+        "6": { "name": "OpenPeriod", "kind": "number" },
+        "17": { "name": "NumberOfTotalUsersSupported", "kind": "number" },
+        "18": { "name": "NumberOfPinUsersSupported", "kind": "number" },
+        "19": { "name": "NumberOfRfidUsersSupported", "kind": "number" },
+        "20": { "name": "NumberOfWeekDaySchedulesSupportedPerUser", "kind": "number" },
+        "21": { "name": "NumberOfYearDaySchedulesSupportedPerUser", "kind": "number" },
+        "22": { "name": "NumberOfHolidaySchedulesSupported", "kind": "number" },
+        "23": { "name": "MaxPinCodeLength", "kind": "number" },
+        "24": { "name": "MinPinCodeLength", "kind": "number" },
+        "25": { "name": "MaxRfidCodeLength", "kind": "number" },
+        "26": { "name": "MinRfidCodeLength", "kind": "number" },
+        "27": { "name": "CredentialRulesSupport", "kind": "bitmap", "ref": "CredentialRulesBitmap" },
+        "28": { "name": "NumberOfCredentialsSupportedPerUser", "kind": "number" },
+        "33": { "name": "Language", "kind": "text" },
+        "34": { "name": "LedSettings", "kind": "enum", "ref": "LEDSettingEnum" },
+        "35": { "name": "AutoRelockTime", "kind": "number" },
+        "36": { "name": "SoundVolume", "kind": "enum", "ref": "SoundVolumeEnum" },
+        "37": { "name": "OperatingMode", "kind": "enum", "ref": "DoorLock.OperatingModeEnum" },
+        "38": { "name": "SupportedOperatingModes", "kind": "bitmap", "ref": "OperatingModesBitmap" },
+        "39": { "name": "DefaultConfigurationRegister", "kind": "bitmap", "ref": "ConfigurationRegisterBitmap" },
+        "40": { "name": "EnableLocalProgramming", "kind": "bool" },
+        "41": { "name": "EnableOneTouchLocking", "kind": "bool" },
+        "42": { "name": "EnableInsideStatusLed", "kind": "bool" },
+        "43": { "name": "EnablePrivacyModeButton", "kind": "bool" },
+        "44": { "name": "LocalProgrammingFeatures", "kind": "bitmap", "ref": "LocalProgrammingFeaturesBitmap" },
+        "48": { "name": "WrongCodeEntryLimit", "kind": "number" },
+        "49": { "name": "UserCodeTemporaryDisableTime", "kind": "number" },
+        "50": { "name": "SendPinOverTheAir", "kind": "bool" },
+        "51": { "name": "RequirePinForRemoteOperation", "kind": "bool" },
+        "53": { "name": "ExpiringUserTimeout", "kind": "number" },
+        "135": { "name": "NumberOfAliroCredentialIssuerKeysSupported", "kind": "number" },
+        "136": { "name": "NumberOfAliroEndpointKeysSupported", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "PinCredential",
+        "1": "RfidCredential",
+        "2": "FingerCredentials",
+        "4": "WeekDayAccessSchedules",
+        "5": "DoorPositionSensor",
+        "6": "FaceCredentials",
+        "7": "CredentialOverTheAirAccess",
+        "8": "User",
+        "10": "YearDayAccessSchedules",
+        "11": "HolidaySchedules",
+        "12": "Unbolting",
+        "13": "AliroProvisioning",
+        "14": "AliroBleuwb"
+      }
+    },
+    "258": {
+      "name": "WindowCovering",
+      "attributes": {
+        "0": { "name": "Type", "kind": "enum", "ref": "TypeEnum" },
+        "5": { "name": "NumberOfActuationsLift", "kind": "number" },
+        "6": { "name": "NumberOfActuationsTilt", "kind": "number" },
+        "7": { "name": "ConfigStatus", "kind": "bitmap", "ref": "ConfigStatusBitmap" },
+        "8": { "name": "CurrentPositionLiftPercentage", "kind": "number", "unit": "%", "div": 1 },
+        "9": { "name": "CurrentPositionTiltPercentage", "kind": "number", "unit": "%", "div": 1 },
+        "10": { "name": "OperationalStatus", "kind": "bitmap", "ref": "OperationalStatusBitmap" },
+        "11": { "name": "TargetPositionLiftPercent100ths", "kind": "number", "unit": "%", "div": 100 },
+        "12": { "name": "TargetPositionTiltPercent100ths", "kind": "number", "unit": "%", "div": 100 },
+        "13": { "name": "EndProductType", "kind": "enum", "ref": "EndProductTypeEnum" },
+        "14": { "name": "CurrentPositionLiftPercent100ths", "kind": "number", "unit": "%", "div": 100 },
+        "15": { "name": "CurrentPositionTiltPercent100ths", "kind": "number", "unit": "%", "div": 100 },
+        "23": { "name": "Mode", "kind": "bitmap", "ref": "ModeBitmap" },
+        "26": { "name": "SafetyStatus", "kind": "bitmap", "ref": "SafetyStatusBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Lift", "1": "Tilt", "2": "PositionAwareLift", "4": "PositionAwareTilt" }
+    },
+    "260": {
+      "name": "ClosureControl",
+      "attributes": {
+        "0": { "name": "CountdownTime", "kind": "number", "format": "duration-s" },
+        "1": { "name": "MainState", "kind": "enum", "ref": "MainStateEnum" },
+        "2": { "name": "CurrentErrorList", "kind": "enum", "list": true, "ref": "ClosureErrorEnum" },
+        "5": { "name": "LatchControlModes", "kind": "bitmap", "ref": "LatchControlModesBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "Positioning",
+        "1": "MotionLatching",
+        "2": "Instantaneous",
+        "3": "Speed",
+        "4": "Ventilation",
+        "5": "Pedestrian",
+        "6": "Calibration",
+        "7": "Protection",
+        "8": "ManuallyOperable"
+      }
+    },
+    "261": {
+      "name": "ClosureDimension",
+      "attributes": {
+        "2": { "name": "Resolution", "kind": "number", "unit": "%", "div": 100 },
+        "3": { "name": "StepValue", "kind": "number", "unit": "%", "div": 100 },
+        "4": { "name": "Unit", "kind": "enum", "ref": "ClosureUnitEnum" },
+        "7": { "name": "TranslationDirection", "kind": "enum", "ref": "TranslationDirectionEnum" },
+        "8": { "name": "RotationAxis", "kind": "enum", "ref": "RotationAxisEnum" },
+        "9": { "name": "Overflow", "kind": "enum", "ref": "OverflowEnum" },
+        "10": { "name": "ModulationType", "kind": "enum", "ref": "ModulationTypeEnum" },
+        "11": { "name": "LatchControlModes", "kind": "bitmap", "ref": "LatchControlModesBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "Positioning",
+        "1": "MotionLatching",
+        "2": "Unit",
+        "3": "Limitation",
+        "4": "Speed",
+        "5": "Translation",
+        "6": "Rotation",
+        "7": "Modulation"
+      }
+    },
+    "336": {
+      "name": "ServiceArea",
+      "attributes": {
+        "2": { "name": "SelectedAreas", "kind": "number", "list": true },
+        "3": { "name": "CurrentArea", "kind": "number" },
+        "4": { "name": "EstimatedEndTime", "kind": "number", "format": "epoch-s" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "SelectWhileRunning", "1": "ProgressReporting", "2": "Maps" }
+    },
+    "512": {
+      "name": "PumpConfigurationAndControl",
+      "attributes": {
+        "0": { "name": "MaxPressure", "kind": "number" },
+        "1": { "name": "MaxSpeed", "kind": "number" },
+        "2": { "name": "MaxFlow", "kind": "number" },
+        "3": { "name": "MinConstPressure", "kind": "number" },
+        "4": { "name": "MaxConstPressure", "kind": "number" },
+        "5": { "name": "MinCompPressure", "kind": "number" },
+        "6": { "name": "MaxCompPressure", "kind": "number" },
+        "7": { "name": "MinConstSpeed", "kind": "number" },
+        "8": { "name": "MaxConstSpeed", "kind": "number" },
+        "9": { "name": "MinConstFlow", "kind": "number" },
+        "10": { "name": "MaxConstFlow", "kind": "number" },
+        "11": { "name": "MinConstTemp", "kind": "number" },
+        "12": { "name": "MaxConstTemp", "kind": "number" },
+        "16": { "name": "PumpStatus", "kind": "bitmap", "ref": "PumpStatusBitmap" },
+        "17": { "name": "EffectiveOperationMode", "kind": "enum", "ref": "OperationModeEnum" },
+        "18": { "name": "EffectiveControlMode", "kind": "enum", "ref": "ControlModeEnum" },
+        "19": { "name": "Capacity", "kind": "number" },
+        "20": { "name": "Speed", "kind": "number" },
+        "21": { "name": "LifetimeRunningHours", "kind": "number" },
+        "22": { "name": "Power", "kind": "number" },
+        "23": { "name": "LifetimeEnergyConsumed", "kind": "number" },
+        "32": { "name": "OperationMode", "kind": "enum", "ref": "OperationModeEnum" },
+        "33": { "name": "ControlMode", "kind": "enum", "ref": "ControlModeEnum" },
+        "34": { "name": "AlarmMask", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "ConstantPressure",
+        "1": "CompensatedPressure",
+        "2": "ConstantFlow",
+        "3": "ConstantSpeed",
+        "4": "ConstantTemperature",
+        "5": "Automatic",
+        "6": "LocalOperation"
+      }
+    },
+    "513": {
+      "name": "Thermostat",
+      "attributes": {
+        "0": { "name": "LocalTemperature", "kind": "number", "unit": "°C", "div": 100 },
+        "1": { "name": "OutdoorTemperature", "kind": "number", "unit": "°C", "div": 100 },
+        "2": { "name": "Occupancy", "kind": "bitmap", "ref": "OccupancyBitmap" },
+        "3": { "name": "AbsMinHeatSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "4": { "name": "AbsMaxHeatSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "5": { "name": "AbsMinCoolSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "6": { "name": "AbsMaxCoolSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "7": { "name": "PiCoolingDemand", "kind": "number" },
+        "8": { "name": "PiHeatingDemand", "kind": "number" },
+        "9": { "name": "HvacSystemTypeConfiguration", "kind": "bitmap", "ref": "HVACSystemTypeBitmap" },
+        "16": { "name": "LocalTemperatureCalibration", "kind": "number", "unit": "°C", "div": 10 },
+        "17": { "name": "OccupiedCoolingSetpoint", "kind": "number", "unit": "°C", "div": 100 },
+        "18": { "name": "OccupiedHeatingSetpoint", "kind": "number", "unit": "°C", "div": 100 },
+        "19": { "name": "UnoccupiedCoolingSetpoint", "kind": "number", "unit": "°C", "div": 100 },
+        "20": { "name": "UnoccupiedHeatingSetpoint", "kind": "number", "unit": "°C", "div": 100 },
+        "21": { "name": "MinHeatSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "22": { "name": "MaxHeatSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "23": { "name": "MinCoolSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "24": { "name": "MaxCoolSetpointLimit", "kind": "number", "unit": "°C", "div": 100 },
+        "25": { "name": "MinSetpointDeadBand", "kind": "number", "unit": "°C", "div": 10 },
+        "26": { "name": "RemoteSensing", "kind": "bitmap", "ref": "RemoteSensingBitmap" },
+        "27": { "name": "ControlSequenceOfOperation", "kind": "enum", "ref": "ControlSequenceOfOperationEnum" },
+        "28": { "name": "SystemMode", "kind": "enum", "ref": "SystemModeEnum" },
+        "30": { "name": "ThermostatRunningMode", "kind": "enum", "ref": "ThermostatRunningModeEnum" },
+        "35": { "name": "TemperatureSetpointHold", "kind": "enum", "ref": "TemperatureSetpointHoldEnum" },
+        "36": { "name": "TemperatureSetpointHoldDuration", "kind": "number" },
+        "37": { "name": "ThermostatProgrammingOperationMode", "kind": "bitmap", "ref": "ProgrammingOperationModeBitmap" },
+        "41": { "name": "ThermostatRunningState", "kind": "bitmap", "ref": "RelayStateBitmap" },
+        "48": { "name": "SetpointChangeSource", "kind": "enum", "ref": "SetpointChangeSourceEnum" },
+        "49": { "name": "SetpointChangeAmount", "kind": "number", "unit": "°C", "div": 100 },
+        "50": { "name": "SetpointChangeSourceTimestamp", "kind": "number", "format": "epoch-s" },
+        "52": { "name": "OccupiedSetback", "kind": "number", "unit": "°C", "div": 10 },
+        "53": { "name": "OccupiedSetbackMin", "kind": "number", "unit": "°C", "div": 10 },
+        "54": { "name": "OccupiedSetbackMax", "kind": "number", "unit": "°C", "div": 10 },
+        "55": { "name": "UnoccupiedSetback", "kind": "number", "unit": "°C", "div": 10 },
+        "56": { "name": "UnoccupiedSetbackMin", "kind": "number", "unit": "°C", "div": 10 },
+        "57": { "name": "UnoccupiedSetbackMax", "kind": "number", "unit": "°C", "div": 10 },
+        "58": { "name": "EmergencyHeatDelta", "kind": "number", "unit": "°C", "div": 10 },
+        "64": { "name": "AcType", "kind": "enum", "ref": "ACTypeEnum" },
+        "65": { "name": "AcCapacity", "kind": "number" },
+        "66": { "name": "AcRefrigerantType", "kind": "enum", "ref": "ACRefrigerantTypeEnum" },
+        "67": { "name": "AcCompressorType", "kind": "enum", "ref": "ACCompressorTypeEnum" },
+        "68": { "name": "AcErrorCode", "kind": "bitmap", "ref": "ACErrorCodeBitmap" },
+        "69": { "name": "AcLouverPosition", "kind": "enum", "ref": "ACLouverPositionEnum" },
+        "70": { "name": "AcCoilTemperature", "kind": "number", "unit": "°C", "div": 100 },
+        "71": { "name": "AcCapacityFormat", "kind": "enum", "ref": "ACCapacityFormatEnum" },
+        "74": { "name": "NumberOfPresets", "kind": "number" },
+        "75": { "name": "NumberOfSchedules", "kind": "number" },
+        "76": { "name": "NumberOfScheduleTransitions", "kind": "number" },
+        "77": { "name": "NumberOfScheduleTransitionPerDay", "kind": "number" },
+        "82": { "name": "SetpointHoldExpiryTimestamp", "kind": "number", "format": "epoch-s" },
+        "83": { "name": "MaxThermostatSuggestions", "kind": "number" },
+        "86": { "name": "ThermostatSuggestionNotFollowingReason", "kind": "bitmap", "ref": "ThermostatSuggestionNotFollowingReasonBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "Heating",
+        "1": "Cooling",
+        "2": "Occupancy",
+        "4": "Setback",
+        "5": "AutoMode",
+        "6": "LocalTemperatureNotExposed",
+        "7": "MatterScheduleConfiguration",
+        "8": "Presets",
+        "9": "Events",
+        "10": "ThermostatSuggestions"
+      }
+    },
+    "514": {
+      "name": "FanControl",
+      "attributes": {
+        "0": { "name": "FanMode", "kind": "enum", "ref": "FanModeEnum" },
+        "1": { "name": "FanModeSequence", "kind": "enum", "ref": "FanModeSequenceEnum" },
+        "2": { "name": "PercentSetting", "kind": "number", "unit": "%", "div": 1 },
+        "3": { "name": "PercentCurrent", "kind": "number", "unit": "%", "div": 1 },
+        "4": { "name": "SpeedMax", "kind": "number" },
+        "5": { "name": "SpeedSetting", "kind": "number" },
+        "6": { "name": "SpeedCurrent", "kind": "number" },
+        "7": { "name": "RockSupport", "kind": "bitmap", "ref": "RockBitmap" },
+        "8": { "name": "RockSetting", "kind": "bitmap", "ref": "RockBitmap" },
+        "9": { "name": "WindSupport", "kind": "bitmap", "ref": "WindBitmap" },
+        "10": { "name": "WindSetting", "kind": "bitmap", "ref": "WindBitmap" },
+        "11": { "name": "AirflowDirection", "kind": "enum", "ref": "AirflowDirectionEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "MultiSpeed", "1": "Auto", "2": "Rocking", "3": "Wind", "4": "Step", "5": "AirflowDirection" }
+    },
+    "516": {
+      "name": "ThermostatUserInterfaceConfiguration",
+      "attributes": {
+        "0": { "name": "TemperatureDisplayMode", "kind": "enum", "ref": "TemperatureDisplayModeEnum" },
+        "1": { "name": "KeypadLockout", "kind": "enum", "ref": "KeypadLockoutEnum" },
+        "2": { "name": "ScheduleProgrammingVisibility", "kind": "enum", "ref": "ScheduleProgrammingVisibilityEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "768": {
+      "name": "ColorControl",
+      "attributes": {
+        "0": { "name": "CurrentHue", "kind": "number" },
+        "1": { "name": "CurrentSaturation", "kind": "number" },
+        "2": { "name": "RemainingTime", "kind": "number" },
+        "3": { "name": "CurrentX", "kind": "number" },
+        "4": { "name": "CurrentY", "kind": "number" },
+        "5": { "name": "DriftCompensation", "kind": "enum", "ref": "DriftCompensationEnum" },
+        "6": { "name": "CompensationText", "kind": "text" },
+        "7": { "name": "ColorTemperatureMireds", "kind": "number" },
+        "8": { "name": "ColorMode", "kind": "enum", "ref": "ColorModeEnum" },
+        "15": { "name": "Options", "kind": "bitmap", "ref": "ColorControl.OptionsBitmap" },
+        "16": { "name": "NumberOfPrimaries", "kind": "number" },
+        "17": { "name": "Primary1X", "kind": "number" },
+        "18": { "name": "Primary1Y", "kind": "number" },
+        "19": { "name": "Primary1Intensity", "kind": "number" },
+        "21": { "name": "Primary2X", "kind": "number" },
+        "22": { "name": "Primary2Y", "kind": "number" },
+        "23": { "name": "Primary2Intensity", "kind": "number" },
+        "25": { "name": "Primary3X", "kind": "number" },
+        "26": { "name": "Primary3Y", "kind": "number" },
+        "27": { "name": "Primary3Intensity", "kind": "number" },
+        "32": { "name": "Primary4X", "kind": "number" },
+        "33": { "name": "Primary4Y", "kind": "number" },
+        "34": { "name": "Primary4Intensity", "kind": "number" },
+        "36": { "name": "Primary5X", "kind": "number" },
+        "37": { "name": "Primary5Y", "kind": "number" },
+        "38": { "name": "Primary5Intensity", "kind": "number" },
+        "40": { "name": "Primary6X", "kind": "number" },
+        "41": { "name": "Primary6Y", "kind": "number" },
+        "42": { "name": "Primary6Intensity", "kind": "number" },
+        "48": { "name": "WhitePointX", "kind": "number" },
+        "49": { "name": "WhitePointY", "kind": "number" },
+        "50": { "name": "ColorPointRx", "kind": "number" },
+        "51": { "name": "ColorPointRy", "kind": "number" },
+        "52": { "name": "ColorPointRIntensity", "kind": "number" },
+        "54": { "name": "ColorPointGx", "kind": "number" },
+        "55": { "name": "ColorPointGy", "kind": "number" },
+        "56": { "name": "ColorPointGIntensity", "kind": "number" },
+        "58": { "name": "ColorPointBx", "kind": "number" },
+        "59": { "name": "ColorPointBy", "kind": "number" },
+        "60": { "name": "ColorPointBIntensity", "kind": "number" },
+        "16384": { "name": "EnhancedCurrentHue", "kind": "number" },
+        "16385": { "name": "EnhancedColorMode", "kind": "enum", "ref": "EnhancedColorModeEnum" },
+        "16386": { "name": "ColorLoopActive", "kind": "enum", "ref": "ColorLoopActive" },
+        "16387": { "name": "ColorLoopDirection", "kind": "enum", "ref": "ColorLoopDirectionEnum" },
+        "16388": { "name": "ColorLoopTime", "kind": "number" },
+        "16389": { "name": "ColorLoopStartEnhancedHue", "kind": "number" },
+        "16390": { "name": "ColorLoopStoredEnhancedHue", "kind": "number" },
+        "16394": { "name": "ColorCapabilities", "kind": "bitmap", "ref": "ColorCapabilitiesBitmap" },
+        "16395": { "name": "ColorTempPhysicalMinMireds", "kind": "number" },
+        "16396": { "name": "ColorTempPhysicalMaxMireds", "kind": "number" },
+        "16397": { "name": "CoupleColorTempToLevelMinMireds", "kind": "number" },
+        "16400": { "name": "StartUpColorTemperatureMireds", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "HueSaturation", "1": "EnhancedHue", "2": "ColorLoop", "3": "Xy", "4": "ColorTemperature" }
+    },
+    "1024": {
+      "name": "IlluminanceMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number", "unit": "lx", "format": "lux-log" },
+        "1": { "name": "MinMeasuredValue", "kind": "number", "unit": "lx", "format": "lux-log" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number", "unit": "lx", "format": "lux-log" },
+        "3": { "name": "Tolerance", "kind": "number" },
+        "4": { "name": "LightSensorType", "kind": "enum", "ref": "LightSensorTypeEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1026": {
+      "name": "TemperatureMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number", "unit": "°C", "div": 100 },
+        "1": { "name": "MinMeasuredValue", "kind": "number", "unit": "°C", "div": 100 },
+        "2": { "name": "MaxMeasuredValue", "kind": "number", "unit": "°C", "div": 100 },
+        "3": { "name": "Tolerance", "kind": "number", "unit": "°C", "div": 100 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1027": {
+      "name": "PressureMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number", "unit": "hPa", "div": 1 },
+        "1": { "name": "MinMeasuredValue", "kind": "number", "unit": "hPa", "div": 1 },
+        "2": { "name": "MaxMeasuredValue", "kind": "number", "unit": "hPa", "div": 1 },
+        "3": { "name": "Tolerance", "kind": "number", "unit": "hPa", "div": 1 },
+        "16": { "name": "ScaledValue", "kind": "number" },
+        "17": { "name": "MinScaledValue", "kind": "number" },
+        "18": { "name": "MaxScaledValue", "kind": "number" },
+        "19": { "name": "ScaledTolerance", "kind": "number" },
+        "20": { "name": "Scale", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Extended" }
+    },
+    "1028": {
+      "name": "FlowMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number", "unit": "m³/h", "div": 10 },
+        "1": { "name": "MinMeasuredValue", "kind": "number", "unit": "m³/h", "div": 10 },
+        "2": { "name": "MaxMeasuredValue", "kind": "number", "unit": "m³/h", "div": 10 },
+        "3": { "name": "Tolerance", "kind": "number", "unit": "m³/h", "div": 10 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1029": {
+      "name": "RelativeHumidityMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number", "unit": "%", "div": 100 },
+        "1": { "name": "MinMeasuredValue", "kind": "number", "unit": "%", "div": 100 },
+        "2": { "name": "MaxMeasuredValue", "kind": "number", "unit": "%", "div": 100 },
+        "3": { "name": "Tolerance", "kind": "number", "unit": "%", "div": 100 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1030": {
+      "name": "OccupancySensing",
+      "attributes": {
+        "0": { "name": "Occupancy", "kind": "bitmap", "ref": "OccupancyBitmap" },
+        "1": { "name": "OccupancySensorType", "kind": "enum", "ref": "OccupancySensorTypeEnum" },
+        "2": { "name": "OccupancySensorTypeBitmap", "kind": "bitmap", "ref": "OccupancySensorTypeBitmap" },
+        "3": { "name": "HoldTime", "kind": "number", "format": "duration-s" },
+        "16": { "name": "PirOccupiedToUnoccupiedDelay", "kind": "number" },
+        "17": { "name": "PirUnoccupiedToOccupiedDelay", "kind": "number" },
+        "18": { "name": "PirUnoccupiedToOccupiedThreshold", "kind": "number" },
+        "32": { "name": "UltrasonicOccupiedToUnoccupiedDelay", "kind": "number" },
+        "33": { "name": "UltrasonicUnoccupiedToOccupiedDelay", "kind": "number" },
+        "34": { "name": "UltrasonicUnoccupiedToOccupiedThreshold", "kind": "number" },
+        "48": { "name": "PhysicalContactOccupiedToUnoccupiedDelay", "kind": "number" },
+        "49": { "name": "PhysicalContactUnoccupiedToOccupiedDelay", "kind": "number" },
+        "50": { "name": "PhysicalContactUnoccupiedToOccupiedThreshold", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "Other",
+        "1": "PassiveInfrared",
+        "2": "Ultrasonic",
+        "3": "PhysicalContact",
+        "4": "ActiveInfrared",
+        "5": "Radar",
+        "6": "RfSensing",
+        "7": "Vision",
+        "9": "OccupancyEvent"
+      }
+    },
+    "1036": {
+      "name": "CarbonMonoxideConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1037": {
+      "name": "CarbonDioxideConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1043": {
+      "name": "NitrogenDioxideConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1045": {
+      "name": "OzoneConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1066": {
+      "name": "Pm25ConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1067": {
+      "name": "FormaldehydeConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1068": {
+      "name": "Pm1ConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1069": {
+      "name": "Pm10ConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1070": {
+      "name": "TotalVolatileOrganicCompoundsConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1071": {
+      "name": "RadonConcentrationMeasurement",
+      "attributes": {
+        "0": { "name": "MeasuredValue", "kind": "number" },
+        "1": { "name": "MinMeasuredValue", "kind": "number" },
+        "2": { "name": "MaxMeasuredValue", "kind": "number" },
+        "3": { "name": "PeakMeasuredValue", "kind": "number" },
+        "4": { "name": "PeakMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "5": { "name": "AverageMeasuredValue", "kind": "number" },
+        "6": { "name": "AverageMeasuredValueWindow", "kind": "number", "format": "duration-s" },
+        "7": { "name": "Uncertainty", "kind": "number" },
+        "8": { "name": "MeasurementUnit", "kind": "enum", "ref": "MeasurementUnitEnum" },
+        "9": { "name": "MeasurementMedium", "kind": "enum", "ref": "MeasurementMediumEnum" },
+        "10": { "name": "LevelValue", "kind": "enum", "ref": "LevelValueEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NumericMeasurement", "1": "LevelIndication", "2": "MediumLevel", "3": "CriticalLevel", "4": "PeakMeasurement", "5": "AverageMeasurement" }
+    },
+    "1072": {
+      "name": "SoilMeasurement",
+      "attributes": {
+        "1": { "name": "SoilMoistureMeasuredValue", "kind": "number", "unit": "%", "div": 1 },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1073": {
+      "name": "AmbientContextSensing",
+      "attributes": {
+        "0": { "name": "HumanActivityDetected", "kind": "bool" },
+        "1": { "name": "ObjectIdentified", "kind": "bool" },
+        "2": { "name": "AudioContextDetected", "kind": "bool" },
+        "5": { "name": "ObjectCountThresholdReached", "kind": "bool" },
+        "7": { "name": "ObjectCount", "kind": "number" },
+        "8": { "name": "SimultaneousDetectionLimit", "kind": "number" },
+        "9": { "name": "HoldTime", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "HumanActivity", "1": "ObjectCounting", "2": "ObjectIdentification", "3": "SoundIdentification", "4": "PredictedActivity" }
+    },
+    "1105": {
+      "name": "WiFiNetworkManagement",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1106": {
+      "name": "ThreadBorderRouterManagement",
+      "attributes": {
+        "0": { "name": "BorderRouterName", "kind": "text" },
+        "2": { "name": "ThreadVersion", "kind": "number" },
+        "3": { "name": "InterfaceEnabled", "kind": "bool" },
+        "4": { "name": "ActiveDatasetTimestamp", "kind": "number" },
+        "5": { "name": "PendingDatasetTimestamp", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PanChange" }
+    },
+    "1107": {
+      "name": "ThreadNetworkDirectory",
+      "attributes": {
+        "2": { "name": "ThreadNetworkTableSize", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1283": {
+      "name": "WakeOnLan",
+      "attributes": {
+        "0": { "name": "MacAddress", "kind": "text" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1284": {
+      "name": "Channel",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ChannelList", "1": "LineupInfo", "2": "ElectronicGuide", "3": "RecordProgram" }
+    },
+    "1285": {
+      "name": "TargetNavigator",
+      "attributes": {
+        "1": { "name": "CurrentTarget", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1286": {
+      "name": "MediaPlayback",
+      "attributes": {
+        "0": { "name": "CurrentState", "kind": "enum", "ref": "PlaybackStateEnum" },
+        "1": { "name": "StartTime", "kind": "number", "format": "epoch-us" },
+        "2": { "name": "Duration", "kind": "number" },
+        "4": { "name": "PlaybackSpeed", "kind": "number" },
+        "5": { "name": "SeekRangeEnd", "kind": "number" },
+        "6": { "name": "SeekRangeStart", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "AdvancedSeek", "1": "VariableSpeed", "2": "TextTracks", "3": "AudioTracks", "4": "AudioAdvance" }
+    },
+    "1287": {
+      "name": "MediaInput",
+      "attributes": {
+        "1": { "name": "CurrentInput", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NameUpdates" }
+    },
+    "1288": {
+      "name": "LowPower",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1289": {
+      "name": "KeypadInput",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NavigationKeyCodes", "1": "LocationKeys", "2": "NumberKeys" }
+    },
+    "1290": {
+      "name": "ContentLauncher",
+      "attributes": {
+        "0": { "name": "AcceptHeader", "kind": "text", "list": true },
+        "1": { "name": "SupportedStreamingProtocols", "kind": "bitmap", "ref": "SupportedProtocolsBitmap" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ContentSearch", "1": "UrlPlayback", "2": "AdvancedSeek", "3": "TextTracks", "4": "AudioTracks" }
+    },
+    "1291": {
+      "name": "AudioOutput",
+      "attributes": {
+        "1": { "name": "CurrentOutput", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "NameUpdates" }
+    },
+    "1292": {
+      "name": "ApplicationLauncher",
+      "attributes": {
+        "0": { "name": "CatalogList", "kind": "number", "list": true },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "ApplicationPlatform" }
+    },
+    "1293": {
+      "name": "ApplicationBasic",
+      "attributes": {
+        "0": { "name": "VendorName", "kind": "text" },
+        "1": { "name": "VendorId", "kind": "number" },
+        "2": { "name": "ApplicationName", "kind": "text" },
+        "3": { "name": "ProductId", "kind": "number" },
+        "5": { "name": "Status", "kind": "enum", "ref": "ApplicationStatusEnum" },
+        "6": { "name": "ApplicationVersion", "kind": "text" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1294": {
+      "name": "AccountLogin",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1295": {
+      "name": "ContentControl",
+      "attributes": {
+        "0": { "name": "Enabled", "kind": "bool" },
+        "2": { "name": "OnDemandRatingThreshold", "kind": "text" },
+        "4": { "name": "ScheduledContentRatingThreshold", "kind": "text" },
+        "5": { "name": "ScreenDailyTime", "kind": "number", "format": "duration-s" },
+        "6": { "name": "RemainingScreenTime", "kind": "number", "format": "duration-s" },
+        "7": { "name": "BlockUnrated", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "ScreenTime",
+        "1": "PinManagement",
+        "2": "BlockUnrated",
+        "3": "OnDemandContentRating",
+        "4": "ScheduledContentRating",
+        "5": "BlockChannels",
+        "6": "BlockApplications",
+        "7": "BlockContentTimeWindow"
+      }
+    },
+    "1296": {
+      "name": "ContentAppObserver",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1360": {
+      "name": "ZoneManagement",
+      "attributes": {
+        "0": { "name": "MaxUserDefinedZones", "kind": "number" },
+        "1": { "name": "MaxZones", "kind": "number" },
+        "4": { "name": "SensitivityMax", "kind": "number" },
+        "5": { "name": "Sensitivity", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "TwoDimensionalCartesianZone", "1": "PerZoneSensitivity", "2": "UserDefined", "3": "FocusZones" }
+    },
+    "1361": {
+      "name": "CameraAvStreamManagement",
+      "attributes": {
+        "0": { "name": "MaxConcurrentEncoders", "kind": "number" },
+        "1": { "name": "MaxEncodedPixelRate", "kind": "number" },
+        "3": { "name": "NightVisionUsesInfrared", "kind": "bool" },
+        "6": { "name": "MaxContentBufferSize", "kind": "number" },
+        "9": { "name": "TwoWayTalkSupport", "kind": "enum", "ref": "TwoWayTalkSupportTypeEnum" },
+        "11": { "name": "MaxNetworkBandwidth", "kind": "number" },
+        "12": { "name": "CurrentFrameRate", "kind": "number" },
+        "14": { "name": "SupportedStreamUsages", "kind": "enum", "list": true, "ref": "StreamUsageEnum" },
+        "18": { "name": "StreamUsagePriorities", "kind": "enum", "list": true, "ref": "StreamUsageEnum" },
+        "19": { "name": "SoftRecordingPrivacyModeEnabled", "kind": "bool" },
+        "20": { "name": "SoftLivestreamPrivacyModeEnabled", "kind": "bool" },
+        "21": { "name": "HardPrivacyModeOn", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": {
+        "0": "Audio",
+        "1": "Video",
+        "2": "Snapshot",
+        "3": "Privacy",
+        "4": "Speaker",
+        "5": "ImageControl",
+        "6": "Watermark",
+        "7": "OnScreenDisplay",
+        "8": "LocalStorage",
+        "9": "HighDynamicRange",
+        "10": "NightVision"
+      }
+    },
+    "1362": {
+      "name": "CameraAvSettingsUserLevelManagement",
+      "attributes": {
+        "1": { "name": "MaxPresets", "kind": "number" },
+        "4": { "name": "ZoomMax", "kind": "number" },
+        "5": { "name": "TiltMin", "kind": "number" },
+        "6": { "name": "TiltMax", "kind": "number" },
+        "7": { "name": "PanMin", "kind": "number" },
+        "8": { "name": "PanMax", "kind": "number" },
+        "9": { "name": "MovementState", "kind": "enum", "ref": "PhysicalMovementEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "DigitalPtz", "1": "MechanicalPan", "2": "MechanicalTilt", "3": "MechanicalZoom", "4": "MechanicalPresets" }
+    },
+    "1363": {
+      "name": "WebRtcTransportProvider",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Metadata" }
+    },
+    "1364": {
+      "name": "WebRtcTransportRequestor",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1365": {
+      "name": "PushAvStreamTransport",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PerZoneSensitivity", "1": "Metadata" }
+    },
+    "1366": {
+      "name": "Chime",
+      "attributes": {
+        "1": { "name": "SelectedChime", "kind": "number" },
+        "2": { "name": "Enabled", "kind": "bool" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1792": {
+      "name": "CommodityTariff",
+      "attributes": {
+        "1": { "name": "TariffUnit", "kind": "enum", "ref": "TariffUnitEnum" },
+        "2": { "name": "StartDate", "kind": "number", "format": "epoch-s" },
+        "10": { "name": "CurrentDayEntryDate", "kind": "number", "format": "epoch-s" },
+        "12": { "name": "NextDayEntryDate", "kind": "number", "format": "epoch-s" },
+        "17": { "name": "DefaultRandomizationOffset", "kind": "number" },
+        "18": { "name": "DefaultRandomizationType", "kind": "enum", "ref": "DayEntryRandomizationTypeEnum" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "Pricing", "1": "FriendlyCredit", "2": "AuxiliaryLoad", "3": "PeakPeriod", "4": "PowerThreshold", "5": "Randomization" }
+    },
+    "1872": {
+      "name": "EcosystemInformation",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1873": {
+      "name": "CommissionerControl",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1874": {
+      "name": "JointFabricDatastore",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "1875": {
+      "name": "JointFabricAdministrator",
+      "attributes": {
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "2049": {
+      "name": "TlsCertificateManagement",
+      "attributes": {
+        "0": { "name": "MaxRootCertificates", "kind": "number" },
+        "2": { "name": "MaxClientCertificates", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "2050": {
+      "name": "TlsClientManagement",
+      "attributes": {
+        "0": { "name": "MaxProvisioned", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    },
+    "2822": {
+      "name": "MeterIdentification",
+      "attributes": {
+        "0": { "name": "MeterType", "kind": "enum", "ref": "MeterTypeEnum" },
+        "1": { "name": "PointOfDelivery", "kind": "text" },
+        "2": { "name": "MeterSerialNumber", "kind": "text" },
+        "3": { "name": "ProtocolVersion", "kind": "text" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      },
+      "features": { "0": "PowerThreshold" }
+    },
+    "2823": {
+      "name": "CommodityMetering",
+      "attributes": {
+        "1": { "name": "MeteredQuantityTimestamp", "kind": "number", "format": "epoch-s" },
+        "2": { "name": "TariffUnit", "kind": "enum", "ref": "TariffUnitEnum" },
+        "3": { "name": "MaximumMeteredQuantities", "kind": "number" },
+        "65532": { "name": "FeatureMap", "kind": "featureMap" },
+        "65533": { "name": "ClusterRevision", "kind": "number" }
+      }
+    }
+  }
+}

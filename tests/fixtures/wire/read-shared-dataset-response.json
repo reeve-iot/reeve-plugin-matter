@@ -1,0 +1,22 @@
+{
+  "readDataset": {
+    "correlationId": "00000000-0000-4000-8000-000000000006",
+    "success": true,
+    "operationalDatasetTlv": "0e080000000000010000000300000f35060004001fffe0",
+    "offers": [
+      {
+        "instanceName": "Hall"
+      }
+    ]
+  },
+  "refused": {
+    "correlationId": "00000000-0000-4000-8000-000000000006",
+    "success": false,
+    "errorCode": "sharing-code-rejected",
+    "offers": [
+      {
+        "instanceName": "Hall"
+      }
+    ]
+  }
+}

@@ -1,0 +1,349 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_VERSION: 11.0.x
+  PLUGINDEV_VERSION: 1.0.0
+  ORAS_VERSION: 1.2.3
+  ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
+  PLUGIN_REPOSITORY: ghcr.io/reeve-iot/reeve-plugin-matter
+  ADAPTER_REPOSITORY: ghcr.io/reeve-iot/reeve-plugin-matter/matter-adapter
+  BLE_PROXY_REPOSITORY: ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy
+  SOURCE_URL: https://github.com/reeve-iot/reeve-plugin-matter
+  REEVE_PUBLISHER_ED25519: cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  signing-key:
+    name: Check the signing key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check the tag is on main
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: Check the signing key
+        env:
+          SIGNING_KEY: ${{ secrets.REEVE_PLUGIN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SIGNING_KEY" ] || { echo "the REEVE_PLUGIN_SIGNING_KEY secret is not set"; exit 1; }
+          public_key="$(printf '%s\n' "$SIGNING_KEY" | openssl pkey -pubout -outform DER | tail -c 32 | base64)"
+          [ "$public_key" = "$REEVE_PUBLISHER_ED25519" ] || { echo "REEVE_PLUGIN_SIGNING_KEY is not the Reeve publisher key"; exit 1; }
+
+  pack-check:
+    name: Check the plugin packs and signs
+    needs: [signing-key]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/pack-signed
+        with:
+          version: ${{ steps.version.outputs.version }}
+          digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+          signing-key: ${{ secrets.REEVE_PLUGIN_SIGNING_KEY }}
+          plugindev-version: ${{ env.PLUGINDEV_VERSION }}
+
+  build-images:
+    name: Build image ${{ matrix.name }} (${{ matrix.arch }})
+    needs: [signing-key]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [matter-adapter, reeve-ble-proxy]
+        arch: [amd64, arm64]
+        include:
+          - name: matter-adapter
+            dockerfile: Dockerfile
+          - name: reeve-ble-proxy
+            dockerfile: Dockerfile.ble-proxy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - id: version
+        run: |
+          set -euo pipefail
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/image"
+      - name: Build natively to an OCI layout
+        uses: docker/build-push-action@v7
+        with:
+          context: src/Reeve.Adapters.Matter.Node
+          file: src/Reeve.Adapters.Matter.Node/${{ matrix.dockerfile }}
+          build-contexts: repo=.
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          sbom: false
+          build-args: APP_VERSION=${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          outputs: type=oci,dest=${{ runner.temp }}/image/image.tar
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+      - name: Check the OCI layout
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/layout"
+          tar -xf "$RUNNER_TEMP/image/image.tar" -C "$RUNNER_TEMP/layout"
+          jq -e '.manifests | length == 1' "$RUNNER_TEMP/layout/index.json" > /dev/null
+          jq -r '.manifests[0].digest' "$RUNNER_TEMP/layout/index.json" | grep -E '^sha256:[0-9a-f]{64}$'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.name }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  notes:
+    name: Build release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Extract the CHANGELOG section
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p notes
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { next }
+            found { print }
+          ' CHANGELOG.md > notes/notes.md
+          [ -n "$(tr -d '[:space:]' < notes/notes.md)" ] || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
+          grep -Fq "reeve-ble-proxy:$version" deploy/docker-compose.ble-proxy.yml || { echo "deploy/docker-compose.ble-proxy.yml does not use the reeve-ble-proxy:$version image"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-images:
+    name: Publish images
+    needs: [ci, build-images, notes, pack-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      already-published: ${{ steps.push.outputs.already_published }}
+      adapter-digest: ${{ steps.push.outputs.adapter_digest }}
+      proxy-digest: ${{ steps.push.outputs.proxy_digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          path: images
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install oras
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP" oras
+      - name: Push the images and their multi-architecture indexes
+        id: push
+        run: |
+          set -euo pipefail
+          oras="$RUNNER_TEMP/oras"
+          version="${GITHUB_REF_NAME#v}"
+          source .github/scripts/registry-has.sh
+          if registry_has "$PLUGIN_REPOSITORY:$version"; then
+            echo "$PLUGIN_REPOSITORY:$version is already published, nothing pushed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "already_published=false" >> "$GITHUB_OUTPUT"
+          check_index() {
+            jq -e --arg e "$1" '
+              .mediaType == "application/vnd.oci.image.index.v1+json"
+              and ([.manifests[].digest] | sort | join(",")) == $e
+              and ([.manifests[].platform | .os + "/" + .architecture] | sort) == ["linux/amd64", "linux/arm64"]
+            ' > /dev/null
+          }
+          push_image() {
+            name="$1"
+            repository="$2"
+            refs=()
+            digests=()
+            for arch in amd64 arm64; do
+              dir="images/image-$name-$arch"
+              [ -d "$dir" ] || { echo "the $arch image of $repository was not built"; exit 1; }
+              mkdir "$dir/layout"
+              tar -xf "$dir/image.tar" -C "$dir/layout"
+              jq -e '.manifests | length == 1' "$dir/layout/index.json" > /dev/null
+              digest="$(jq -r '.manifests[0].digest' "$dir/layout/index.json")"
+              grep -Eq '^sha256:[0-9a-f]{64}$' <<< "$digest" || { echo "the $arch image of $repository has no usable digest: $digest"; exit 1; }
+              "$oras" cp --from-oci-layout "$dir/layout@$digest" "$repository"
+              refs+=("$repository@$digest")
+              digests+=("$digest")
+            done
+            expected="$(printf '%s\n' "${digests[@]}" | sort | paste -sd, -)"
+            if registry_has "$repository:$version"; then
+              held="$(docker buildx imagetools inspect --raw "$repository:$version" | jq -r '[.manifests[]?.digest] | sort | join(",")')"
+              [ "$held" = "$expected" ] || {
+                echo "$repository:$version already holds [$held], not the index of the built images [$expected]; re-run only the failed jobs, or delete that image version and re-run all"
+                exit 1
+              }
+            else
+              docker buildx imagetools create --dry-run "${refs[@]}" | check_index "$expected" || { echo "the index of the built $name images is not an amd64 + arm64 index of them"; exit 1; }
+              docker buildx imagetools create --tag "$repository:$version" "${refs[@]}"
+            fi
+            index="$("$oras" resolve "$repository:$version")"
+            docker buildx imagetools inspect --raw "$repository@$index" | check_index "$expected" || { echo "$repository:$version is not the amd64 + arm64 index of the built images"; exit 1; }
+            pushed_index="$index"
+          }
+          push_image matter-adapter "$ADAPTER_REPOSITORY"
+          adapter_digest="$pushed_index"
+          push_image reeve-ble-proxy "$BLE_PROXY_REPOSITORY"
+          proxy_digest="$pushed_index"
+          echo "adapter_digest=$adapter_digest" >> "$GITHUB_OUTPUT"
+          echo "proxy_digest=$proxy_digest" >> "$GITHUB_OUTPUT"
+
+  pack:
+    name: Pack and sign the plugin
+    needs: [publish-images]
+    if: needs.publish-images.outputs.already-published != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/pack-signed
+        with:
+          version: ${{ steps.version.outputs.version }}
+          digest: ${{ needs.publish-images.outputs.adapter-digest }}
+          signing-key: ${{ secrets.REEVE_PLUGIN_SIGNING_KEY }}
+          plugindev-version: ${{ env.PLUGINDEV_VERSION }}
+      - name: Collect the plugin files
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "$RUNNER_TEMP/pack-out/reeve-plugin.json" "$RUNNER_TEMP/pack-out/layer.tar" dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish the plugin artifact
+    needs: [publish-images, pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install oras
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP" oras
+      - name: Push
+        env:
+          ADAPTER_DIGEST: ${{ needs.publish-images.outputs.adapter-digest }}
+          PROXY_DIGEST: ${{ needs.publish-images.outputs.proxy-digest }}
+        run: |
+          set -euo pipefail
+          oras="$RUNNER_TEMP/oras"
+          version="${GITHUB_REF_NAME#v}"
+          source .github/scripts/registry-has.sh
+          if registry_has "$PLUGIN_REPOSITORY:$version"; then
+            echo "$PLUGIN_REPOSITORY:$version is already published, nothing pushed" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd dist
+          "$oras" push "$PLUGIN_REPOSITORY:$version" \
+            --annotation "org.opencontainers.image.source=$SOURCE_URL" \
+            --config reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json \
+            layer.tar:application/vnd.reeve.plugin.layer.v1.tar
+          plugin_digest="$("$oras" resolve "$PLUGIN_REPOSITORY:$version")"
+          {
+            echo "| Artifact | Reference |"
+            echo "|---|---|"
+            echo "| Plugin | \`$PLUGIN_REPOSITORY:$version@$plugin_digest\` |"
+            echo "| Adapter image (amd64, arm64) | \`$ADAPTER_REPOSITORY:$version@$ADAPTER_DIGEST\` |"
+            echo "| BLE proxy image (amd64, arm64) | \`$BLE_PROXY_REPOSITORY:$version@$PROXY_DIGEST\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: GitHub Release
+    needs: [publish-images, publish]
+    if: ${{ !cancelled() && needs.publish-images.result == 'success' && (needs.publish.result == 'success' || needs.publish-images.outputs.already-published == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if error="$(gh release view "$GITHUB_REF_NAME" 2>&1 > /dev/null)"; then
+            echo "the release $GITHUB_REF_NAME already exists"
+            exit 0
+          fi
+          grep -qi 'release not found' <<< "$error" || { echo "cannot tell whether the release exists: $error"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Reeve Matter $version" --notes-file notes/notes.md

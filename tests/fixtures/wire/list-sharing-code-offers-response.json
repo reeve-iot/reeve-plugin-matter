@@ -1,0 +1,16 @@
+{
+  "offers": {
+    "correlationId": "00000000-0000-4000-8000-000000000006",
+    "success": true,
+    "offers": [
+      {
+        "instanceName": "Hall",
+        "networkName": "Nest",
+        "extendedPanId": "0102030405060708"
+      },
+      {
+        "instanceName": "Kitchen"
+      }
+    ]
+  }
+}

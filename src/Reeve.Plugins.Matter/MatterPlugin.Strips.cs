@@ -1,0 +1,323 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+
+namespace Reeve.Plugins.Matter;
+
+public sealed partial class MatterPlugin
+{
+    private readonly ConcurrentDictionary<ulong, ushort[]> _stripEndpoints = new();
+    private readonly ConcurrentDictionary<ulong, DateTimeOffset> _stripStoreVerifiedAt = new();
+
+    private readonly record struct StripCandidate(ushort EndpointId, DiscoveredSwitchDevice Device, IReadOnlyList<uint> Advertised);
+
+    private sealed class DescribeCapture
+    {
+        public Dictionary<string, (TypedDiscoveredDevice Base, TypedDiscoveredDevice Described, string? Signature)> Devices { get; }
+            = new(StringComparer.Ordinal);
+    }
+
+    private readonly AsyncLocal<DescribeCapture?> _describeCapture = new();
+
+    private bool DescribingOnly => _describeCapture.Value is not null;
+
+    private async Task CommitStripAsync(StoredNode node, IReadOnlyCollection<ushort>? members, CancellationToken ct)
+    {
+        var fold = members is { Count: > 0 } ? members.Order().ToArray() : null;
+        try
+        {
+            await _fabricStore.UpdateNodeAsync(
+                node.NodeId,
+                stored => (stored.FoldedSwitchEndpoints ?? []).SequenceEqual(fold ?? [])
+                    ? null
+                    : stored with { FoldedSwitchEndpoints = fold },
+                createIfNeverHere: node, ct: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            _logger.LogWarning(ex,
+                "[MatterPlugin:{InstanceId}] Could not store the switch channels of node {NodeId}.", _instanceId, node.NodeId);
+        }
+
+        if (fold is null) _stripEndpoints.TryRemove(node.NodeId, out _);
+        else _stripEndpoints[node.NodeId] = fold;
+        _stripStoreVerifiedAt[node.NodeId] = _timeProvider.GetUtcNow();
+    }
+
+    private static readonly TimeSpan StripStoreRetryAfter = TimeSpan.FromSeconds(30);
+    private readonly ConcurrentDictionary<ulong, DateTimeOffset> _stripStoreRetryAt = new();
+
+    private Task<bool> EnsureStripLoadedAsync(ulong nodeId, CancellationToken ct, bool current = false) =>
+        EnsureStoredFoldAsync(nodeId, current, _stripStoreVerifiedAt, _stripStoreRetryAt, StripStoreRetryAfter,
+            SyncStoredStrip, "switch channels", ct);
+
+    private async Task<bool> EnsureStoredFoldAsync(
+        ulong nodeId, bool current, ConcurrentDictionary<ulong, DateTimeOffset> verifiedAt,
+        ConcurrentDictionary<ulong, DateTimeOffset> retryAt, TimeSpan retryAfter, Action<StoredNode> sync, string what,
+        CancellationToken ct)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var seen = verifiedAt.TryGetValue(nodeId, out var at);
+        if (seen && !current && now - at < MatterFabricStore.NodeRevalidationInterval) return true;
+        if (retryAt.TryGetValue(nodeId, out var notBefore) && now < notBefore) return seen;
+        verifiedAt.TryGetValue(nodeId, out var stampBefore);
+        try
+        {
+            var node = current
+                ? await _fabricStore.GetCurrentNodeAsync(nodeId, ct).ConfigureAwait(false)
+                : await _fabricStore.GetNodeAsync(nodeId, ct).ConfigureAwait(false);
+            verifiedAt.TryGetValue(nodeId, out var stampAfter);
+            if (node is not null && stampAfter == stampBefore) sync(node);
+            verifiedAt[nodeId] = _timeProvider.GetUtcNow();
+            retryAt.TryRemove(nodeId, out _);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            retryAt[nodeId] = _timeProvider.GetUtcNow() + retryAfter;
+            _logger.LogWarning(ex, "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to look for its {What}.",
+                _instanceId, nodeId, what);
+            return seen;
+        }
+    }
+
+    private void SyncStoredStrip(StoredNode current)
+    {
+        if (current.FoldedSwitchEndpoints is { Length: > 0 } stored) _stripEndpoints[current.NodeId] = stored;
+        else _stripEndpoints.TryRemove(current.NodeId, out _);
+        _stripStoreVerifiedAt[current.NodeId] = _timeProvider.GetUtcNow();
+    }
+
+    private bool TryGetStrip(string sourceId, out ulong nodeId, out ushort[] members)
+    {
+        members = [];
+        return TryParseDeviceAddress(sourceId, out nodeId, out var endpointId)
+            && _stripEndpoints.TryGetValue(nodeId, out members!)
+            && members.Contains(endpointId);
+    }
+
+    private bool IsNonAnchorStripMember(ulong nodeId, ushort endpointId) =>
+        _stripEndpoints.TryGetValue(nodeId, out var members)
+        && endpointId != members.Min() && members.Contains(endpointId);
+
+    private long StateVersionOf(string sourceId) =>
+        TryGetStrip(sourceId, out var nodeId, out var members) && sourceId == DeviceSourceId(nodeId, members.Min())
+            ? members.Max(ep => _stateAccumulator.VersionOf(DeviceSourceId(nodeId, ep)))
+            : _stateAccumulator.VersionOf(sourceId);
+
+    private ushort[] KnownStrip(StoredNode node) =>
+        _stripEndpoints.TryGetValue(node.NodeId, out var live) ? live
+        : _stripStoreVerifiedAt.ContainsKey(node.NodeId) ? [] : node.FoldedSwitchEndpoints ?? [];
+
+    private async Task<ushort[]?> PublishSwitchEndpointsAsync(
+        StoredNode node, IReadOnlyList<StripCandidate> candidates, bool nodeLooksBridged,
+        IReadOnlySet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
+    {
+        var previous = KnownStrip(node);
+        var complete = noVerdict.Count == 0;
+
+        if (!complete && previous.Length > 0)
+        {
+            var kept = partsList.Contains(previous.Min()) ? previous.Where(partsList.Contains).ToArray() : previous;
+            await CommitStripAsync(node, kept, ct);
+            RedirectMembersToAnchor(node.NodeId, kept, batteryTargets);
+            _logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Partial interview for node {NodeId}: {Count} endpoint(s) gave no verdict, so "
+                + "its switch channels are kept as the last complete walk left them.",
+                _instanceId, node.NodeId, noVerdict.Count);
+            return kept;
+        }
+
+        var fold = complete && !nodeLooksBridged && (candidates.Count >= 2 || (candidates.Count == 1 && previous.Length > 0));
+
+        if (!fold)
+        {
+            foreach (var candidate in candidates)
+            {
+                await PublishDiscoveredAsync(candidate.Device, ct);
+                _logger.LogInformation(
+                    "[MatterPlugin:{InstanceId}] Multi-endpoint: node {NodeId} endpoint {EndpointId} discovered as {DeviceType} ({SourceId}).",
+                    _instanceId, node.NodeId, candidate.EndpointId, nameof(DiscoveredSwitchDevice), candidate.Device.SourceId);
+            }
+
+            if (previous.Length > 0) await CommitStripAsync(node, null, ct);
+            return null;
+        }
+
+        var ordered = candidates.OrderBy(c => c.EndpointId).ToList();
+        var members = new List<MatterStripMember>(ordered.Count);
+        foreach (var candidate in ordered)
+        {
+            var label = await ReadEndpointLabelAsync(node.NodeId, candidate.EndpointId, candidate.Advertised, ct);
+            members.Add(new MatterStripMember(candidate.EndpointId, label ?? string.Empty));
+        }
+
+        var strip = MatterStrips.Build(node.NodeId, ordered[0].Device, members, previous);
+        var endpoints = ordered.Select(c => c.EndpointId).ToArray();
+
+        RedirectMembersToAnchor(node.NodeId, endpoints, batteryTargets);
+        _lastEmitted.TryRemove(strip.SourceId, out _);
+        await PublishDiscoveredAsync(strip, ct);
+
+        await CommitStripAsync(node, endpoints, ct);
+        _logger.LogInformation(
+            "[MatterPlugin:{InstanceId}] Switch channels: node {NodeId} → {SourceId} with {Count} channel(s) [{Endpoints}].",
+            _instanceId, node.NodeId, strip.SourceId, endpoints.Length, string.Join(",", endpoints));
+        return endpoints;
+    }
+
+    private void RedirectMembersToAnchor(ulong nodeId, ushort[] members, List<string> batteryTargets)
+    {
+        var anchorSource = DeviceSourceId(nodeId, members.Min());
+        foreach (var member in members.Where(ep => ep != members.Min()))
+        {
+            var memberSource = DeviceSourceId(nodeId, member);
+            _lastPublishedBase.TryRemove(memberSource, out _);
+            _publishedVendorSignature.TryRemove(memberSource, out _);
+            _vendorDecorationIssues.TryRemove(memberSource, out _);
+            _lastEmitted.TryRemove(memberSource, out _);
+            ForgetRoomPublication(memberSource);
+            if (batteryTargets.Remove(memberSource) && !batteryTargets.Contains(anchorSource))
+                batteryTargets.Add(anchorSource);
+        }
+    }
+
+    private async Task<string?> ReadEndpointLabelAsync(
+        ulong nodeId, ushort endpointId, IReadOnlyList<uint> advertised, CancellationToken ct)
+    {
+        async Task<string?> ReadAsync(uint clusterId)
+        {
+            if (!advertised.Contains(clusterId)) return null;
+            try
+            {
+                return await ReadClusterAsync(nodeId, endpointId, clusterId, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
+
+        return MatterStrips.PickLabel(
+            await ReadAsync(MatterStrips.ClusterUserLabel), await ReadAsync(MatterStrips.ClusterFixedLabel));
+    }
+
+    private async Task EmitStripStateAsync(
+        ulong nodeId, ushort[] members, Guid deviceId, string? rawVendorPayload, bool online, CancellationToken ct)
+    {
+        var anchorSource = DeviceSourceId(nodeId, members.Min());
+        var version = StateVersionOf(anchorSource);
+        var channels = MatterStrips.ChannelsOf(members, ep => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep)));
+        if (channels is null)
+        {
+            _logger.LogDebug(
+                "[MatterPlugin:{InstanceId}] {SourceId}: state held back until every channel has reported.",
+                _instanceId, anchorSource);
+            return;
+        }
+
+        Metrics?.StateEmitted(online);
+        var startedAt = _timeProvider.GetUtcNow();
+        var friendlyName = FriendlyNameFor(anchorSource, nodeId);
+        var deviceTypeId = _deviceTypeIds.TryGetValue(anchorSource, out var dt) ? dt : 0u;
+        var anchorSnapshot = _stateAccumulator.Snapshot(anchorSource);
+        var translated = MatterStateTranslator.Translate(
+            deviceId, anchorSource, friendlyName, anchorSnapshot, online: online, lastUpdateUtc: DateTimeOffset.UtcNow,
+            deviceTypeId: deviceTypeId);
+        CanonicalDevice state = translated is SwitchDevice sw
+            ? sw with { Channels = channels }
+            : new SwitchDevice(deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, channels);
+
+        state = ApplyVendorState(anchorSource, state, anchorSnapshot);
+        await _host.DeviceEvents.DeviceStateChangedAsync(anchorSource, state, rawVendorPayload, ct);
+        RecordEmitted(anchorSource, version, online, friendlyName, deviceTypeId, sensor: false, startedAt);
+    }
+
+    private async Task<bool> TryEmitAsStripAsync(
+        string sourceId, Guid deviceId, string? rawVendorPayload, bool online, bool load, CancellationToken ct)
+    {
+        if (!TryParseDeviceAddress(sourceId, out var nodeId, out _)) return false;
+        if (load && !await EnsureStripLoadedAsync(nodeId, ct)) return true;
+        if (!TryGetStrip(sourceId, out _, out var members)) return false;
+        await EmitStripStateAsync(nodeId, members, deviceId, rawVendorPayload, online, ct);
+        return true;
+    }
+
+    private async Task SendStripCommandAsync(
+        ulong nodeId, ushort[] members, string deviceSourceId, DeviceCommand command, CancellationToken ct)
+    {
+        var anchorSource = DeviceSourceId(nodeId, members.Min());
+        if (deviceSourceId != anchorSource)
+            throw new MatterCommandNotTranslatableException(
+                $"'{deviceSourceId}' is a channel of '{anchorSource}' now; address that device. Nothing was sent.");
+
+        var targets = MatterStrips.ResolveCommand(command, members);
+        foreach (var (endpointId, on) in targets)
+            await WriteClusterAttributeAsync(nodeId, endpointId, MatterClusterMapper.ClusterOnOff, 0, on ? "true" : "false", ct);
+
+        await ReadBackAndEmitAsync(nodeId, ct);
+    }
+
+    private bool InterviewsFoldSwitches(StoredNode node, StoredEndpointInterview[] appInterviews)
+    {
+        if (KnownStrip(node).Length > 0) return true;
+        if (appInterviews.Any(iv => IsBridged(iv) || iv.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator)))
+            return false;
+
+        var switches = 0;
+        foreach (var iv in appInterviews)
+        {
+            var sourceId = DeviceSourceId(node.NodeId, iv.EndpointId);
+            var snapshot = _stateAccumulator.Snapshot(sourceId);
+            var mapped = iv.DeviceTypes.Length > 0
+                ? MatterClusterMapper.Map(sourceId, "-", snapshot, iv.DeviceTypes)
+                : MatterClusterMapper.Map(sourceId, "-", snapshot, node.DeviceTypeId);
+            if (mapped is DiscoveredSwitchDevice { Channels.Count: 1 }) switches++;
+        }
+
+        return switches >= 2;
+    }
+
+    public bool SupportsRedescribe => true;
+
+    public async ValueTask<RedescribeResult> RedescribeDeviceAsync(
+        string sourceId, RedescribeOptions options, CancellationToken ct)
+    {
+        if (!TryParseDeviceAddress(sourceId, out var nodeId, out _))
+            return new RedescribeResult.NotSupported($"'{sourceId}' is not a Matter device source id.");
+
+        if (await ResolveSessionOwnershipAsync(ct).ConfigureAwait(false) == WorkloadSessionOwnership.Remote)
+            return new RedescribeResult.NotOwner();
+        if (!_sessionReady) return new RedescribeResult.NotOwner();
+
+        var capture = new DescribeCapture();
+        _describeCapture.Value = capture;
+        bool known;
+        try
+        {
+            known = await ReinterviewNodeAsync(nodeId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is MatterAdapterNotConnectedException or MatterCommandFailedException
+                                       || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return new RedescribeResult.Unreachable($"Node {nodeId} could not be interviewed: {ex.Message}");
+        }
+        finally
+        {
+            _describeCapture.Value = null;
+        }
+
+        if (!known || !capture.Devices.ContainsKey(sourceId))
+            return new RedescribeResult.Unreachable($"Node {nodeId} did not describe {sourceId}.");
+
+        foreach (var (source, entry) in capture.Devices)
+        {
+            _lastPublishedBase[source] = entry.Base;
+            RecordPublishedVendorSignature(source, entry.Signature);
+            _lastEmitted.TryRemove(source, out _);
+        }
+
+        return new RedescribeResult.Described(capture.Devices.Values.Select(d => d.Described).ToList());
+    }
+}

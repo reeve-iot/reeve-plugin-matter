@@ -1,0 +1,21 @@
+{
+  "packFormat": 1,
+  "name": "mini",
+  "version": "1",
+  "vendorId": 65521,
+  "zap": [
+    "a.xml"
+  ],
+  "bindings": [
+    {
+      "canonical": "light.effect",
+      "cluster": "C",
+      "command": {
+        "name": "Go",
+        "fields": {
+          "Effect": 1e400
+        }
+      }
+    }
+  ]
+}
