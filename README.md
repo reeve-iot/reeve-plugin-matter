@@ -3,6 +3,8 @@
 A [Reeve](https://github.com/reeve-iot/reeve) plugin that adds Matter devices to Reeve. It commissions devices over Wi-Fi,
 Ethernet and Thread, keeps them subscribed, maps their clusters to Reeve's typed devices and sends commands back.
 
+Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
+
 It is a Matter controller and nothing else. It has no Thread radio and runs no border router: Thread devices are reached
 through your own border router over IPv6. It has no Bluetooth radio either: factory-fresh devices are commissioned through an
 ESP32 running ESPHome or through `reeve-ble-proxy` on a machine that holds a Bluetooth dongle. A device that is already on a
