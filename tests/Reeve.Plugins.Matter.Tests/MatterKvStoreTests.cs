@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions.ObjectStorage;

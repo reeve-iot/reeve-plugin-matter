@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
@@ -59,7 +59,7 @@ public sealed class MatterWorkloadRoutingTests
 
         await plugin.DiscoverAsync(timeoutSeconds: 5, CancellationToken.None);
 
-        sender.AwaitWorkloadIds.Should().OnlyContain(id => id == "matter-adapter",
+        sender.AwaitWorkloadIds.Should().NotBeEmpty().And.OnlyContain(id => id == "matter-adapter",
             because: "the plugin must route commands by the manifest workload id (deployment.workloads[0].id), " +
                      "or the backend returns NoTarget");
     }

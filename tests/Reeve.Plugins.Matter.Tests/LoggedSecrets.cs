@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using Microsoft.Extensions.Logging;
+using Xunit.v3;
 using Xunit.Sdk;
 
 [assembly: Reeve.Plugins.Matter.Tests.FailOnLoggedSecret]
@@ -71,9 +72,9 @@ internal static class LoggedSecrets
 [AttributeUsage(AttributeTargets.Assembly)]
 internal sealed class FailOnLoggedSecretAttribute : BeforeAfterTestAttribute
 {
-    public override void Before(MethodInfo methodUnderTest) => LoggedSecrets.BeginTest();
+    public override void Before(MethodInfo methodUnderTest, IXunitTest test) => LoggedSecrets.BeginTest();
 
-    public override void After(MethodInfo methodUnderTest)
+    public override void After(MethodInfo methodUnderTest, IXunitTest test)
     {
         var found = LoggedSecrets.Drain();
         if (found.Length > 0) throw new XunitException(string.Join(Environment.NewLine, found));

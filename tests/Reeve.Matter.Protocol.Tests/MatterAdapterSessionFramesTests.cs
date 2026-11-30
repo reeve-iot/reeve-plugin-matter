@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Matter.Protocol;
@@ -19,7 +19,7 @@ public sealed class MatterAdapterSessionFramesTests
     [Fact]
     public void CommandKinds_are_dotted_names_under_the_adapter_prefix()
     {
-        MatterAdapterSessionFrames.CommandKinds.All.Should().OnlyContain(
+        MatterAdapterSessionFrames.CommandKinds.All.Should().NotBeEmpty().And.OnlyContain(
             kind => kind.StartsWith("matter.", StringComparison.Ordinal) && kind.Length > 7);
     }
 

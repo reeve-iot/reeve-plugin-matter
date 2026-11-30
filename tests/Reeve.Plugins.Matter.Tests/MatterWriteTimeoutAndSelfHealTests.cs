@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
@@ -19,9 +19,9 @@ public sealed class MatterWriteTimeoutAndSelfHealTests
         var field = typeof(MatterPlugin).GetField("WriteResponseTimeout",
             BindingFlags.NonPublic | BindingFlags.Static)!;
         var value = (TimeSpan)field.GetValue(null)!;
-        value.Should().BeLessOrEqualTo(TimeSpan.FromSeconds(12),
+        value.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(12),
             "a lost/slow write response must surface as a fast error, not a 30-second hang");
-        value.Should().BeGreaterOrEqualTo(TimeSpan.FromSeconds(10),
+        value.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(10),
             "the adapter's own write budget is ~10 s, so the plugin timeout must still allow a real slow response");
     }
 

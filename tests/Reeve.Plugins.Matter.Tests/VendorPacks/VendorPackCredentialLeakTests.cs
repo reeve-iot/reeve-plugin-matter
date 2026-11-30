@@ -1,9 +1,8 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.Matter.VendorPacks;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Reeve.Plugins.Matter.Tests.VendorPacks;
 

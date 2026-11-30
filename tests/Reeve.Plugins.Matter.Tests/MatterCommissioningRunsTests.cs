@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 using Reeve.PluginAbstractions.Configuration;
 
@@ -48,7 +48,7 @@ public sealed class MatterCommissioningRunsTests
         var results = await Task.WhenAll(racers);
 
         Volatile.Read(ref starts).Should().Be(1, "only one pairing may ever be dispatched for one flow");
-        results.Should().OnlyContain(r => ReferenceEquals(r, results[0]));
+        results.Should().NotBeEmpty().And.OnlyContain(r => ReferenceEquals(r, results[0]));
     }
 
     [Fact]

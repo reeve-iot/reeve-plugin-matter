@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;

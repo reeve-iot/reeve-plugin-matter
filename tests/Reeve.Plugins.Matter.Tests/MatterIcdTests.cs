@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Matter.Protocol;
 using Reeve.Plugins.Matter;
@@ -213,7 +213,7 @@ public sealed class MatterIcdTests
         subscribeReqs.Should().NotBeEmpty("EmitDiscoveryAfterCommissionAsync must issue a subscribe");
 
         var lastReq = subscribeReqs[^1];
-        lastReq.MaxIntervalCeilingSeconds.Should().BeLessOrEqualTo(300,
+        lastReq.MaxIntervalCeilingSeconds.Should().BeLessThanOrEqualTo(300,
             "MaxIntervalCeilingSeconds must stay ≤ 300 s so the keep-alive arrives before the freshness window expires");
     }
 

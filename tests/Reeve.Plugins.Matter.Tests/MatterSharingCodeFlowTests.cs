@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Matter.Protocol;
@@ -355,7 +355,7 @@ public sealed class MatterSharingCodeFlowTests
                     ActionId = MatterSharingCodeActionFlow.Id, PriorStepAnswers = Prior(Code), HostServices = harness.Host,
                 }, CancellationToken.None));
 
-        later.Should().OnlyContain(r => ReferenceEquals(r, first));
+        later.Should().NotBeEmpty().And.OnlyContain(r => ReferenceEquals(r, first));
         harness.Adapter.SharedDatasetRequests.Should().ContainSingle();
     }
 
@@ -369,7 +369,7 @@ public sealed class MatterSharingCodeFlowTests
 
         var polls = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ =>
             Task.Run(() => SubmitAsync(harness, "sharing-code-run", new(), flowId, Prior(Code)))));
-        polls.Should().OnlyContain(r => r is ConfigFlowResult.Poll);
+        polls.Should().NotBeEmpty().And.OnlyContain(r => r is ConfigFlowResult.Poll);
         release.SetResult();
         var done = await PollToEndAsync(harness, flowId, Prior(Code));
 

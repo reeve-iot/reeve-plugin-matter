@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Matter.Protocol;
 
@@ -483,7 +483,7 @@ public sealed class MatterMessageTests
     public void MatterClusterSubscribeRequest_MinIntervalFloor_MustBeLessThanOrEqualToMaxIntervalCeiling()
     {
         var req = new MatterClusterSubscribeRequest(Guid.NewGuid(), NodeId: 1, EndpointId: 0, ClusterId: 6);
-        req.MinIntervalFloorSeconds.Should().BeLessOrEqualTo(req.MaxIntervalCeilingSeconds,
+        req.MinIntervalFloorSeconds.Should().BeLessThanOrEqualTo(req.MaxIntervalCeilingSeconds,
             "MinIntervalFloorSeconds must be ≤ MaxIntervalCeilingSeconds (Matter protocol requirement)");
     }
 

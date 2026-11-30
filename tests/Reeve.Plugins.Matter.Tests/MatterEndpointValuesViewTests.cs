@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions;
@@ -86,7 +86,7 @@ public sealed class MatterEndpointValuesViewTests
         rows["Supported fabrics"][2].Should().BeEmpty("nothing was decoded, so there is nothing to read beside it");
         rows["System mode"][2].Should().Be("Heat");
         rows["Local temperature"][2].Should().Be("26.32 °C");
-        rows.Values.Should().OnlyContain(c => c[2].Length == 0 || c[2] != c[1]);
+        rows.Values.Should().NotBeEmpty().And.OnlyContain(c => c[2].Length == 0 || c[2] != c[1]);
     }
 
     [Fact]

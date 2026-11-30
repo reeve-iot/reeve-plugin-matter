@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter;
@@ -60,7 +60,7 @@ public sealed class MatterFoldPeerReplicaTests
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4100");
 
         sink.TypedStates.Should().NotBeEmpty();
-        sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1));
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class MatterFoldPeerReplicaTests
         var sink = new CapturingDeviceEventSink();
         var peer = Peer(owner, sink);
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
-        sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1), "precondition: the fold is held");
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1), "precondition: the fold is held");
 
         owner.Adapter.SetClusterForEndpoint(2, Descriptor,
             $$"""{"0":[{"0":775,"1":1}],"1":[{{Descriptor}},{{Humidity}},{{OnOff}}]}""");
@@ -82,7 +82,7 @@ public sealed class MatterFoldPeerReplicaTests
         sink.TypedStates.Clear();
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4100");
 
-        sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(2));
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(2));
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class MatterFoldPeerReplicaTests
         }
 
         sink.TypedStates.Should().NotBeEmpty();
-        sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1));
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
     }
 
     private static MatterStateHarness StripNode(params ushort[] parts)

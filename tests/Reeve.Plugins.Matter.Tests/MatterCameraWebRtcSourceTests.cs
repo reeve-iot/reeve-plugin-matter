@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
@@ -414,7 +414,7 @@ public sealed class MatterCameraWebRtcSourceTests
         var opened = await Task.WhenAll(rest.Prepend(first)).WaitAsync(Patience);
 
         allocations.Should().Be(1, "one camera holds one encoder");
-        opened.Should().OnlyContain(opening => opening.Session != null);
+        opened.Should().NotBeEmpty().And.OnlyContain(opening => opening.Session != null);
         foreach (var opening in opened)
         {
             if (opening.Session is not null) await opening.Session.DisposeAsync();

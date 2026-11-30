@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.Plugins.Matter;
