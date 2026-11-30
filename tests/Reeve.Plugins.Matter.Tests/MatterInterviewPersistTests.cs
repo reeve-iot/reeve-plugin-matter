@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter;
@@ -161,7 +161,7 @@ public sealed class MatterInterviewPersistTests
         var mappedFromServerList = storedNode!.EndpointInterviews![0].ServerList
             .Intersect(MatterClusterMapper.MappedClusterIds)
             .Count();
-        harness.Adapter.ReadRequests.Count.Should().BeLessOrEqualTo(mappedFromServerList + 2,
+        harness.Adapter.ReadRequests.Count.Should().BeLessThanOrEqualTo(mappedFromServerList + 2,
             "poll with stored interview must read only advertised+mapped clusters, not the full blind set");
         harness.Adapter.ReadRequests.Count.Should().BeLessThan(MatterClusterMapper.MappedClusterIds.Count,
             $"with a 2-cluster ServerList the poll should read <<{MatterClusterMapper.MappedClusterIds.Count} clusters");
@@ -180,7 +180,7 @@ public sealed class MatterInterviewPersistTests
 
         await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None);
 
-        harness.Adapter.ReadRequests.Count.Should().BeGreaterOrEqualTo(
+        harness.Adapter.ReadRequests.Count.Should().BeGreaterThanOrEqualTo(
             MatterClusterMapper.MappedClusterIds.Count / 2,
             "no stored interview → full blind set probe");
     }

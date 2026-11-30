@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;

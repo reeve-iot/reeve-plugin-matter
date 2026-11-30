@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.Matter.Tests.VendorPacks;
 using Reeve.PluginAbstractions;
 using Xunit;

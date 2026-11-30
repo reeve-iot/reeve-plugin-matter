@@ -1,5 +1,5 @@
 using System.Buffers;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -53,7 +53,7 @@ public sealed class LoggedSecretsTests
         try { NullLogger.Instance.LogInformation("saved {Blob}", Blob); }
         catch (Xunit.Sdk.XunitException) { }
 
-        var act = () => new FailOnLoggedSecretAttribute().After(typeof(LoggedSecretsTests).GetMethods()[0]);
+        var act = () => new FailOnLoggedSecretAttribute().After(typeof(LoggedSecretsTests).GetMethods()[0], null!);
 
         act.Should().Throw<Xunit.Sdk.XunitException>();
     }

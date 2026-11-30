@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Matter.Protocol;
 using Reeve.Plugins.Matter;

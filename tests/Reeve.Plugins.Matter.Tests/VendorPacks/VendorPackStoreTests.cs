@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.Matter.Tests;
 using Reeve.Plugins.Matter.VendorPacks;
 using Xunit;

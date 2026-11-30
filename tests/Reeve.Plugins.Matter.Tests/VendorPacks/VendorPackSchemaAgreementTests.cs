@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Corvus.Text.Json.RuntimeEvaluator;
 using CorvusSchema = Corvus.Text.Json.Validator.JsonSchema;
 using Reeve.Plugins.Matter.VendorPacks;
@@ -268,5 +268,5 @@ public sealed class VendorPackSchemaAgreementTests
 
     [Fact]
     public void The_corpus_is_not_empty() =>
-        ((IEnumerable<object[]>)Corpus()).Count().Should().BeGreaterThan(10);
+        Corpus().Count().Should().BeGreaterThan(10);
 }

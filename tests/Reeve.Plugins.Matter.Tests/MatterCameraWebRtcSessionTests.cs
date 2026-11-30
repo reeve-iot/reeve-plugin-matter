@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.Plugins.Matter;

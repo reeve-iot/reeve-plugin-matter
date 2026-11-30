@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Text;
 using System.Text.Json.Nodes;
 using Reeve.PluginAbstractions;

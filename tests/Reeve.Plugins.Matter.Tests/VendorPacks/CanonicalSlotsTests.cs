@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter.VendorPacks;

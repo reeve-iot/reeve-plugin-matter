@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter;

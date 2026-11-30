@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Matter.Protocol.MatterAdapterSessionFrames;
 
 namespace Reeve.Matter.Protocol.Tests;

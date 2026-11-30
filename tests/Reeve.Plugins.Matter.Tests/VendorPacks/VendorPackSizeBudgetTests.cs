@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Matter.Protocol;
 using Reeve.Plugins.Matter.VendorPacks;
 using Xunit;
@@ -65,7 +65,7 @@ public sealed class VendorPackSizeBudgetTests
         var result = VendorPackCompiler.Compile(Url, "h1", Manifest(16), ZapFiles(16, 8, 64));
 
         result.Pack!.Clusters.Sum(c => c.Structs.Count).Should()
-            .BeLessOrEqualTo(ZapParser.MaxCarriedStructsPerPack,
+            .BeLessThanOrEqualTo(ZapParser.MaxCarriedStructsPerPack,
                 "the per-file struct cap multiplies by the 16 files a manifest may name");
         result.Pack.Clusters.Should().NotBeEmpty();
     }

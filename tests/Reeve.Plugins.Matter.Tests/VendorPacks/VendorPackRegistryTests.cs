@@ -2,7 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Matter.Protocol;
 using Reeve.Plugins.Matter.VendorPacks;
 using Xunit;
