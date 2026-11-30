@@ -353,7 +353,7 @@ public sealed class ZapParserTests
         _issues.Select(i => i.Locator).Should().BeEquivalentTo(
             "acme-effects.xml › struct Ping", "acme-effects.xml › struct Pong", "acme-effects.xml › struct Self",
             "acme-effects.xml › struct Holder", "acme-effects.xml › Loop › UsesHolder");
-        _issues.Should().OnlyContain(i => i.Level == VendorPackIssueLevel.Element);
+        _issues.Should().NotBeEmpty().And.OnlyContain(i => i.Level == VendorPackIssueLevel.Element);
     }
 
     [Theory]
@@ -813,7 +813,7 @@ public sealed class ZapParserTests
         carried.Should().HaveCount(256).And.Equal(clusters[1].Structs);
         var names = carried.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
         carried.SelectMany(s => s.Fields).Select(f => f.Type.Base)
-            .Should().OnlyContain(t => t == "uint8" || names.Contains(t));
+            .Should().NotBeEmpty().And.OnlyContain(t => t == "uint8" || names.Contains(t));
         _issues.Should().HaveCount(2).And.OnlyContain(i => i.Level == VendorPackIssueLevel.Cluster
             && i.Message.Contains("the file has spent the 33920 struct references this parser follows"));
     }

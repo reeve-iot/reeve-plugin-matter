@@ -304,7 +304,7 @@ public sealed class MatterLargeBridgeWalkTests
         var routed = sink.Events.Should().ContainSingle().Subject;
         routed.SourceId.Should().Be(Src(nodeId, 0));
         routed.Event.Payload.ButtonIndex.Should().Be(3, "button 4 is still the fourth button of the remote");
-        PublishedChannelCounts(sink, nodeId).Should().OnlyContain(count => count == 4,
+        PublishedChannelCounts(sink, nodeId).Should().NotBeEmpty().And.OnlyContain(count => count == 4,
             "a pass that saw two buttons must not publish the remote as having two");
     }
 
@@ -336,7 +336,7 @@ public sealed class MatterLargeBridgeWalkTests
 
         sink.Events.Should().ContainSingle().Which.Event.Payload.ButtonIndex.Should().Be(3,
             "a button that did not answer once is still the remote's second button");
-        PublishedChannelCounts(sink, nodeId).Should().OnlyContain(count => count == 4,
+        PublishedChannelCounts(sink, nodeId).Should().NotBeEmpty().And.OnlyContain(count => count == 4,
             "the aggregate published must declare the button that press routes to");
         await harness.IssueRegistry.DidNotReceive().RaiseIssueAsync(
             Arg.Any<IssueReport>(), Arg.Any<CancellationToken>());

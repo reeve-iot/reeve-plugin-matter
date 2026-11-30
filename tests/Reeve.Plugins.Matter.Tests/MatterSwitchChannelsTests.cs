@@ -64,7 +64,7 @@ public sealed class MatterSwitchChannelsTests
         device.SourceId.Should().Be(Source(nodeId, 2), "the device is addressed by its lowest endpoint");
         device.Channels.Select(c => c.Index).Should().Equal(2, 5, 9);
         device.Channels.Select(c => c.SourceId).Should().OnlyHaveUniqueItems().And.NotContainNulls();
-        device.Channels.Should().OnlyContain(c => c.IsControllable);
+        device.Channels.Should().NotBeEmpty().And.OnlyContain(c => c.IsControllable);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class MatterSwitchChannelsTests
                 (Source(nodeId, 2), Source(nodeId, 1), 2, (int?)oldChannel),
                 (Source(nodeId, 3), Source(nodeId, 1), 3, (int?)oldChannel),
             });
-        device.Replacements!.Should().OnlyContain(r => r.OldChannelSourceId == null,
+        device.Replacements!.Should().NotBeEmpty().And.OnlyContain(r => r.OldChannelSourceId == null,
             "the old channels carried no id of their own");
     }
 
@@ -203,7 +203,7 @@ public sealed class MatterSwitchChannelsTests
         {
             [1] = true, [2] = true, [3] = true,
         });
-        h.Sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(nodeId, 1),
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(nodeId, 1),
             "an endpoint that is a channel has no state of its own");
 
         await h.DeliverSubscribeEventAsync(nodeId, 2, OnOff, 0, "false");
@@ -231,7 +231,7 @@ public sealed class MatterSwitchChannelsTests
         await restarted.DeliverSubscribeEventAsync(nodeId, 2, OnOff, 0, "true");
 
         sink.TypedStates.Should().ContainSingle().Which.State.Should().BeOfType<SwitchDevice>().Which.Channels
-            .Should().OnlyContain(c => c.IsOn).And.HaveCount(3);
+            .Should().NotBeEmpty().And.OnlyContain(c => c.IsOn).And.HaveCount(3);
         sink.TypedStates.Single().SourceId.Should().Be(Source(nodeId, 1));
     }
 
@@ -504,7 +504,7 @@ public sealed class MatterSwitchChannelsTests
 
         h.Sink.Discovered.Select(d => d.SourceId).Should().BeEquivalentTo(new[] { Source(nodeId, 2), Source(nodeId, 3) },
             "folding {2,3} under endpoint 2 would put the strip where the complete node does not");
-        h.Sink.Discovered.Should().OnlyContain(d => d.Replacements == null || d.Replacements.Count == 0);
+        h.Sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => d.Replacements == null || d.Replacements.Count == 0);
 
         PlugEndpoint(h, 1, on: false);
         h.Sink.Discovered.Clear();
@@ -532,7 +532,7 @@ public sealed class MatterSwitchChannelsTests
 
         await h.Plugin.EmitDiscoveryForNodeAsync(node, "Bridge", CancellationToken.None);
 
-        h.Sink.Discovered.OfType<DiscoveredSwitchDevice>().Should().OnlyContain(d => d.Channels.Count == 1);
+        h.Sink.Discovered.OfType<DiscoveredSwitchDevice>().Should().NotBeEmpty().And.OnlyContain(d => d.Channels.Count == 1);
         h.Sink.Discovered.Should().NotContain(d => d.Replacements != null && d.Replacements.Count > 0);
     }
 
@@ -733,7 +733,7 @@ public sealed class MatterSwitchChannelsTests
         await Discover(h, nodeId);
 
         h.Sink.Discovered.OfType<DiscoveredSwitchDevice>().Should().NotContain(d => d.Channels.Count > 1);
-        h.Sink.Discovered.Should().OnlyContain(d => d.Replacements == null || d.Replacements.Count == 0);
+        h.Sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => d.Replacements == null || d.Replacements.Count == 0);
         (await Stored(h, nodeId))!.FoldedSwitchEndpoints.Should().BeNull();
     }
 
@@ -746,7 +746,7 @@ public sealed class MatterSwitchChannelsTests
         foreach (ushort ep in new ushort[] { 1, 2, 3 }) PlugEndpoint(h, ep, on: false);
         Unreadable(h, 3);
         await Discover(h, nodeId);
-        h.Sink.Discovered.Should().OnlyContain(d => ((DiscoveredSwitchDevice)d).Channels.Count == 1, "the first walk was partial");
+        h.Sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => ((DiscoveredSwitchDevice)d).Channels.Count == 1, "the first walk was partial");
         PlugEndpoint(h, 3, on: false);
 
         var result = await h.Plugin.RedescribeDeviceAsync(Source(nodeId, 1), new RedescribeOptions(), CancellationToken.None);

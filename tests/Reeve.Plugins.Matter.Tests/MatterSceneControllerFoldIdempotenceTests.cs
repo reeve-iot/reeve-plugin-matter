@@ -52,9 +52,9 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
 
         sink.Discovered.Select(d => d.SourceId).Distinct().Should().BeEquivalentTo(new[] { Src(nodeId, 0) },
             "every pass must converge on the ONE {nodeId}:0 aggregate — never a per-endpoint button device");
-        sink.Discovered.Should().OnlyContain(d => d is DiscoveredSceneControllerDevice);
-        sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should()
-            .OnlyContain(d => d.Channels != null && d.Channels.Count == 2,
+        sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => d is DiscoveredSceneControllerDevice);
+        sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should().NotBeEmpty()
+            .And.OnlyContain(d => d.Channels != null && d.Channels.Count == 2,
                 "the aggregate keeps one channel per physical button on every pass");
     }
 
@@ -135,8 +135,8 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await RediscoverFromStoreAsync(harness, nodeId);
 
         sink.Discovered.Select(d => d.SourceId).Distinct().Should().BeEquivalentTo(new[] { Src(nodeId, 0) });
-        sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should()
-            .OnlyContain(d => d.Channels != null && d.Channels.Count == 2);
+        sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should().NotBeEmpty()
+            .And.OnlyContain(d => d.Channels != null && d.Channels.Count == 2);
     }
 
     [Fact]

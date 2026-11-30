@@ -220,7 +220,7 @@ public sealed class MatterThermostatFoldTests
 
         await h.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4150");
 
-        h.Sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1));
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
         LastClimateState(h).CurrentHumidity.Should().Be(41.5);
 
         h.Sink.TypedStates.Clear();
@@ -240,7 +240,7 @@ public sealed class MatterThermostatFoldTests
         await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4000");
 
         sink.TypedStates.Should().NotBeEmpty();
-        sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1));
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class MatterThermostatFoldTests
         await h.Plugin.RefreshNodeStateAsync((await Stored(h))!, CancellationToken.None);
 
         LastClimateState(h).CurrentHumidity.Should().Be(50);
-        h.Sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1));
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class MatterThermostatFoldTests
         var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
         await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
 
-        h.Sink.Discovered.Select(d => d.SourceId).Should().OnlyContain(id => id == Source(1));
+        h.Sink.Discovered.Select(d => d.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
         LastClimate(h, 1).CurrentHumidity.Should().NotBeNull();
     }
 
@@ -373,7 +373,7 @@ public sealed class MatterThermostatFoldTests
         h.Sink.TypedStates.Clear();
         await h.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4150");
 
-        h.Sink.TypedStates.Select(s => s.SourceId).Should().OnlyContain(id => id == Source(1));
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
     }
 
     [Fact]

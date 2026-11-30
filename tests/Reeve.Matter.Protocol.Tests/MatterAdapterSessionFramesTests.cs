@@ -19,7 +19,7 @@ public sealed class MatterAdapterSessionFramesTests
     [Fact]
     public void CommandKinds_are_dotted_names_under_the_adapter_prefix()
     {
-        MatterAdapterSessionFrames.CommandKinds.All.Should().OnlyContain(
+        MatterAdapterSessionFrames.CommandKinds.All.Should().NotBeEmpty().And.OnlyContain(
             kind => kind.StartsWith("matter.", StringComparison.Ordinal) && kind.Length > 7);
     }
 

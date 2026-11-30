@@ -153,7 +153,7 @@ public sealed class VendorBindingPlanTests
 
         var plan = VendorBindingEngine.Plan(node, Snapshot(), DateTimeOffset.UnixEpoch);
 
-        plan.Fields.Should().OnlyContain(f => f.TargetSourceId == "42:1");
+        plan.Fields.Should().NotBeEmpty().And.OnlyContain(f => f.TargetSourceId == "42:1");
         plan.Issues.Should().NotContain(i => i.Message.Contains("did not answer"));
     }
 
@@ -196,11 +196,11 @@ public sealed class VendorBindingPlanTests
         var plan = Plan(Node(secondVendorEndpoint: true));
 
         plan.Fields.Should().BeEmpty();
-        plan.Issues.Should().OnlyContain(i => i.Message.Contains("ep2") && i.Message.Contains("ep4")
+        plan.Issues.Should().NotBeEmpty().And.OnlyContain(i => i.Message.Contains("ep2") && i.Message.Contains("ep4")
             && i.Message.Contains("42:1"));
         plan.Issues.Select(i => i.Locator).Should().BeEquivalentTo(
             ["node 42 › light.effect", "node 42 › light.effectSpeed"]);
-        plan.Matches.Should().OnlyContain(m => m.PlannedFields.Count == 0);
+        plan.Matches.Should().NotBeEmpty().And.OnlyContain(m => m.PlannedFields.Count == 0);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class VendorBindingPlanTests
         var plan = VendorBindingEngine.Plan(node, Snapshot(), DateTimeOffset.UnixEpoch);
 
         plan.Fields.Should().BeEmpty();
-        plan.Issues.Should().OnlyContain(i => i.Message.Contains("2 devices"));
+        plan.Issues.Should().NotBeEmpty().And.OnlyContain(i => i.Message.Contains("2 devices"));
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class VendorBindingPlanTests
 
         var plan = VendorBindingEngine.Plan(node, Snapshot(), DateTimeOffset.UnixEpoch);
 
-        plan.Fields.Should().OnlyContain(f => f.TargetSourceId == "42:0" && f.VendorEndpointId == 2);
+        plan.Fields.Should().NotBeEmpty().And.OnlyContain(f => f.TargetSourceId == "42:0" && f.VendorEndpointId == 2);
         plan.StateRedirects.Should().ContainKey((2, AcmePack.EffectsCluster)).WhoseValue.Should().Be("42:0");
     }
 
@@ -245,7 +245,7 @@ public sealed class VendorBindingPlanTests
 
         var plan = VendorBindingEngine.Plan(node, Snapshot(), DateTimeOffset.UnixEpoch);
 
-        plan.Fields.Should().OnlyContain(f => f.TargetSourceId == "42:0" && f.VendorEndpointId == 3);
+        plan.Fields.Should().NotBeEmpty().And.OnlyContain(f => f.TargetSourceId == "42:0" && f.VendorEndpointId == 3);
         plan.Issues.Should().NotContain(i => i.Message.Contains("no device endpoint"));
     }
 

@@ -1069,7 +1069,7 @@ public sealed class MatterObservationConsumerTests
         successor.Adapter.ReadRequests.Clear();
         await successor.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
 
-        successor.Adapter.ReadRequests.Should().OnlyContain(r => r.EndpointId == 0,
+        successor.Adapter.ReadRequests.Should().NotBeEmpty().And.OnlyContain(r => r.EndpointId == 0,
             "the successor reads the remote to learn it is awake, but the checkpoint spares it the walk of the buttons");
     }
 

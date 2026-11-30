@@ -37,7 +37,7 @@ public sealed class MatterRootEndpointStructureTests
         root.ServerList.Should().Equal(29u, BasicInformation);
         root.ManufacturerClusters.Should().BeNull("endpoint 0 costs no extra read");
         node.EndpointStructure!.Where(e => e.EndpointId != 0).Select(e => e.Outcome)
-            .Should().OnlyContain(o => o == MatterEndpointOutcomes.Device);
+            .Should().NotBeEmpty().And.OnlyContain(o => o == MatterEndpointOutcomes.Device);
     }
 
     [Fact]

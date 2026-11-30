@@ -690,7 +690,7 @@ public sealed class MatterCommandTranslatorTests
             DeviceCommandValue.Toggle("camera.statusLight", false),
         ]);
 
-        writes.Should().OnlyContain(w => w.ClusterId == Av);
+        writes.Should().NotBeEmpty().And.OnlyContain(w => w.ClusterId == Av);
         Value(writes, 37u).Should().Be("true");
         Value(writes, 38u).Should().Be("false");
         Value(writes, 23u).Should().Be("1");
