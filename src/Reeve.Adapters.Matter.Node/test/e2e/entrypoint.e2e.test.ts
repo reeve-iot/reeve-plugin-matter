@@ -87,8 +87,13 @@ describe('the adapter image entrypoint', () => {
     const ran = await start({ MATTER_MAX_OLD_SPACE_MB: '256' });
     expect(ran.code).toBe(0);
     expect(ran.started?.execArgv).toEqual(['--max-old-space-size=256']);
-    expect(ran.started?.heapLimitMiB).toBeGreaterThanOrEqual(256);
-    expect(ran.started?.heapLimitMiB).toBeLessThan(320);
+
+    // V8 adds its young generation, whose size differs between Node versions, so compare two old-space sizes.
+    const larger = await start({ MATTER_MAX_OLD_SPACE_MB: '512' });
+    expect(larger.started?.execArgv).toEqual(['--max-old-space-size=512']);
+    const grownBy = larger.started!.heapLimitMiB - ran.started!.heapLimitMiB;
+    expect(grownBy).toBeGreaterThanOrEqual(240);
+    expect(grownBy).toBeLessThanOrEqual(272);
   });
 
   it.each(['64', '9000', 'lots', '256 --require=/tmp/x.cjs'])(
