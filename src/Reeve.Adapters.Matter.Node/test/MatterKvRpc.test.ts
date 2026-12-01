@@ -133,6 +133,15 @@ describe('MatterKvRpc', () => {
     await expect(load).rejects.toThrow();
   });
 
+  it('refuses a save larger than a load accepts, without sending it', async () => {
+    const h = harness();
+
+    await expect(h.rpc.save(1, new Uint8Array(MAX_INFLATED_STORE_BYTES + 1))).rejects.toBeInstanceOf(
+      MatterKvUnavailableError,
+    );
+    expect(h.sent).toEqual([]);
+  });
+
   it('refuses a save whose frame the gateway would close the session on, without sending it', async () => {
     const h = harness();
     const incompressible = new Uint8Array(randomBytes(1024 * 1024));

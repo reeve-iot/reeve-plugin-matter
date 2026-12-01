@@ -27,14 +27,13 @@ const HEARTBEAT_INTERVAL_MS = 10_000;
  */
 export const MAX_PROXY_MESSAGE_BYTES = 1024 * 1024;
 
-/** How long the proxy waits for a client's request headers before dropping the socket. */
+/**
+ * How long the proxy waits for a client's TLS handshake and request headers before dropping the socket. There is no cap
+ * on the number of sockets: a global cap would let anyone on the LAN hold every slot and lock the adapter out without
+ * ever presenting a token, so stalled sockets are dropped by time instead.
+ */
 const PROXY_HEADERS_TIMEOUT_MS = 10_000;
 
-/**
- * Open sockets the proxy accepts at once. One client holds the radio; the rest is room for a reconnect racing the
- * old socket's close and for clients that are being turned away.
- */
-const PROXY_MAX_CONNECTIONS = 16;
 
 function keepAlive(socket: WebSocket, intervalMs: number, onSilent: () => void): void {
   let answered = true;
@@ -133,11 +132,14 @@ export async function serveBleProxy(options: ServeBleProxyOptions): Promise<BleP
   const http: Server =
     options.tls === undefined
       ? createHttpServer()
-      : (createTlsServer({ cert: options.tls.certificate, key: options.tls.key }) as unknown as Server);
+      : (createTlsServer({
+          cert: options.tls.certificate,
+          key: options.tls.key,
+          handshakeTimeout: PROXY_HEADERS_TIMEOUT_MS,
+        }) as unknown as Server);
 
   http.headersTimeout = PROXY_HEADERS_TIMEOUT_MS;
   http.requestTimeout = PROXY_HEADERS_TIMEOUT_MS;
-  http.maxConnections = PROXY_MAX_CONNECTIONS;
   // Only WebSocket upgrades are served. Without a request listener a plain HTTP request would be left open forever
   // once its headers arrived, so a client could hold sockets without ever presenting a token.
   http.on('request', (_request, response) => {

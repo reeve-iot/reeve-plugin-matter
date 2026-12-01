@@ -13,18 +13,21 @@ Security fixes from an audit of the plugin, the adapter and the proxy. It still 
 - The adapter no longer writes the fields of Matter commands to its log. At the `info` log level matter.js logged every
   Invoke and Write with its fields, as names or as raw TLV bytes, so a Wi-Fi passphrase sent at commissioning, a door-lock
   PIN or a group key could reach the container log; the marker words the log redactor looks for cannot catch hex bytes.
-  Those lines now name the interaction and withhold its paths and fields, at every level.
+  Those lines, and the debug line that prints a value written to the controller's own node, now name the interaction and
+  withhold its paths and fields, at every level. The command path and status of a failed command are withheld with them.
 - A vendor pack whose `https://` source is redirected to plain `http://` is refused instead of being compiled with a
   warning, since plain http can be altered in transit and a pack decides which commands a canonical control sends. The
   last good pack stays in use.
-- `reeve-ble-proxy` answers a plain HTTP request with 426 and closes it, drops a client that has not sent its headers
-  within 10 s, accepts at most 16 sockets at once, and caps a WebSocket message at 1 MiB on both ends (the `ws` default is
-  100 MiB), so a client on the LAN cannot hold sockets open without a token.
-- The proxy and the adapter remember at most 1024 Bluetooth advertisers, forgetting the ones heard longest ago, so a
-  nearby device rotating random addresses cannot grow their memory or the log without bound.
-- The adapter caps the inflated size of the fabric store it loads at 64 MiB, and an unreadable store is reported without
+- `reeve-ble-proxy` answers a plain HTTP request with 426 and closes it, drops a client that has not finished its TLS
+  handshake or sent its headers within 10 s, and caps a WebSocket message at 1 MiB on both ends (the `ws` default is
+  100 MiB), so a client on the LAN cannot park sockets without a token.
+- The proxy's and the adapter's own maps of Bluetooth advertisers keep at most 1024 Matter advertisers, forgetting the
+  ones heard longest ago, so a nearby device rotating random addresses no longer grows them or the log without bound. The
+  BLE library underneath keeps its own list of advertisers, which this does not bound.
+- The adapter caps the fabric store it loads and saves at 64 MiB inflated, and an unreadable store is reported without
   the parser's quote of the text around the fault, which could hold a few characters of key material.
-- `deploy/docker-compose.ble-proxy.yml` drops every capability but `NET_RAW` and `NET_ADMIN` and sets `no-new-privileges`.
+- `deploy/docker-compose.ble-proxy.yml` drops every capability but `NET_RAW`, `NET_ADMIN` and `DAC_OVERRIDE` and sets
+  `no-new-privileges`.
 - The commission request, the opened commissioning window and the commission flow's inputs print their setup code, pairing
   codes and Wi-Fi passphrase as redacted in `ToString()`.
 - Renovate pins GitHub Actions to commit digests and container images to image digests.

@@ -231,9 +231,33 @@ const COMMAND_LINE = /^(Invoke|Write)( \((chunk|final|suppressed)\))?$/;
  * one that says which interaction it was and nothing of its payload.
  */
 export function withheldCommandLine(message: { facility?: string; values?: unknown[] } | undefined): string | undefined {
-  const first = message?.values?.[0];
-  if (typeof first !== 'string' || !COMMAND_LINE.test(first)) return undefined;
-  return `${message?.facility ?? 'matter.js'} ${first} (its paths and fields are withheld from the log: they may carry credentials)`;
+  const first = leadingValue(message?.values?.[0]);
+  const facility = message?.facility ?? 'matter.js';
+  if (typeof first !== 'string') return undefined;
+  if (COMMAND_LINE.test(first)) {
+    return `${facility} ${first} (its paths and fields are withheld from the log: they may carry credentials)`;
+  }
+  if (WRITTEN_VALUE_LINE.test(first)) {
+    return `${facility} Writing attribute (its path and value are withheld from the log: they may carry credentials)`;
+  }
+  return undefined;
+}
+
+/** The value written to an attribute of the controller's own node, which matter.js logs at debug. */
+const WRITTEN_VALUE_LINE = /^Writing attribute /;
+
+/**
+ * matter.js also logs lazily, passing a function that returns the line's values, so the first value is read from what
+ * the function returns. The formatter calls the same function again; it only builds the values.
+ */
+function leadingValue(first: unknown): unknown {
+  if (typeof first !== 'function') return first;
+  try {
+    const produced: unknown = (first as () => unknown)();
+    return Array.isArray(produced) ? produced[0] : produced;
+  } catch {
+    return undefined;
+  }
 }
 
 export function redactSecrets(text: string): string {

@@ -99,6 +99,12 @@ export class MatterKvRpc implements InboundInterceptor {
   }
 
   async save(expectedGeneration: number, store: Uint8Array): Promise<number> {
+    if (store.byteLength > MAX_INFLATED_STORE_BYTES) {
+      throw new MatterKvUnavailableError(
+        `the Matter store is ${store.byteLength} bytes, more than the ${MAX_INFLATED_STORE_BYTES} bytes a load accepts; ` +
+          'refusing a save that could not be loaded back',
+      );
+    }
     const encoded = gzipSync(store).toString('base64');
     if (encoded.length > GATEWAY_FRAME_LIMIT_BYTES - FRAME_ENVELOPE_ALLOWANCE_BYTES) {
       throw new MatterKvUnavailableError(

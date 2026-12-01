@@ -164,9 +164,9 @@ REEVE_BLE_PROXY_TOKEN="$(cat ble-proxy-token)" \
 
 To run another release, change the tag in the file's `image:` line.
 
-It runs with `network_mode: host` and only the capabilities `NET_RAW` and `NET_ADMIN`, not `privileged: true`: the file drops
-every other capability Docker grants by default and sets `no-new-privileges`. They belong to the radio host; the adapter asks for
-neither. Host networking is not about the listening port: a Bluetooth HCI socket belongs to
+It runs with `network_mode: host` and the capabilities `NET_RAW` and `NET_ADMIN`, not `privileged: true`. The file drops every
+other capability Docker grants by default except `DAC_OVERRIDE`, which lets the proxy read a TLS key that another user owns, and
+sets `no-new-privileges`. They belong to the radio host; the adapter asks for none of them. Host networking is not about the listening port: a Bluetooth HCI socket belongs to
 a network namespace, so on Docker's default bridge the container sees no adapters at all and reports `poweredOff`, which reads as
 a dead radio rather than an invisible one.
 

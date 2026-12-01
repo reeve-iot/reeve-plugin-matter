@@ -196,6 +196,21 @@ describe('installLogBridge — the level an operator can now choose', () => {
     expect(text).toContain('basicInformation.vendorName');
   });
 
+  it('withholds a command line matter.js logs lazily, and a written attribute value', () => {
+    installLogBridge(sink, 'debug');
+    lines.length = 0;
+
+    Logger.get('InteractionServer').info(() => ['Write', '«', 'networkCommissioning.wiFi value: 68756e74657232']);
+    Logger.get('AttributeWriteResponse').debug(() => 'Writing attribute 0/accessControl/acl=[{"secret":"68756e74657232"}]');
+    Logger.get('InteractionServer').info(() => ['Read', '«', 'basicInformation.vendorName']);
+
+    const text = lines.map(line => line.message).join('\n');
+    expect(text).not.toContain('68756e74657232');
+    expect(text).toContain('InteractionServer Write (its paths and fields are withheld');
+    expect(text).toContain('AttributeWriteResponse Writing attribute (its path and value are withheld');
+    expect(text).toContain('basicInformation.vendorName');
+  });
+
   it('leaves lines that only start like a command alone', () => {
     installLogBridge(sink, 'debug');
     lines.length = 0;
