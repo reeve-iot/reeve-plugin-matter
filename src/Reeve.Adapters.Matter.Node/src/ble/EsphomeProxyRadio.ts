@@ -32,6 +32,7 @@ import {
 } from '../esphome/messages.js';
 import { BLE_CONNECT_TIMEOUT_MS, RadioDisconnectedError, type ProxyRadio } from './ProxyRadio.js';
 import { normalizeBleUuid, type ProxyRadioState } from './proxyProtocol.js';
+import { rememberRecent } from './recentAddresses.js';
 
 const CCCD_UUID = normalizeBleUuid('00002902-0000-1000-8000-00805f9b34fb');
 const CHARACTERISTIC_INDICATE = 0x20;
@@ -424,7 +425,7 @@ export class EsphomeProxyRadio implements ProxyRadio {
       if (serviceData === undefined) continue;
       this.#scanMatterAdvertisements++;
       const peripheral = addressFromNumber(advertisement.address);
-      this.#addressTypes.set(peripheral, advertisement.addressType);
+      rememberRecent(this.#addressTypes, peripheral, advertisement.addressType);
       this.#discovered?.(peripheral, serviceData);
     }
   }

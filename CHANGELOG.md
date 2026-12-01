@@ -4,6 +4,39 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
+## [1.1.0] - 2026-12-01
+
+Security fixes from an audit of the plugin, the adapter and the proxy. It still needs Reeve 1.0.0 or later.
+
+### Security
+
+- The adapter no longer writes the fields of Matter commands to its log. At the `info` log level matter.js logged every
+  Invoke and Write with its fields, as names or as raw TLV bytes, so a Wi-Fi passphrase sent at commissioning, a door-lock
+  PIN or a group key could reach the container log; the marker words the log redactor looks for cannot catch hex bytes.
+  Those lines now name the interaction and withhold its paths and fields, at every level.
+- A vendor pack whose `https://` source is redirected to plain `http://` is refused instead of being compiled with a
+  warning, since plain http can be altered in transit and a pack decides which commands a canonical control sends. The
+  last good pack stays in use.
+- `reeve-ble-proxy` answers a plain HTTP request with 426 and closes it, drops a client that has not sent its headers
+  within 10 s, accepts at most 16 sockets at once, and caps a WebSocket message at 1 MiB on both ends (the `ws` default is
+  100 MiB), so a client on the LAN cannot hold sockets open without a token.
+- The proxy and the adapter remember at most 1024 Bluetooth advertisers, forgetting the ones heard longest ago, so a
+  nearby device rotating random addresses cannot grow their memory or the log without bound.
+- The adapter caps the inflated size of the fabric store it loads at 64 MiB, and an unreadable store is reported without
+  the parser's quote of the text around the fault, which could hold a few characters of key material.
+- `deploy/docker-compose.ble-proxy.yml` drops every capability but `NET_RAW` and `NET_ADMIN` and sets `no-new-privileges`.
+- The commission request, the opened commissioning window and the commission flow's inputs print their setup code, pairing
+  codes and Wi-Fi passphrase as redacted in `ToString()`.
+- Renovate pins GitHub Actions to commit digests and container images to image digests.
+
+### Fixed
+
+- A thread-status frame with a null border router or null addresses, or a reachability frame with a null node, no longer
+  throws out of the plugin's frame handler.
+- Development dependencies: vite 8.4.0 and source-map-js 1.3.0 (GHSA-9jrq-w75r-8gcw, GHSA-rq7h-c2jc-7f22,
+  GHSA-vfpm-58rq-9qcg, GHSA-r825-w8mm-5pxw, GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-68fv-2mgg-jv7q). They are only
+  used by the tests and are not in any image.
+
 ## [1.0.0] - 2026-11-28
 
 First release, built against the Reeve 1.0.0 SDK. It needs Reeve 1.0.0 or later.
@@ -27,4 +60,5 @@ First release, built against the Reeve 1.0.0 SDK. It needs Reeve 1.0.0 or later.
 - Camera support: the plugin allocates a video stream on a Matter camera and negotiates WebRTC sessions with it. Vendor packs teach the plugin a manufacturer's own clusters.
 - Third-party notices for the plugin, the adapter image and the proxy image.
 
+[1.1.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.1.0
 [1.0.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.0.0

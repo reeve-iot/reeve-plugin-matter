@@ -187,9 +187,15 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
             if (conditional is not null && response.StatusCode == HttpStatusCode.NotModified) return null;
             if (!response.IsSuccessStatusCode) throw new FetchFault(locator, $"{locator} answered {(int)response.StatusCode}");
             if (response.RequestMessage?.RequestUri is { } landed && Origin(landed) != Origin(uri))
-                warnings.Add(Clean(uri.Scheme == Uri.UriSchemeHttps && landed.Scheme == Uri.UriSchemeHttp
-                    ? $"{locator} was redirected from https to plain http ({SafeUrl(landed.AbsoluteUri)})"
-                    : $"{locator} was served from another origin: {SafeUrl(landed.AbsoluteUri)}"));
+            {
+                // An https source says the operator wants the pack as its server sent it. Plain http after a redirect can be
+                // rewritten by anyone on the path, and a pack decides which commands a canonical control sends.
+                if (uri.Scheme == Uri.UriSchemeHttps && landed.Scheme != Uri.UriSchemeHttps)
+                    throw new FetchFault(locator, Clean(
+                        $"{locator} was redirected from https to plain http ({SafeUrl(landed.AbsoluteUri)}); "
+                        + "the pack is refused because plain http can be altered in transit"));
+                warnings.Add(Clean($"{locator} was served from another origin: {SafeUrl(landed.AbsoluteUri)}"));
+            }
 
             var body = await ReadCappedAsync(response, locator, cap, packLimited, perRequest.Token).ConfigureAwait(false);
             return new Download(body, SafeETag(response.Headers.ETag?.ToString()));

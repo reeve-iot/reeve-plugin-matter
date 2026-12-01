@@ -22,6 +22,13 @@ const FRAME_ENVELOPE_ALLOWANCE_BYTES = 16 * 1024;
 
 const GZIP_MAGIC = [0x1f, 0x8b] as const;
 
+/**
+ * The most a stored fabric may inflate to. A frame carries at most 1 MiB of gzip, which can inflate a thousandfold, so
+ * an unbounded gunzip of a corrupt or hostile reply could take the adapter past its memory limit. A real fabric store is
+ * a few megabytes even with hundreds of nodes.
+ */
+export const MAX_INFLATED_STORE_BYTES = 64 * 1024 * 1024;
+
 export interface KvLoadResult {
   readonly generation: number;
   readonly writerId: string;
@@ -244,7 +251,7 @@ function decodeStore(base64: string | undefined): Uint8Array | undefined {
     return undefined;
   }
   const wire = Buffer.from(base64, 'base64');
-  const buffer = wire[0] === GZIP_MAGIC[0] && wire[1] === GZIP_MAGIC[1] ? gunzipSync(wire) : wire;
+  const buffer = wire[0] === GZIP_MAGIC[0] && wire[1] === GZIP_MAGIC[1] ? gunzipSync(wire, { maxOutputLength: MAX_INFLATED_STORE_BYTES }) : wire;
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 }
 

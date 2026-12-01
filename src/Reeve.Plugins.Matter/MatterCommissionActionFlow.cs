@@ -178,7 +178,16 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
     }
 
     private sealed record RunInputs(
-        string SetupPayload, string? NodeLabel, string? WifiSsid, string? WifiPassphrase);
+        string SetupPayload, string? NodeLabel, string? WifiSsid, string? WifiPassphrase)
+    {
+        private bool PrintMembers(System.Text.StringBuilder builder)
+        {
+            builder.Append("SetupPayload = ***REDACTED***, NodeLabel = ").Append(NodeLabel);
+            builder.Append(", WifiSsid = ").Append(WifiSsid);
+            builder.Append(", WifiPassphrase = ").Append(WifiPassphrase is null ? "null" : "***REDACTED***");
+            return true;
+        }
+    }
 
     private ConfigFlowResult? ValidateRunInputs(InstanceActionContext context, out RunInputs inputs)
     {

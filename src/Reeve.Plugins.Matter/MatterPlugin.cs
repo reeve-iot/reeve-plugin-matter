@@ -5945,11 +5945,12 @@ public sealed partial class MatterPlugin
         else if (dataKind == MatterAdapterSessionFrames.DataKinds.NodeReachability)
         {
             if (DeserializeAdapterPayload(payloadJson, Wire.MatterNodeReachabilityEvent) is { Nodes: { } reported })
-                await RecordNodeReachabilityAsync(reported, receivedAt, CancellationToken.None);
+                await RecordNodeReachabilityAsync(
+                    reported.Where(report => report is not null).ToList(), receivedAt, CancellationToken.None);
         }
         else if (dataKind == MatterAdapterSessionFrames.DataKinds.ThreadStatus)
         {
-            var status = DeserializeAdapterPayload(payloadJson, Wire.MatterThreadStatusEvent);
+            var status = WithoutNullBorderRouters(DeserializeAdapterPayload(payloadJson, Wire.MatterThreadStatusEvent));
             if (status is not null && string.IsNullOrWhiteSpace(status.Source))
             {
                 _logger.LogWarning(
@@ -6055,6 +6056,23 @@ public sealed partial class MatterPlugin
             .Zip(right.BorderRouters ?? Array.Empty<MatterBorderRouter>())
             .All(pair => BorderRouterStateEquals(pair.First, pair.Second))
         && (left.BorderRouters?.Count ?? 0) == (right.BorderRouters?.Count ?? 0);
+
+    /// <summary>
+    /// JSON null overrides the declared defaults, so a frame can carry a null router or a router with null addresses even
+    /// though the contract says neither happens. Everything downstream reads them as non-null, so they are dropped and
+    /// defaulted here, once, instead of throwing out of the frame handler.
+    /// </summary>
+    internal static MatterThreadStatusEvent? WithoutNullBorderRouters(MatterThreadStatusEvent? status) =>
+        status?.BorderRouters is not { } routers
+            || routers.All(router => router is not null && router.Addresses is not null)
+            ? status
+            : status with
+            {
+                BorderRouters = routers
+                    .Where(router => router is not null)
+                    .Select(router => router.Addresses is null ? router with { Addresses = [] } : router)
+                    .ToList(),
+            };
 
     private static bool BorderRouterStateEquals(MatterBorderRouter left, MatterBorderRouter right) =>
         left.InstanceName == right.InstanceName && left.ExtendedAddress == right.ExtendedAddress

@@ -24,6 +24,7 @@ import type { LogSink } from '../matter/environment.js';
 import { RadioDisconnectedError, type ProxyRadio } from './ProxyRadio.js';
 import { normalizeBleUuid } from './proxyProtocol.js';
 import { radioFaultHint, type RadioTransport } from './radioFault.js';
+import { rememberRecent } from './recentAddresses.js';
 
 const MATTER_SERVICE = MatterBle.SERVICE_UUID_SHORT;
 const C1_WRITE = MatterBle.C1_CHARACTERISTIC_UUID;
@@ -91,7 +92,7 @@ class ProxyBleScannerClient implements BleScannerClient {
     private readonly transport: RadioTransport,
   ) {
     this.radio.onDiscovered((peripheral, serviceData) => {
-      this.#seen.set(peripheral, serviceData);
+      rememberRecent(this.#seen, peripheral, serviceData);
       this.#callback?.({ address: peripheral }, serviceData);
     });
     this.radio.onStateChange(state => {

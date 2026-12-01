@@ -375,7 +375,7 @@ public sealed class VendorPackFetcherTests
     }
 
     [Fact]
-    public async Task A_redirect_from_https_to_http_is_noted()
+    public async Task A_redirect_from_https_to_http_is_refused()
     {
         var handler = new StubHttpHandler().ServeAcme("https://packs.test/acme/")
             .Route("https://packs.test/acme/pack.json", _ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -386,8 +386,10 @@ public sealed class VendorPackFetcherTests
 
         var result = await Fetcher(handler).FetchAsync("https://packs.test/acme/pack.json", null, CancellationToken.None);
 
-        result.Should().BeOfType<VendorPackFetchResult.Fetched>().Which.Warnings.Should().ContainSingle()
-            .Which.Should().Contain("pack.json").And.Contain("http://mirror.packs.test/acme/pack.json");
+        var failed = result.Should().BeOfType<VendorPackFetchResult.Failed>().Which;
+        failed.Level.Should().Be(VendorPackIssueLevel.Fetch);
+        failed.Error.Should().Contain("pack.json").And.Contain("http://mirror.packs.test/acme/pack.json")
+            .And.Contain("refused");
     }
 
     [Theory]

@@ -3,6 +3,7 @@ import { MatterBle } from '@matter/protocol';
 import type { LogSink } from '../matter/environment.js';
 import type { NoblePeripheralLike, NobleScanningClient } from './NobleProxyRadio.js';
 import type { ProxyRadioState } from './proxyProtocol.js';
+import { rememberRecentKey } from './recentAddresses.js';
 
 export interface NobleServiceData {
   readonly uuid: string;
@@ -145,10 +146,9 @@ export class NobleScanning implements NobleScanningClient {
       });
       return;
     }
-    if (!this.#announced.has(peripheral.address)) {
-      this.#announced.add(peripheral.address);
-      this.#log('info', 'heard a Matter device', { peripheral: peripheral.address });
-    }
+    const announced = this.#announced.has(peripheral.address);
+    rememberRecentKey(this.#announced, peripheral.address);
+    if (!announced) this.#log('info', 'heard a Matter device', { peripheral: peripheral.address });
     this.#callback?.(peripheral, new Uint8Array(matter.data));
   }
 }

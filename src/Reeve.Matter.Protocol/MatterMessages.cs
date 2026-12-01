@@ -42,7 +42,19 @@ public record MatterCommissionRequest(
     int? TimeoutSeconds = null,
     string? WifiSsid = null,
     string? WifiPassphrase = null
-);
+)
+{
+    protected virtual bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("CorrelationId = ").Append(CorrelationId);
+        builder.Append(", SetupPayload = ***REDACTED***");
+        builder.Append(", NodeLabel = ").Append(NodeLabel);
+        builder.Append(", TimeoutSeconds = ").Append(TimeoutSeconds);
+        builder.Append(", WifiSsid = ").Append(WifiSsid);
+        builder.Append(", WifiPassphrase = ").Append(WifiPassphrase is null ? "null" : "***REDACTED***");
+        return true;
+    }
+}
 
 public record MatterCommissionResponse(
     Guid CorrelationId,
@@ -549,7 +561,21 @@ public record MatterOpenCommissioningWindowResponse(
     string? ErrorMessage = null,
     string? Refusal = null,
     int? ClusterStatus = null
-);
+)
+{
+    protected virtual bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("CorrelationId = ").Append(CorrelationId);
+        builder.Append(", Success = ").Append(Success);
+        builder.Append(", ManualCode = ").Append(ManualCode is null ? "null" : "***REDACTED***");
+        builder.Append(", QrCode = ").Append(QrCode is null ? "null" : "***REDACTED***");
+        builder.Append(", Discriminator = ").Append(Discriminator);
+        builder.Append(", ErrorMessage = ").Append(ErrorMessage);
+        builder.Append(", Refusal = ").Append(Refusal);
+        builder.Append(", ClusterStatus = ").Append(ClusterStatus);
+        return true;
+    }
+}
 
 public record MatterRevokeCommissioningWindowRequest(
     Guid CorrelationId,

@@ -284,7 +284,7 @@ public sealed class VendorPackFetchLoopTests
     }
 
     [Fact]
-    public async Task A_redirect_down_to_plain_http_reaches_the_log()
+    public async Task A_redirect_down_to_plain_http_refuses_the_pack_and_reaches_the_log()
     {
         var log = new LoopLogger();
         var http = new StubHttpHandler().ServeAcme("https://packs.test/acme/")
@@ -298,13 +298,38 @@ public sealed class VendorPackFetchLoopTests
 
         await h.Plugin.RunVendorPackTickAsync(CancellationToken.None);
 
-        h.Plugin.VendorPacks.ForVendor(AcmePack.VendorId).Should().NotBeNull();
+        h.Plugin.VendorPacks.ForVendor(AcmePack.VendorId).Should().BeNull(
+            "a pack that crossed plain http could have been rewritten on the way, so it is not compiled");
+        h.Plugin.VendorPacks.Sources.Single().Issues.Should().ContainSingle(i =>
+            i.Level == VendorPackIssueLevel.Fetch && i.Message.Contains("https to plain http"));
         log.Messages.Should().Contain(m => m.Contains("https to plain http"),
-            "only the plugin sees the hop that answered, so an unlogged warning is one nobody can act on");
+            "only the plugin sees the hop that answered, so an unlogged refusal is one nobody can act on");
     }
 
     [Fact]
-    public async Task A_redirect_warning_survives_a_source_that_carries_a_credential()
+    public async Task A_redirect_down_to_plain_http_keeps_the_last_good_pack()
+    {
+        var http = new StubHttpHandler().ServeAcme("https://packs.test/acme/");
+        var h = MatterStateHarness.CreateWithVendorPacks(
+            "https://packs.test/acme/pack.json", http, new LeaseTable().For("a"));
+        await h.Plugin.RunVendorPackTickAsync(CancellationToken.None);
+        h.Plugin.VendorPacks.ForVendor(AcmePack.VendorId).Should().NotBeNull();
+
+        http.Route("https://packs.test/acme/pack.json", _ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(AcmePack.Manifest),
+            RequestMessage = new HttpRequestMessage(HttpMethod.Get, "http://mirror.packs.test/acme/pack.json"),
+        });
+        h.Time!.Advance(TimeSpan.FromHours(25));
+        await h.Plugin.RunVendorPackTickAsync(CancellationToken.None);
+
+        h.Plugin.VendorPacks.ForVendor(AcmePack.VendorId).Should().NotBeNull();
+        h.Plugin.VendorPacks.Sources.Single().Issues.Should().ContainSingle(i =>
+            i.Level == VendorPackIssueLevel.Fetch && i.Message.Contains("https to plain http"));
+    }
+
+    [Fact]
+    public async Task A_redirect_down_to_plain_http_from_a_source_that_carries_a_credential_is_refused_without_quoting_it()
     {
         var log = new LoopLogger();
         var url = $"https://packs.test/acme/pack.json?token={Secret}";
@@ -318,8 +343,9 @@ public sealed class VendorPackFetchLoopTests
 
         await h.Plugin.RunVendorPackTickAsync(CancellationToken.None);
 
-        log.Messages.Should().Contain(m => m.Contains("https to plain http"),
-            "the fetcher composes a warning from its own words and a safe URL; withholding it hides a downgrade");
+        h.Plugin.VendorPacks.ForVendor(AcmePack.VendorId).Should().BeNull();
+        log.Messages.Should().Contain(m => m.Contains("could not be fetched"),
+            "the refusal still reaches the log, with its reason withheld as for every failure of such a source");
         log.Messages.Should().NotContain(m => m.Contains(Secret));
     }
 

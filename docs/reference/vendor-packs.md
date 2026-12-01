@@ -47,7 +47,7 @@ Add `https://packs.example.com/acme/pack.json` as a line in Vendor pack sources.
 
 - Any `http://` or `https://` URL works. `https://` is validated by the host's HTTP client with no relaxation, and `http://` is the operator's choice and is not blocked. A URL that is not an absolute http(s) URL is a `Source` fault: no request is made and no retry is ever scheduled, so only an edit to the source list clears it.
 - The plugin's `http.outbound` permission is optional and must be granted for any fetch. Without it each source records "the http.outbound permission is not granted, so no pack can be fetched". The plugin's manifest allows any host including private addresses, subject to the host's own egress policy, which can refuse a host with "the plugin may not reach host".
-- Redirects are followed by the host's client. A redirect that lands on another origin is logged as a warning, and a redirect from `https` down to plain `http` says so. ZAP paths still resolve against the configured URL, not the one a redirect landed on.
+- Redirects are followed by the host's client. A redirect that lands on another origin is logged as a warning. A redirect from `https` down to plain `http` fails the fetch, and the last good pack stays in use, because plain `http` can be altered in transit. ZAP paths still resolve against the configured URL, not the one a redirect landed on.
 - A `zap` path must stay inside the manifest's own directory on the same origin: no leading `/`, no `..`, no `:`, no `%`, no backslash, no query or fragment, no trailing `/`, only `[A-Za-z0-9._/-]` and 1 to 200 characters. Subdirectories are fine. Files are fetched without conditional requests, must be valid UTF-8 (a BOM is stripped) and are never fetched twice.
 
 | Timing | |

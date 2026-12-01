@@ -172,8 +172,8 @@ export function installLogBridge(log: BridgeLogSink, name: MatterLogLevelName): 
   Logger.destinations['default'] = LogDestination({
     name: 'default',
     level,
-    write(text: string, message: { level: LogLevel }) {
-      const redacted = redactSecrets(text);
+    write(text: string, message: { level: LogLevel; facility?: string; values?: unknown[] }) {
+      const redacted = withheldCommandLine(message) ?? redactSecrets(text);
       log(bridgedLevelOf(message?.level, redacted), redacted, { source: 'matter.js' });
     },
   });
@@ -216,6 +216,24 @@ const UNREACHABLE_RETRANSMIT = /Error retransmitting.*(network-unreachable|addre
 export function bridgedLevelOf(level: LogLevel | undefined, text: string): 'debug' | 'info' | 'warn' | 'error' {
   const name = levelNameOf(level);
   return name === 'warn' && UNREACHABLE_RETRANSMIT.test(text) ? 'debug' : name;
+}
+
+/**
+ * The first value of the matter.js lines that print a whole Invoke or Write: the client's outbound request and inbound
+ * response, and the server side of commands sent to the controller's own node.
+ */
+const COMMAND_LINE = /^(Invoke|Write)( \((chunk|final|suppressed)\))?$/;
+
+/**
+ * matter.js logs every Invoke and Write at info with its fields, either by name or as raw TLV bytes. Those fields are
+ * whatever the command carries — a Wi-Fi passphrase in AddOrUpdateWiFiNetwork, a door-lock PIN in SetCredential, epoch
+ * keys in KeySetWrite — and the marker words of {@link redactSecrets} cannot catch hex bytes, so the line is replaced by
+ * one that says which interaction it was and nothing of its payload.
+ */
+export function withheldCommandLine(message: { facility?: string; values?: unknown[] } | undefined): string | undefined {
+  const first = message?.values?.[0];
+  if (typeof first !== 'string' || !COMMAND_LINE.test(first)) return undefined;
+  return `${message?.facility ?? 'matter.js'} ${first} (its paths and fields are withheld from the log: they may carry credentials)`;
 }
 
 export function redactSecrets(text: string): string {
