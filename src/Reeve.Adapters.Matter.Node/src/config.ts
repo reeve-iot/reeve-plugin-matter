@@ -2,10 +2,14 @@ import { requireProxyToken } from './ble/proxyAuth.js';
 import { decodeNoisePsk } from './esphome/noise.js';
 import { parseCidr } from './matter/cidr.js';
 
+export const BLE_PROXY_TRANSPORTS = ['tls', 'plain'] as const;
+export type BleProxyTransport = (typeof BLE_PROXY_TRANSPORTS)[number];
+
 export interface BleProxyConfig {
   readonly endpoint: string;
   readonly token: string;
-  readonly requireTls: boolean;
+  /** `tls` dials only `wss://`; `plain` is the operator's explicit decision to allow `ws://`. */
+  readonly transport: BleProxyTransport;
 }
 
 export interface EsphomeRadioConfig {
@@ -177,7 +181,7 @@ function bleProxy(env: NodeJS.ProcessEnv): BleProxyConfig {
   return {
     endpoint,
     token: requireProxyToken(optional(env, 'MATTER_BLE_PROXY_TOKEN'), 'MATTER_BLE_PROXY_TOKEN'),
-    requireTls: flag(env, 'MATTER_BLE_PROXY_REQUIRE_TLS'),
+    transport: sourceSwitch(env, 'MATTER_BLE_PROXY_TRANSPORT', BLE_PROXY_TRANSPORTS, 'tls'),
   };
 }
 

@@ -5,6 +5,7 @@ import { bindingVerdict, hostAdapters } from './ble/hciBinding.js';
 import { NobleProxyRadio } from './ble/NobleProxyRadio.js';
 import { NobleScanning, type NobleLike } from './ble/nobleScanning.js';
 import { requireProxyToken } from './ble/proxyAuth.js';
+import { readProxyServerTransport } from './ble/proxyServerTransport.js';
 import { describePermissionFailure, MAX_CONNECT_TIMEOUT_MS, readMilliseconds } from './ble/radioFault.js';
 import { watchRadioStartup } from './ble/radioWatch.js';
 import { serveBleProxy } from './ble/webSocketProxy.js';
@@ -22,6 +23,10 @@ const log: LogSink = (level, message, fields) => {
 async function main(): Promise<void> {
   const env = process.env;
   const token = requireProxyToken(env.REEVE_BLE_PROXY_TOKEN, 'REEVE_BLE_PROXY_TOKEN');
+  const transport = readProxyServerTransport(env);
+  const tls = transport.kind === 'tls'
+    ? { certificate: readFileSync(transport.certificatePath, 'utf8'), key: readFileSync(transport.keyPath, 'utf8') }
+    : undefined;
   const port = env.REEVE_BLE_PROXY_PORT === undefined ? DEFAULT_PORT : Number(env.REEVE_BLE_PROXY_PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
     throw new Error(`REEVE_BLE_PROXY_PORT must be a port number, got "${env.REEVE_BLE_PROXY_PORT}"`);
@@ -92,7 +97,6 @@ async function main(): Promise<void> {
     ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
   });
 
-  const tls = readTls(env);
   const service = await serveBleProxy({
     radio,
     token,
@@ -107,6 +111,10 @@ async function main(): Promise<void> {
     adapter: process.env.NOBLE_HCI_DEVICE_ID === undefined ? 'default' : `hci${process.env.NOBLE_HCI_DEVICE_ID}`,
     radio: scanning.state,
   });
+  if (tls === undefined) {
+    log('warn', 'TLS is off (REEVE_BLE_PROXY_TRANSPORT=plain) — the token, the Bluetooth traffic of every commissioning ' +
+      'and the advertisements this proxy hears cross the network in clear', { transport: 'plain' });
+  }
   radioWatch = watchRadioStartup({
     log,
     state: () => scanning.state,
@@ -123,16 +131,6 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
-}
-
-function readTls(env: NodeJS.ProcessEnv): { certificate: string; key: string } | undefined {
-  const certificatePath = env.REEVE_BLE_PROXY_TLS_CERT;
-  const keyPath = env.REEVE_BLE_PROXY_TLS_KEY;
-  if (certificatePath === undefined && keyPath === undefined) return undefined;
-  if (certificatePath === undefined || keyPath === undefined) {
-    throw new Error('REEVE_BLE_PROXY_TLS_CERT and REEVE_BLE_PROXY_TLS_KEY must be set together');
-  }
-  return { certificate: readFileSync(certificatePath, 'utf8'), key: readFileSync(keyPath, 'utf8') };
 }
 
 process.on('uncaughtException', (error: unknown) => {

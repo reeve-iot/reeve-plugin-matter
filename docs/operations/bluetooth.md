@@ -12,7 +12,7 @@ always somewhere else, reached over the network. There are two ways:
 |---|---|---|
 | What crosses the network | GATT operations, over ESPHome's own API | GATT operations, over the proxy's WebSocket protocol |
 | What has to be running | just the board | the proxy, on the machine that holds the dongle |
-| Authentication | the board's Noise key, optional | mandatory shared secret; TLS optional, and can be required |
+| Authentication | the board's Noise key, optional | mandatory shared secret over TLS; plain `ws://` only by explicit choice on both ends |
 | Set up with | `bluetoothSource` = `esphome`, then `esphomeRadioHost` (and `esphomeRadioKey`) | `bluetoothSource` = `bleProxy`, then `bleProxyEndpoint` and `bleProxyToken` |
 
 Neither needs anything on the adapter's node, and neither needs the adapter pinned to a node. A USB dongle on the adapter's own
@@ -154,12 +154,14 @@ cluster, no inbound firewall rule and no ingress.
 
 Run it as a container on the machine with the dongle. The host needs Docker and a running `bluetooth.service` (see below). The image is
 `ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy`, tagged with the release version only (there is no `latest`).
-`deploy/docker-compose.ble-proxy.yml` runs the tag it was released with and builds nothing:
+`deploy/docker-compose.ble-proxy.yml` runs the tag it was released with and builds nothing. The proxy serves TLS and refuses to
+start without a certificate and key, so give it both as described in [TLS with the compose file](#tls-with-the-compose-file):
 
 ```bash
 openssl rand -hex 32 > ble-proxy-token
 REEVE_BLE_PROXY_TOKEN="$(cat ble-proxy-token)" \
-  docker compose -f deploy/docker-compose.ble-proxy.yml up -d
+REEVE_BLE_PROXY_TLS_CERT=/tls/cert.pem REEVE_BLE_PROXY_TLS_KEY=/tls/key.pem \
+  docker compose -f deploy/docker-compose.ble-proxy.yml -f tls.override.yml up -d
 ```
 
 To run another release, change the tag in the file's `image:` line.
@@ -175,7 +177,9 @@ Or from a checkout, if you would rather not run the image:
 ```bash
 cd src/Reeve.Adapters.Matter.Node
 npm ci && npm run build
-REEVE_BLE_PROXY_TOKEN=$(openssl rand -hex 32) node dist/bleProxyMain.js
+REEVE_BLE_PROXY_TOKEN=$(openssl rand -hex 32) \
+REEVE_BLE_PROXY_TLS_CERT=/etc/reeve-ble-proxy/tls/cert.pem REEVE_BLE_PROXY_TLS_KEY=/etc/reeve-ble-proxy/tls/key.pem \
+  node dist/bleProxyMain.js
 ```
 
 | Variable | Meaning |
@@ -184,7 +188,8 @@ REEVE_BLE_PROXY_TOKEN=$(openssl rand -hex 32) node dist/bleProxyMain.js
 | `REEVE_BLE_PROXY_PORT` | Listen port, default `8460` |
 | `REEVE_BLE_PROXY_HOST` | Bind address, default `0.0.0.0` |
 | `REEVE_BLE_PROXY_HCI` | Adapter index. Omit it unless the host has several and you mean one, see below. |
-| `REEVE_BLE_PROXY_TLS_CERT` / `_KEY` | PEM paths inside the container. Both or neither: half-configured TLS is refused rather than silently downgraded. The compose file leaves both unset; see [TLS with the compose file](#tls-with-the-compose-file). |
+| `REEVE_BLE_PROXY_TRANSPORT` | `tls` (the default) or `plain`, in any case. `tls` needs `REEVE_BLE_PROXY_TLS_CERT` and `REEVE_BLE_PROXY_TLS_KEY` and refuses to start without them; it never falls back to plain. `plain` serves `ws://`, logs a warning at every start, and refuses to start if a certificate or key is also set. Anything else refuses to start. |
+| `REEVE_BLE_PROXY_TLS_CERT` / `_KEY` | PEM paths inside the container. Required with the `tls` transport. Both or neither: half-configured TLS is refused rather than silently downgraded. See [TLS with the compose file](#tls-with-the-compose-file). |
 | `REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS` | How long a connection to a device may take before the proxy cancels it at the radio and resumes scanning. Default `15000`, at most `57500` (larger values are lowered, with a warning, so the adapter's own 120 s limit is never passed). It also bounds the wait to hear a device again (see below), so one connect can take twice this. |
 | `REEVE_BLE_PROXY_RADIO_TIMEOUT_MS` | How long the radio has to reach `poweredOn` after start before the proxy logs an error naming the likely causes. Default `10000`. |
 
@@ -196,8 +201,8 @@ The controller on the proxy machine has to have been initialised, so `bluetooth.
 socket and coexists with a running `bluetoothd`. Without `CAP_NET_RAW` and `CAP_NET_ADMIN` it needs `sudo`, as any raw-HCI client
 does.
 
-In the plugin, set `bluetoothSource` to `bleProxy`, `bleProxyEndpoint` to `wss://<that-machine>:8460` (or `ws://` on a network
-you have decided to trust) and `bleProxyToken` to the same value. A private TLS CA goes into the Reeve host setting
+In the plugin, set `bluetoothSource` to `bleProxy`, `bleProxyEndpoint` to `wss://<that-machine>:8460` and `bleProxyToken` to the
+same value. Leave `bleProxyTransport` at `tls`; see [Plain ws://](#plain-ws) for the exception. A private TLS CA goes into the Reeve host setting
 `Tls__TrustedCaCertificates`; restart the host, then redeploy the Matter adapter (on the Manual workload provider, render the
 artifacts again and deploy them). An untrusted proxy certificate shows in Repair as "BLE proxy certificate not trusted".
 
@@ -246,15 +251,18 @@ hold the one GATT connection a commissioner needs.
 - Do not reuse a Reeve credential. The value ends up on whatever machine holds the dongle, which is usually a laptop; it should be
   worth nothing anywhere else.
 - The token travels in the `Authorization` header of the WebSocket upgrade, not in a protocol frame or a query string.
-- TLS is optional. Plain `ws://` to a host that is not loopback is dialled, and the adapter warns at each start: the token then
-  crosses the network in clear, and with it the GATT stream of every commissioning and the advertisements the proxy hears. A LAN
-  you trust with the dongle is a reasonable place for that; the decision is yours.
-- To require TLS, turn on `bleProxyRequireTls`. The adapter then does not dial plain `ws://` to a host that is not loopback. It
-  keeps running without a Bluetooth radio, logs the refusal at `error`, and Repair shows *BLE proxy refused: TLS is required and
-  the address is plain ws://* until the link connects. Give the proxy `REEVE_BLE_PROXY_TLS_CERT` and
-  `REEVE_BLE_PROXY_TLS_KEY` and use `wss://`, or turn the setting off. `wss://` and loopback `ws://` are always dialled.
-- Loopback is judged on the URL's host after normalisation: `localhost`, an address in `127.0.0.0/8` (`127.1` included) or
-  `[::1]`. `localhost.example`, `localhost.`, `foo.localhost`, `0.0.0.0`, `[::]` and `[::ffff:127.0.0.1]` are not loopback.
+- TLS is on by default on both ends. The proxy refuses to start without a certificate and key, and the adapter dials only
+  `wss://`. With `bleProxyTransport` at `tls`, a `ws://` address, loopback included, is not dialled: the adapter keeps running
+  without a Bluetooth radio, logs the refusal at `error`, and Repair shows *BLE proxy refused: TLS is required and the address is
+  plain ws://* until the link connects.
+- The adapter always verifies the proxy's certificate: its chain against the system roots and the host's trusted CA list, and its
+  host name against the address. No setting turns that off, and `NODE_TLS_REJECT_UNAUTHORIZED=0` in the adapter's environment
+  does not either. An untrusted certificate shows in Repair as *BLE proxy certificate not trusted*.
+- Plain `ws://` is an explicit decision on both ends, see [Plain ws://](#plain-ws). The token then crosses the network in clear,
+  and with it the GATT stream of every commissioning and the advertisements the proxy hears.
+- In the adapter's warning about plain `ws://`, loopback is judged on the URL's host after normalisation: `localhost`, an address
+  in `127.0.0.0/8` (`127.1` included) or `[::1]`. `localhost.example`, `localhost.`, `foo.localhost`, `0.0.0.0`, `[::]` and
+  `[::ffff:127.0.0.1]` are not loopback, and the warning says the traffic crosses the network.
 - One client at a time; a second is refused with HTTP 409. There is one radio, and two commissioners driving it would each open
   GATT connections the other does not know about.
 - The client slot is released on silence, not only on `close`. A link that dies without FIN or RST (a sleeping laptop, a Wi-Fi
@@ -281,6 +289,41 @@ REEVE_BLE_PROXY_TOKEN="$(cat ble-proxy-token)" \
 REEVE_BLE_PROXY_TLS_CERT=/tls/cert.pem REEVE_BLE_PROXY_TLS_KEY=/tls/key.pem \
   docker compose -f deploy/docker-compose.ble-proxy.yml -f tls.override.yml up -d
 ```
+
+The certificate must name the host the adapter dials: put the machine's DNS name or IP address from `bleProxyEndpoint` in its
+subject alternative names. Sign it with a CA the adapter trusts. For a private CA, add the CA certificate (not the proxy's own
+certificate) to the Reeve host setting `Tls__TrustedCaCertificates`, restart the host, then redeploy the Matter adapter. One way
+to make both with OpenSSL:
+
+```bash
+mkdir -p /etc/reeve-ble-proxy/tls && cd /etc/reeve-ble-proxy/tls
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+  -subj "/CN=Reeve BLE proxy CA" -keyout ca.key -out ca.pem
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=desk-pc.example.net" \
+  -keyout key.pem -out proxy.csr
+printf 'subjectAltName=DNS:desk-pc.example.net,IP:192.0.2.40\n' > san.ext
+openssl x509 -req -in proxy.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 825 -extfile san.ext -out cert.pem
+chmod 600 key.pem ca.key
+```
+
+Keep `ca.key` off the proxy machine once the certificate is signed. Put `ca.pem` in `Tls__TrustedCaCertificates`.
+
+#### Plain ws://
+
+On a network you trust with the dongle, TLS can be turned off. It takes both ends, so that neither falls back on its own:
+
+- Start the proxy with `REEVE_BLE_PROXY_TRANSPORT=plain` and without `REEVE_BLE_PROXY_TLS_CERT` and `REEVE_BLE_PROXY_TLS_KEY`.
+  It logs `TLS is off` at `warn` on every start.
+- In the plugin, set `bleProxyTransport` to `plain` and `bleProxyEndpoint` to `ws://<that-machine>:8460`. The adapter logs
+  `TLS to the BLE proxy is off` at `warn` on every start.
+
+```bash
+REEVE_BLE_PROXY_TOKEN="$(cat ble-proxy-token)" REEVE_BLE_PROXY_TRANSPORT=plain \
+  docker compose -f deploy/docker-compose.ble-proxy.yml up -d
+```
+
+To go back to TLS, give the proxy a certificate and key, remove `REEVE_BLE_PROXY_TRANSPORT`, and set `bleProxyTransport` back to
+`tls` and the address back to `wss://`.
 
 ### Known limits
 

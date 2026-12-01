@@ -6150,7 +6150,7 @@ public sealed partial class MatterPlugin
         "If the certificate is not trusted, add its CA to Tls__TrustedCaCertificates, restart the host, then redeploy the Matter adapter (on the Manual workload provider, render the artifacts again and deploy them); if it is expired or has the wrong host name, fix the certificate on the device.";
 
     private const string PlaintextBleProxyFixHint =
-        "bleProxyRequireTls is on and bleProxyEndpoint is plain ws:// to a machine other than the adapter's own, so the adapter does not dial it and Bluetooth commissioning is off. Start reeve-ble-proxy with REEVE_BLE_PROXY_TLS_CERT and REEVE_BLE_PROXY_TLS_KEY and change bleProxyEndpoint to wss://, or turn bleProxyRequireTls off to use plain ws:// on a network you trust.";
+        "bleProxyTransport is tls (the default) and bleProxyEndpoint is plain ws://, so the adapter does not dial it and Bluetooth commissioning is off. Start reeve-ble-proxy with REEVE_BLE_PROXY_TLS_CERT and REEVE_BLE_PROXY_TLS_KEY and change bleProxyEndpoint to wss://, or set bleProxyTransport to plain (and REEVE_BLE_PROXY_TRANSPORT=plain on the proxy) to use plain ws:// on a network you trust.";
 
     private const string HostKeyFixHint =
         "The router presented an SSH host key other than the pinned one. If you did not replace the router's host keys, treat this as a possible impersonation; otherwise set threadBorderRouterSshHostKey to the new fingerprint.";

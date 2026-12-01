@@ -301,7 +301,8 @@ public sealed class MatterThreadSourceTests
             Reeve.PluginAbstractions.Repairs.IssueSeverity.Error,
             Arg.Is<string>(message => message.Contains("ws://")),
             Arg.Is<string>(hint => hint.Contains("wss://") && hint.Contains("REEVE_BLE_PROXY_TLS_CERT")
-                && hint.Contains("REEVE_BLE_PROXY_TLS_KEY") && hint.Contains("bleProxyRequireTls")),
+                && hint.Contains("REEVE_BLE_PROXY_TLS_KEY") && hint.Contains("bleProxyTransport")
+                && hint.Contains("REEVE_BLE_PROXY_TRANSPORT=plain") && !hint.Contains("bleProxyRequireTls")),
             Arg.Any<string?>(), Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<CancellationToken>());
         await harness.IssueRegistry.DidNotReceive().RaiseIssueAsync(
             "matter_ble_proxy_certificate_untrusted",

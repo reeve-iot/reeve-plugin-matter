@@ -2,7 +2,7 @@
   "pluginTypeId": "matter",
   "displayName": "Matter",
   "description": "Add Matter devices over Wi-Fi, Ethernet or Thread to Reeve and control them locally.",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "dllAssetName": "Reeve.Plugins.Matter.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input", "output", "onboarding" ],
@@ -59,11 +59,12 @@
           { "name": "MATTER_BLE_SOURCE", "from": "parameter:bluetoothSource" },
           { "name": "MATTER_BLE_PROXY_ENDPOINT", "from": "parameter:bleProxyEndpoint" },
           { "name": "MATTER_BLE_PROXY_TOKEN", "from": "parameter:bleProxyToken" },
-          { "name": "MATTER_BLE_PROXY_REQUIRE_TLS", "from": "parameter:bleProxyRequireTls" },
+          { "name": "MATTER_BLE_PROXY_TRANSPORT", "from": "parameter:bleProxyTransport" },
           { "name": "MATTER_BLE_ESPHOME_HOST", "from": "parameter:esphomeRadioHost" },
           { "name": "MATTER_BLE_ESPHOME_KEY", "from": "parameter:esphomeRadioKey" },
           { "name": "MATTER_LOG_LEVEL", "from": "parameter:matterLogLevel" },
-          { "name": "NODE_OPTIONS", "from": "parameter:nodeOptions" },
+          { "name": "MATTER_MAX_OLD_SPACE_MB", "from": "parameter:maxOldSpaceMb" },
+          { "name": "MATTER_LEGACY_NODE_OPTIONS", "from": "parameter:nodeOptions" },
           { "name": "MATTER_SOFTWARE_UPDATE_CHECK", "from": "parameter:softwareUpdateCheck" }
         ],
         "volumes": [
@@ -239,16 +240,19 @@
             "type": "text",
             "required": false,
             "default": "",
-            "description": "WebSocket address of a machine running reeve-ble-proxy that lends this adapter its radio, e.g. wss://desk-pc.example.net:8460. The adapter refuses to start without it while Reeve-BLE-Proxy is selected. Plain ws:// works, but sends the shared secret and the Bluetooth traffic in clear; 'Require TLS for the proxy' (bleProxyRequireTls) refuses it to any host but localhost, 127.x.x.x or [::1]."
+            "description": "WebSocket address of a machine running reeve-ble-proxy that lends this adapter its radio, e.g. wss://desk-pc.example.net:8460. The adapter refuses to start without it while Reeve-BLE-Proxy is selected. With the transport set to TLS (the default) only wss:// is dialled, and the proxy's certificate must be trusted by the system roots or the host's trusted CA list (Tls__TrustedCaCertificates). A plain ws:// address needs the transport set to Plain."
           },
           {
-            "name": "bleProxyRequireTls",
-            "displayName": "Require TLS for the proxy",
+            "name": "bleProxyTransport",
+            "displayName": "Transport to the proxy",
             "section": "Bluetooth: reeve-ble-proxy",
-            "type": "boolean",
+            "type": "enum",
             "required": false,
-            "default": false,
-            "description": "Off by default: a plain ws:// address is dialled, and for a machine other than the adapter's own the adapter logs a warning, because the shared secret, the Bluetooth traffic of every commissioning and the advertisements the proxy hears then cross the network in clear. Turn this on to refuse that: the adapter does not dial a plain ws:// address that is not localhost, 127.x.x.x or [::1], Bluetooth commissioning stays off, and Repair says why, while everything else keeps working. wss:// and loopback ws:// are always dialled."
+            "default": "tls",
+            "enumValues": [ "tls", "plain" ],
+            "widget": "radio",
+            "enumLabels": { "tls": "TLS (wss://)", "plain": "Plain, unencrypted (ws://)" },
+            "description": "TLS by default: the adapter dials only a wss:// address and verifies the proxy's certificate against the system roots and the host's trusted CA list (Tls__TrustedCaCertificates); an untrusted certificate is never accepted. A plain ws:// address is then not dialled: Bluetooth commissioning stays off and Repair says why, while everything else keeps working. Plain allows ws://, with a warning at every start, because the shared secret, the Bluetooth traffic of every commissioning and the advertisements the proxy hears then cross the network in clear. Choose it only on a network you trust, and start reeve-ble-proxy with REEVE_BLE_PROXY_TRANSPORT=plain too."
           },
           {
             "name": "bleProxyToken",
@@ -298,13 +302,22 @@
             "description": "Benign diagnostics use info. Debug is for one commissioning only: it logs commissioning options, and only the log redactor keeps key material out. The adapter warns on every start while debug is set."
           },
           {
+            "name": "maxOldSpaceMb",
+            "displayName": "Node.js heap limit (MiB)",
+            "section": "Commissioning and diagnostics",
+            "type": "integer",
+            "required": false,
+            "default": 0,
+            "description": "The size of V8's old space in MiB, from 128 to 8192, or 0 (the default) to make it a third of the container memory limit. Any other value refuses to start. Keep it below the workload memory limit."
+          },
+          {
             "name": "nodeOptions",
-            "displayName": "Node.js runtime options",
+            "displayName": "Node.js options (no longer used)",
             "section": "Commissioning and diagnostics",
             "type": "text",
             "required": false,
-            "default": "--max-old-space-size-percentage=33",
-            "description": "Advanced Node.js options. The default sets V8 old space to 33% of the container memory limit."
+            "default": "",
+            "description": "Replaced by the Node.js heap limit; leave it empty. Nothing in it is passed to Node.js. A value of exactly --max-old-space-size=N, with N from 128 to 8192, is still carried over as the heap limit while that is 0, with a warning; anything else is ignored with a warning. A later release removes this field."
           },
           {
             "name": "attestationMode",

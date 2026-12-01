@@ -7,8 +7,9 @@ Building, testing and releasing are in [CONTRIBUTING](../../CONTRIBUTING.md). Th
 A few tests compare two artefacts that must agree, so they read files other than fixtures:
 
 - `test/versionPin.test.ts` and `test/manifestGuards.test.ts` read `Directory.Build.props`, `package.json`, `reeve-plugin.json`
-  and the adapter `Dockerfile` (its `USER` and `ENV NODE_OPTIONS=` lines). Do not rename the `<ReeveContractsVersion>` or
-  `<ReeveAdapterProtocolVersion>` elements, and keep those Dockerfile lines in their form.
+  and the adapter `Dockerfile` (its `USER` and `ENTRYPOINT` lines, and that it sets no `NODE_OPTIONS`). Do not rename the
+  `<ReeveContractsVersion>` or `<ReeveAdapterProtocolVersion>` elements, and keep those Dockerfile lines in their form.
+- `test/bleProxyTls.test.ts` reads every file under `src/` to make sure none switches certificate verification off.
 - `test/e2e/process.e2e.test.ts` reads the module path header that rolldown writes above each module in the bundle it runs, to
   tell matter.js code apart in V8 coverage.
 - `test/measurementClusterCoverage.test.ts` reads the cluster constants and the `IsMappedCluster` switch in

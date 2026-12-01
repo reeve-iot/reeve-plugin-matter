@@ -1,6 +1,6 @@
 services:
   ble-proxy:
-    image: ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy:1.1.0
+    image: ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy:2.0.0
     restart: unless-stopped
 
     network_mode: host
@@ -20,6 +20,9 @@ services:
       - REEVE_BLE_PROXY_PORT=${REEVE_BLE_PROXY_PORT:-8460}
       - REEVE_BLE_PROXY_HOST=${REEVE_BLE_PROXY_HOST:-0.0.0.0}
       - REEVE_BLE_PROXY_HCI
+      # TLS is on by default: mount a certificate and key and pass their paths here (see docs/operations/bluetooth.md).
+      # REEVE_BLE_PROXY_TRANSPORT=plain serves plain ws:// instead; the proxy refuses to start with neither.
+      - REEVE_BLE_PROXY_TRANSPORT
       - REEVE_BLE_PROXY_TLS_CERT
       - REEVE_BLE_PROXY_TLS_KEY
       - REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS

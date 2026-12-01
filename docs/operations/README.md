@@ -70,8 +70,8 @@ so the adapter can finish flushing its store on shutdown. Keep it. The variables
 
 See [bluetooth.md](./bluetooth.md#reeve-ble-proxy-the-radio-stays-where-it-is). In short: run it on the machine with the dongle,
 with host networking (an HCI socket belongs to a network namespace, so a bridged container sees no radio), the two capabilities
-`NET_RAW` and `NET_ADMIN`, a mandatory token, and `restart: unless-stopped`, which it relies on to recover when the dongle
-re-enumerates.
+`NET_RAW` and `NET_ADMIN`, a mandatory token, a TLS certificate and key (or the explicit `REEVE_BLE_PROXY_TRANSPORT=plain`), and
+`restart: unless-stopped`, which it relies on to recover when the dongle re-enumerates.
 
 ## Maintenance actions and repair flows
 

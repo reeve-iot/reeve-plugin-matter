@@ -7,7 +7,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image share one
 
 Each release states the oldest backend it runs on as `minBackendVersion` in its manifest. The floor equals the version of the
 Reeve contract packages the plugin is built against. A backend older than the floor refuses the release at preflight, and an
-automatic update does not apply. Upgrade the backend first. Release 1.0.0 needs Reeve 1.0.0, and release 1.1.0 needs Reeve 1.1.0.
+automatic update does not apply. Upgrade the backend first. Release 1.0.0 needs Reeve 1.0.0, and releases 1.1.0 and 2.0.0 need
+Reeve 1.1.0.
 
 Automatic updates do not cross a major version. A major release is a manual update that you approve; the subscription then
 follows the new major.
@@ -30,6 +31,28 @@ the backend's runtime.
   checkpoint schema only gains optional members, so both directions keep working.
 - A new adapter process re-subscribes every node and reloads vendor packs. Sleepy devices read as
   stale until their next check-in.
+
+## From 1.x to 2.0.0
+
+Release 2.0.0 is a major release, so it is not applied automatically. Before you approve it:
+
+1. **Heap size.** The `nodeOptions` parameter no longer reaches Node.js. If you changed it, set the new `maxOldSpaceMb` parameter
+   instead: the number of MiB from your `--max-old-space-size=N`, or `0` (the default) to keep old space at a third of the
+   container memory limit, as before. Then clear `nodeOptions`. Until you do, a value of exactly `--max-old-space-size=N` (N from
+   128 to 8192) is still used while `maxOldSpaceMb` is `0`, and anything else is ignored; the adapter logs a warning about it at
+   every start. Heap-snapshot and debugger flags can no longer be set through the plugin, see
+   [Heap snapshots](./configuration.md#heap-snapshots).
+2. **BLE proxy TLS.** If you use `reeve-ble-proxy` over plain `ws://`, Bluetooth commissioning stops until you act, because
+   both ends now default to TLS: the 2.0.0 proxy refuses to start without a certificate, and the adapter does not dial `ws://`.
+   `bleProxyRequireTls` is gone; `bleProxyTransport` replaces it and is `tls` whatever the old setting was. Either:
+   - move to TLS: give the proxy a certificate for the name or address in `bleProxyEndpoint` and its key
+     (`REEVE_BLE_PROXY_TLS_CERT`, `REEVE_BLE_PROXY_TLS_KEY`), put a private CA in the host setting `Tls__TrustedCaCertificates`
+     and restart the host, and change `bleProxyEndpoint` to `wss://`
+     (see [TLS with the compose file](./bluetooth.md#tls-with-the-compose-file)); or
+   - keep plain `ws://` on a network you trust: start the proxy with `REEVE_BLE_PROXY_TRANSPORT=plain` and set
+     `bleProxyTransport` to `plain` (see [Plain ws://](./bluetooth.md#plain-ws)).
+
+   A proxy already on `wss://` keeps working; update it to 2.0.0 with its certificate as before.
 
 ## Updating `reeve-ble-proxy`
 

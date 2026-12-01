@@ -40,6 +40,7 @@ An unusable Thread source is not fatal. The adapter still serves every operation
 | `src/thread/` | the Thread source and its border-router clients (REST, proxy, SSH, HTTPS), `ot-ctl` output parsing, dataset validation, the sharing-code read, the heartbeat payload |
 | `src/ble/`, `src/esphome/` | the BLE radio seam, the ESPHome client and the proxy server and link |
 | `src/bleProxyMain.ts` | the `reeve-ble-proxy` entrypoint |
+| `entrypoint.sh`, `src/nodeFlagsMain.ts`, `src/nodeHeap.ts` | the adapter image's entrypoint, which clears `NODE_OPTIONS` and starts Node with the one heap flag `maxOldSpaceMb` decides |
 | `native/reeve-epskc/` | the C++ helper that reads a hub's dataset with its sharing code |
 | `test/` | unit tests and, under `test/e2e/`, end-to-end tests |
 

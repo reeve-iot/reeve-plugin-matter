@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { BootstrapEnvVars, loadConfig } from '../src/config.js';
+import { AUTOMATIC_HEAP_FLAG, decideHeapFlag, LEGACY_NODE_OPTIONS_ENV, MAX_OLD_SPACE_ENV } from '../src/nodeHeap.js';
 
 const MANIFEST = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../reeve-plugin.json', import.meta.url)), 'utf8'),
@@ -260,12 +261,33 @@ describe('the plugin manifest, guarded where a failure can actually block', () =
     });
   });
 
-  it('lets an operator override the image heap setting through the workload parameter', () => {
-    const parameter = workload.parameters.find(p => p.name === 'nodeOptions');
-    expect(parameter?.default).toBe('--max-old-space-size-percentage=33');
-    expect(workload.env.find(entry => entry.name === 'NODE_OPTIONS')?.from).toBe('parameter:nodeOptions');
-    const dockerfile = readFileSync(fileURLToPath(new URL('../Dockerfile', import.meta.url)), 'utf8');
-    expect(/^ENV NODE_OPTIONS=(.+)$/m.exec(dockerfile)?.[1]).toBe(parameter?.default);
+  describe('Node.js options — only a heap size, never flags', () => {
+    it('binds no parameter to a variable Node.js itself reads, such as NODE_OPTIONS', () => {
+      expect(envNames.filter(name => name.startsWith('NODE_'))).toEqual([]);
+    });
+
+    it('offers the heap size as an integer whose default leaves the heap following the container limit', () => {
+      const heap = workload.parameters.find(p => p.name === 'maxOldSpaceMb');
+      expect(heap?.type).toBe('integer');
+      expect(heap?.default).toBe(0);
+      expect(workload.env.find(entry => entry.from === 'parameter:maxOldSpaceMb')?.name).toBe(MAX_OLD_SPACE_ENV);
+      expect(decideHeapFlag({ [MAX_OLD_SPACE_ENV]: String(heap?.default) }).flag).toBe(AUTOMATIC_HEAP_FLAG);
+    });
+
+    it('keeps the 1.x nodeOptions only as a value the entrypoint reads, empty by default', () => {
+      const legacy = workload.parameters.find(p => p.name === 'nodeOptions');
+      expect(legacy?.type).toBe('text');
+      expect(legacy?.default).toBe('');
+      expect(workload.env.filter(entry => entry.from === 'parameter:nodeOptions').map(entry => entry.name))
+        .toEqual([LEGACY_NODE_OPTIONS_ENV]);
+    });
+
+    it('starts the image through the entrypoint, and sets no NODE_OPTIONS in it', () => {
+      const dockerfile = readFileSync(fileURLToPath(new URL('../Dockerfile', import.meta.url)), 'utf8');
+      expect(dockerfile).not.toMatch(/NODE_OPTIONS=--max/);
+      expect(dockerfile).not.toMatch(/^ENV NODE_OPTIONS/m);
+      expect(dockerfile).toMatch(/^ENTRYPOINT \["\/usr\/bin\/tini", "--", "\/app\/entrypoint\.sh"\]$/m);
+    });
   });
 
   it('uses parameter types accepted by the host manifest parser', () => {
@@ -292,23 +314,31 @@ describe('the plugin manifest, guarded where a failure can actually block', () =
       expect(token?.default).toBe('');
     });
 
-    it('ships the TLS requirement in the proxy section and off, so plain ws:// keeps working', () => {
-      const optIn = workload.parameters.find(p => p.name === 'bleProxyRequireTls');
-      expect(optIn?.section).toBe(endpoint?.section);
-      expect(workload.env.find(entry => entry.name === 'MATTER_BLE_PROXY_REQUIRE_TLS')?.from)
-        .toBe('parameter:bleProxyRequireTls');
-      const requireTlsWith = (value: unknown) => {
+    it('ships the transport in the proxy section, at TLS, offering exactly what the adapter accepts', () => {
+      const transport = workload.parameters.find(p => p.name === 'bleProxyTransport');
+      expect(transport?.section).toBe(endpoint?.section);
+      expect(transport?.type).toBe('enum');
+      expect(transport?.default).toBe('tls');
+      expect(workload.env.find(entry => entry.name === 'MATTER_BLE_PROXY_TRANSPORT')?.from)
+        .toBe('parameter:bleProxyTransport');
+      const transportWith = (value: unknown) => {
         const radio = loadConfig({
           ...bootstrap(),
           MATTER_BLE_SOURCE: 'bleProxy',
           MATTER_BLE_PROXY_ENDPOINT: 'ws://192.0.2.20:8460',
           MATTER_BLE_PROXY_TOKEN: 'x'.repeat(64),
-          MATTER_BLE_PROXY_REQUIRE_TLS: String(value),
+          MATTER_BLE_PROXY_TRANSPORT: String(value),
         }).bleRadio;
-        return radio?.kind === 'proxy' ? radio.proxy.requireTls : undefined;
+        return radio?.kind === 'proxy' ? radio.proxy.transport : undefined;
       };
-      expect(requireTlsWith(optIn?.default)).toBe(false);
-      expect(requireTlsWith(true)).toBe(true);
+      expect(transportWith(transport?.default)).toBe('tls');
+      expect(transport?.enumValues?.map(transportWith)).toEqual(transport?.enumValues);
+      expect(Object.keys(transport?.enumLabels ?? {})).toEqual(transport?.enumValues);
+    });
+
+    it('no longer declares the 1.x TLS requirement, whose stored "off" would turn TLS off again', () => {
+      expect(parameterNames).not.toContain('bleProxyRequireTls');
+      expect(envNames).not.toContain('MATTER_BLE_PROXY_REQUIRE_TLS');
     });
   });
 
@@ -372,7 +402,9 @@ describe('the plugin manifest, guarded where a failure can actually block', () =
     loadConfig(recording({ MATTER_MDNS_SCOPE: 'interface', Matter__MdnsNetworkInterface: 'eth0' }));
     loadConfig(recording({ MATTER_MDNS_SCOPE: 'subnet', Matter__MdnsNetworkSubnet: '192.0.2.0/24' }));
 
-    const parameterEnv = workload.env.filter(e => e.from?.startsWith('parameter:') && e.name !== 'NODE_OPTIONS');
+    decideHeapFlag(recording({ [MAX_OLD_SPACE_ENV]: '256', [LEGACY_NODE_OPTIONS_ENV]: '--max-old-space-size=256' }));
+
+    const parameterEnv = workload.env.filter(e => e.from?.startsWith('parameter:'));
 
     const INTERNAL = new Set<string>([
       ...Object.values(BootstrapEnvVars),

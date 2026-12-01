@@ -179,11 +179,20 @@ Run it on the machine with the dongle, then restart the proxy for a fresh noble 
 
 Symptom: Bluetooth commissioning finds no radio; everything else works. The adapter log has `refusing the BLE proxy` at `error`.
 
-Cause: `bleProxyRequireTls` is on and `bleProxyEndpoint` is `ws://` to a host that is not loopback, so the adapter does not dial it.
-`localhost.example` and `127.0.0.1.example` are not loopback.
+Cause: `bleProxyTransport` is `tls`, the default since release 2.0.0, and `bleProxyEndpoint` is `ws://`, so the adapter does not
+dial it. That holds for a loopback address too.
 
-Fix: give the proxy `REEVE_BLE_PROXY_TLS_CERT` and `REEVE_BLE_PROXY_TLS_KEY` and use `wss://`, or turn `bleProxyRequireTls` off to use
-plain `ws://` on a network you trust, then redeploy the adapter. The issue clears when the link connects.
+Fix: give the proxy `REEVE_BLE_PROXY_TLS_CERT` and `REEVE_BLE_PROXY_TLS_KEY` and use `wss://`, or set `bleProxyTransport` to
+`plain` (and `REEVE_BLE_PROXY_TRANSPORT=plain` on the proxy) to use plain `ws://` on a network you trust, then redeploy the
+adapter. The issue clears when the link connects. See [Plain ws://](./operations/bluetooth.md#plain-ws).
+
+### reeve-ble-proxy refuses to start: "the BLE proxy serves TLS by default"
+
+Cause: since release 2.0.0 the proxy serves TLS unless told otherwise, and it was started without `REEVE_BLE_PROXY_TLS_CERT` and
+`REEVE_BLE_PROXY_TLS_KEY`.
+
+Fix: give it a certificate and key, see [TLS with the compose file](./operations/bluetooth.md#tls-with-the-compose-file), or start
+it with `REEVE_BLE_PROXY_TRANSPORT=plain` and set `bleProxyTransport` to `plain` in the plugin.
 
 ### The proxy answers HTTP 409
 

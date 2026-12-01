@@ -43,15 +43,16 @@ are read and validated.
 | `mdnsInterface` | `Matter__MdnsNetworkInterface` | empty | The interface devices are discovered on, for example `eth0`. Required when the scope is `interface`. |
 | `mdnsSubnet` | `Matter__MdnsNetworkSubnet` | empty | An IPv4 or IPv6 CIDR choosing the mDNS interface. Required when the scope is `subnet`. |
 | `bluetoothSource` | `MATTER_BLE_SOURCE` | `none` | Which radio commissions factory-fresh devices: `none`, `bleProxy` or `esphome`. A selected radio without its address refuses to boot. See [bluetooth.md](./bluetooth.md). |
-| `bleProxyEndpoint` | `MATTER_BLE_PROXY_ENDPOINT` | empty | `ws://` or `wss://` address of a `reeve-ble-proxy`. Required when the source is `bleProxy`; anything that is not a `ws://` or `wss://` URL refuses to boot. `ws://` to a host that is not loopback is dialled with a warning, unless `bleProxyRequireTls` is on. See [bluetooth.md](./bluetooth.md#security). |
-| `bleProxyRequireTls` | `MATTER_BLE_PROXY_REQUIRE_TLS` | `false` | When on, `ws://` to a host that is not `localhost`, `127.x.x.x` or `[::1]` is not dialled: the adapter runs without a BLE radio and Repair shows why. `wss://` and loopback `ws://` are always dialled. Read only when the source is `bleProxy`: `true`, `false`, `1` or `0`, in any case; empty is `false`, anything else refuses to boot. |
+| `bleProxyEndpoint` | `MATTER_BLE_PROXY_ENDPOINT` | empty | `wss://` (or, with `bleProxyTransport` = `plain`, `ws://`) address of a `reeve-ble-proxy`. Required when the source is `bleProxy`; anything that is not a `ws://` or `wss://` URL refuses to boot. See [bluetooth.md](./bluetooth.md#security). |
+| `bleProxyTransport` | `MATTER_BLE_PROXY_TRANSPORT` | `tls` | `tls` dials only `wss://` and checks the proxy's certificate against the system roots and the [host's trusted CA list](#tls-trust); nothing turns that check off. A `ws://` address, loopback included, is then not dialled: the adapter runs without a BLE radio and Repair shows why. `plain` is the explicit decision to allow `ws://`; the adapter dials it and warns at every start, and a `wss://` address is still dialled with TLS. Read only when the source is `bleProxy`: `tls` or `plain`, in any case; empty is `tls`, anything else refuses to boot. Replaces `bleProxyRequireTls` of release 1.x, which is no longer read. |
 | `bleProxyToken` | `MATTER_BLE_PROXY_TOKEN` | empty | The proxy's shared secret, at least 32 characters. Required when the source is `bleProxy`. Generate it with `openssl rand -hex 32`. |
 | `esphomeRadioHost` | `MATTER_BLE_ESPHOME_HOST` | empty | `host` or `host:port` of an ESP32 running ESPHome; the port defaults to `6053`. Required when the source is `esphome`. |
 | `esphomeRadioKey` | `MATTER_BLE_ESPHOME_KEY` | empty | The board's own `api: encryption: key:`, copied verbatim. It is the firmware's key, not a Reeve credential. Empty is accepted and leaves the link unauthenticated; the adapter warns once at start and logs `encryption: NONE` on every connection. A key that is not 32 bytes of base64 refuses to boot. |
 | `attestationMode` | `MATTER_ATTESTATION_MODE` | `test` | `test` accepts any device attestation certificate, so uncertified and DIY devices commission. `production` fails closed: PAA trust store, chain and revocation are checked, and the hub needs outbound access. Applies at commissioning only. Case-insensitive; anything else refuses to boot. |
 | `captureReadPayloads` | `MATTER_CAPTURE_READ_PAYLOADS` | `false` | Diagnostic. See [Read-payload capture](#read-payload-capture). Anything but `true`, `false`, `1` or `0` refuses to boot. |
 | `matterLogLevel` | `MATTER_LOG_LEVEL` | `notice` | `debug`, `info`, `notice`, `warn`, `error` or `fatal`. See [Logging](#logging). Anything else refuses to boot. |
-| `nodeOptions` | `NODE_OPTIONS` | `--max-old-space-size-percentage=33` | Node.js options. The default makes V8's old space follow the container memory limit. See [Heap snapshots](#heap-snapshots). |
+| `maxOldSpaceMb` | `MATTER_MAX_OLD_SPACE_MB` | `0` | The size of V8's old space in MiB, from 128 to 8192. `0` makes it a third of the container memory limit (`--max-old-space-size-percentage=33`). Anything else refuses to boot (exit code 78). The image's entrypoint builds the one Node.js flag from it; see [Node.js options](#nodejs-options). |
+| `nodeOptions` | `MATTER_LEGACY_NODE_OPTIONS` | empty | No longer used: nothing in it reaches Node.js. Kept so that a 1.x value can be carried over. Exactly `--max-old-space-size=N` with N from 128 to 8192 is used as the heap size while `maxOldSpaceMb` is `0`, with a warning; anything else is ignored with a warning that names the options but not their values. Clear it. A later release removes it. |
 | `softwareUpdateCheck` | `MATTER_SOFTWARE_UPDATE_CHECK` | `automatic` | `automatic` or `off`. Governs the periodic query to the CSA ledger. `off` stops all background ledger traffic; the per-device check in the "Update device firmware" flow still asks on demand. Anything else refuses to boot, so a typo cannot leave a metered link believed quiet. |
 | `nodeSelector` | none | none | Pins the single replica to a node. Needed when only one node sits on the network the Matter devices are on. |
 
@@ -116,14 +117,24 @@ normalised, so the value decoder can be regression-tested against real devices. 
 200 samples per start, elides values over 512 characters to their length, and never captures OperationalCredentials, NetworkCommissioning
 or ICD Management. It still says which lights are on and what the thermostat is set to, so do not leave it enabled.
 
+## Node.js options
+
+The adapter takes no Node.js options from its configuration. Node applies `NODE_OPTIONS` before any adapter code runs, and
+options such as `--require`, `--import`, `--eval` and `--inspect` run code or open a debugger on the host network, so a
+parameter that reached them would let whoever can edit the workload run code in the adapter. The image starts through
+`/app/entrypoint.sh`, which clears `NODE_OPTIONS`, turns `maxOldSpaceMb` into exactly one flag, `--max-old-space-size=<MiB>` or
+`--max-old-space-size-percentage=33`, checks that it is that flag, and starts `node` with it. The `adapter started` log line
+reports it as `heapFlag`, next to `heapSizeLimitMiB`.
+
 ## Heap snapshots
 
-For a heap snapshot, temporarily raise the workload memory limit to about 1.5 GiB and set `nodeOptions` to
-`--heapsnapshot-near-heap-limit=1 --diagnostic-dir=/tmp --max-old-space-size=256`. Pin old space, because the 33% default scales with the
-raised limit and the snapshot can be OOM-killed mid-write. `--heapsnapshot-signal=SIGUSR2` takes one on demand. `/tmp` is the container's
-writable layer, so copy the snapshot out promptly with `kubectl cp` or `docker cp`, then remove the flags.
-
-Do not put `--inspect` or `--import` in `nodeOptions`: the adapter runs on the host network, so `--inspect=0.0.0.0` exposes an
+Heap-snapshot flags can no longer be set through the plugin. To take a snapshot, run the adapter from
+`deploy/docker-compose.matter.yml` or another standalone deployment you control, raise its memory limit to about 1.5 GiB, and
+override the entrypoint so that `node` itself gets the flags, for example
+`docker run --entrypoint node ... matter-adapter:<version> --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/tmp --max-old-space-size=256 main.mjs`.
+Pin old space, because the 33% default scales with the raised limit and the snapshot can be OOM-killed mid-write.
+`--heapsnapshot-signal=SIGUSR2` takes one on demand. `/tmp` is the container's writable layer, so copy the snapshot out promptly
+with `docker cp`. Never add `--inspect`: the adapter runs on the host network, so `--inspect=0.0.0.0` exposes an
 unauthenticated debugger.
 
 ## Standalone compose

@@ -79,9 +79,10 @@ import { closeControllerStorage, startControllerNode } from './matter/controller
 
 export function adapterStartupDiagnostics(
   heapSizeLimitBytes = getHeapStatistics().heap_size_limit,
-  nodeOptions = process.env.NODE_OPTIONS ?? '',
-): { heapSizeLimitMiB: number; nodeOptions: string } {
-  return { heapSizeLimitMiB: Math.round(heapSizeLimitBytes / 1048576), nodeOptions };
+  execArgv: readonly string[] = process.execArgv,
+): { heapSizeLimitMiB: number; heapFlag: string } {
+  const heapFlag = execArgv.find(argument => argument.startsWith('--max-old-space-size')) ?? 'none';
+  return { heapSizeLimitMiB: Math.round(heapSizeLimitBytes / 1048576), heapFlag };
 }
 
 const SHUTDOWN_FLUSH_BUDGET_MS = 5_000;
