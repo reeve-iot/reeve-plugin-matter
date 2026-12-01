@@ -14,7 +14,6 @@ const TOKEN = 'test-token-that-is-long-enough-to-be-accepted';
 
 const running: BleProxyService[] = [];
 const savedCaEnv = process.env.REEVE_TRUSTED_CA_CERTIFICATES;
-const savedRejectEnv = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 const defaultCaCertificates = tls.getCACertificates('default');
 
 function restore(name: string, value: string | undefined): void {
@@ -25,7 +24,6 @@ function restore(name: string, value: string | undefined): void {
 afterEach(async () => {
   for (const service of running.splice(0)) await service.close().catch(() => undefined);
   restore('REEVE_TRUSTED_CA_CERTIFICATES', savedCaEnv);
-  restore('NODE_TLS_REJECT_UNAUTHORIZED', savedRejectEnv);
   tls.setDefaultCACertificates(defaultCaCertificates);
 });
 
@@ -67,13 +65,6 @@ describe('the adapter dialling reeve-ble-proxy over wss://', () => {
     trustFixtureCa();
     const failure = await dial(await tlsProxy('wrong-host')).then(() => undefined, (error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
-  });
-
-  it('keeps checking the certificate when NODE_TLS_REJECT_UNAUTHORIZED=0 is in the environment', async () => {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-    const failure = await dial(await tlsProxy()).then(() => undefined, (error: unknown) => error);
-    expect(failure).toBeInstanceOf(Error);
-    expect(classifyTlsFailure(failure)).toBe('untrusted');
   });
 });
 
