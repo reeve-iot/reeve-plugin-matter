@@ -104,7 +104,7 @@ and the major versions of .NET and Node are bumped by hand.
 3. Merge to `main`, wait for its CI run to pass, then push the tag `vX.Y.Z`. The tag sets the version of all three artefacts.
 
 The Release workflow (`.github/workflows/release.yml`) runs CI and, at the same time, checks that the `REEVE_PLUGIN_SIGNING_KEY`
-secret holds the Reeve publisher key, packs and signs the plugin once against a placeholder image digest, builds both images
+secret of the GitHub Environment `release` holds the Reeve publisher key, packs and signs the plugin once against a placeholder image digest, builds both images
 natively for amd64 and arm64 and extracts the release notes. Nothing is pushed until all of those have passed. Then it pushes each architecture's image to ghcr by digest and joins them into a multi-architecture index tagged `X.Y.Z` in
 `ghcr.io/reeve-iot/reeve-plugin-matter/matter-adapter` and `ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy`. It stamps the
 digest of the adapter's index and the tag into the manifest, packs the plugin with `reeve-plugindev pack`, signing it under the
@@ -113,3 +113,7 @@ version's `CHANGELOG.md` section as its notes. A version whose plugin artifact i
 tag that holds different per-architecture images fails the run, so do not move a published tag; to correct a bad release, publish
 the next version. A registry answer other than "not found" or "denied" (ghcr answers "denied" for a package that does not exist yet) fails the run instead of being read as "not published". The run also fails when the tag is not on `main` or `deploy/docker-compose.ble-proxy.yml` does not use the proxy image of that version. After a failed
 run, re-run only the failed jobs: a full re-run rebuilds the images, whose digests differ from the ones already tagged.
+
+The jobs that read the signing key run in the GitHub Environment `release`. The key is an environment secret only, with
+no repository-level copy: a maintainer creates the environment once, with the secret and a deployment rule that admits
+only release tags (`v*`), as a tag rule rather than a branch rule, so no other workflow or branch can read the key.
