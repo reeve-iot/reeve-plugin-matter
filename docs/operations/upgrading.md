@@ -40,7 +40,7 @@ Release 2.0.0 is a major release, so it is not applied automatically. Before you
    instead: the number of MiB from your `--max-old-space-size=N`, or `0` (the default) to keep old space at a third of the
    container memory limit, as before. Then clear `nodeOptions`. Until you do, a value of exactly `--max-old-space-size=N` (N from
    128 to 8192) is still used while `maxOldSpaceMb` is `0`, and anything else is ignored; the adapter logs a warning about it at
-   every start. Heap-snapshot and debugger flags can no longer be set through the plugin, see
+   every start. The 1.x default `--max-old-space-size-percentage=33` needs nothing and logs nothing. Heap-snapshot and debugger flags can no longer be set through the plugin, see
    [Heap snapshots](./configuration.md#heap-snapshots).
 2. **BLE proxy TLS.** If you use `reeve-ble-proxy` over plain `ws://`, Bluetooth commissioning stops until you act, because
    both ends now default to TLS: the 2.0.0 proxy refuses to start without a certificate, and the adapter does not dial `ws://`.

@@ -317,7 +317,7 @@
             "type": "text",
             "required": false,
             "default": "",
-            "description": "Replaced by the Node.js heap limit; leave it empty. Nothing in it is passed to Node.js. A value of exactly --max-old-space-size=N, with N from 128 to 8192, is still carried over as the heap limit while that is 0, with a warning; anything else is ignored with a warning. A later release removes this field."
+            "description": "Replaced by the Node.js heap limit; leave it empty. Nothing in it is passed to Node.js. A value of exactly --max-old-space-size=N, with N from 128 to 8192, is still carried over as the heap limit while that is 0, with a warning; the old default --max-old-space-size-percentage=33 is accepted silently; anything else is ignored with a warning. A later release removes this field."
           },
           {
             "name": "attestationMode",

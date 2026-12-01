@@ -15,7 +15,7 @@ const ALLOWED_FLAG = /^(--max-old-space-size=\d+|--max-old-space-size-percentage
 
 describe('the heap size the entrypoint starts Node with', () => {
   describe('maxOldSpaceMb', () => {
-    it.each([undefined, '', '  ', '0'])('follows the container memory limit when it is %j', value => {
+    it.each([undefined, '', '  ', '0', '000'])('follows the container memory limit when it is %j', value => {
       const env = value === undefined ? {} : { [MAX_OLD_SPACE_ENV]: value };
       expect(decideHeapFlag(env)).toEqual({ flag: AUTOMATIC_HEAP_FLAG, source: 'automatic', warnings: [] });
     });

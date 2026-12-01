@@ -114,9 +114,14 @@ describe('the adapter image entrypoint', () => {
     `--import=${'PLANTED_URL'}`,
     `--max-old-space-size=256 --require=${'PLANTED'}`,
     '--inspect=0.0.0.0:9229',
-    '--max-old-space-size=256 $(touch PLANTED)',
-  ])('never passes the old nodeOptions %j to Node, and warns', async template => {
-    const value = template.replaceAll('PLANTED_URL', pathToFileURL(planted).href).replaceAll('PLANTED', planted);
+    '--max-old-space-size=256 $(touch MARKER)',
+    '--max-old-space-size=256`touch MARKER`',
+    '--max-old-space-size=256; touch MARKER',
+  ])('never passes the old nodeOptions %j to Node or a shell, and warns', async template => {
+    const value = template
+      .replaceAll('PLANTED_URL', pathToFileURL(planted).href)
+      .replaceAll('PLANTED', planted)
+      .replaceAll('MARKER', marker);
     const ran = await start({ MATTER_LEGACY_NODE_OPTIONS: value });
     expect(ran.code).toBe(0);
     expect(ran.started?.planted).toBe(false);
@@ -124,6 +129,7 @@ describe('the adapter image entrypoint', () => {
     expect(ran.started?.execArgv).toEqual(['--max-old-space-size-percentage=33']);
     expect(ran.stderr).toMatch(/"level":"warn".*nodeOptions is no longer passed to Node\.js/);
     expect(ran.stderr).not.toContain(planted);
+    expect(ran.stderr).not.toContain(marker);
   });
 
   it('carries a stored --max-old-space-size=N over from the old nodeOptions', async () => {

@@ -24,6 +24,10 @@ async function main(): Promise<void> {
   const env = process.env;
   const token = requireProxyToken(env.REEVE_BLE_PROXY_TOKEN, 'REEVE_BLE_PROXY_TOKEN');
   const transport = readProxyServerTransport(env);
+  if (transport.kind === 'plain') {
+    log('warn', 'TLS is off (REEVE_BLE_PROXY_TRANSPORT=plain) — the token, the Bluetooth traffic of every commissioning ' +
+      'and the advertisements this proxy hears cross the network in clear', { transport: 'plain' });
+  }
   const tls = transport.kind === 'tls'
     ? { certificate: readFileSync(transport.certificatePath, 'utf8'), key: readFileSync(transport.keyPath, 'utf8') }
     : undefined;
@@ -111,10 +115,7 @@ async function main(): Promise<void> {
     adapter: process.env.NOBLE_HCI_DEVICE_ID === undefined ? 'default' : `hci${process.env.NOBLE_HCI_DEVICE_ID}`,
     radio: scanning.state,
   });
-  if (tls === undefined) {
-    log('warn', 'TLS is off (REEVE_BLE_PROXY_TRANSPORT=plain) — the token, the Bluetooth traffic of every commissioning ' +
-      'and the advertisements this proxy hears cross the network in clear', { transport: 'plain' });
-  }
+
   radioWatch = watchRadioStartup({
     log,
     state: () => scanning.state,

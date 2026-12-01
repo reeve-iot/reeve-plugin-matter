@@ -14,8 +14,9 @@ approve it by hand. It needs Reeve 1.1.0 or later, like 1.1.0.
 - **`nodeOptions` no longer reaches Node.js.** If you changed it, set the new `maxOldSpaceMb` parameter to the MiB of your
   `--max-old-space-size=N` (or leave it at `0` to keep old space at a third of the container memory limit, as before) and clear
   `nodeOptions`. Until you do, a value of exactly `--max-old-space-size=N` with N from 128 to 8192 is carried over while
-  `maxOldSpaceMb` is `0`, and anything else is ignored; either way the adapter warns at every start. A later release removes
-  `nodeOptions`.
+  `maxOldSpaceMb` is `0`, and anything else is ignored; either way the adapter warns at every start. The 1.x default,
+  `--max-old-space-size-percentage=33`, means the same as `maxOldSpaceMb` = `0` and is accepted without a warning. A later
+  release removes `nodeOptions`.
 - **`reeve-ble-proxy` over plain `ws://` stops until you choose.** Both ends now default to TLS. Either give the proxy a
   certificate and key (`REEVE_BLE_PROXY_TLS_CERT`, `REEVE_BLE_PROXY_TLS_KEY`) whose subject alternative names hold the host in
   `bleProxyEndpoint`, add a private CA to the host setting `Tls__TrustedCaCertificates` (then restart the host and redeploy the

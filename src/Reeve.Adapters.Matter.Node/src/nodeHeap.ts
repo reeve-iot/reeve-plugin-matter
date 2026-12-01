@@ -49,7 +49,7 @@ export function heapFlagFor(megabytes: number): string {
 
 function configuredMegabytes(env: NodeJS.ProcessEnv): number | undefined {
   const raw = env[MAX_OLD_SPACE_ENV]?.trim() ?? '';
-  if (raw === '' || raw === '0') return undefined;
+  if (/^0*$/.test(raw)) return undefined;
   const parsed = /^\d{1,6}$/.test(raw) ? Number(raw) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed < MIN_OLD_SPACE_MB || parsed > MAX_OLD_SPACE_MB) {
     throw new HeapConfigError(

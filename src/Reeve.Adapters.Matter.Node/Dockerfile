@@ -57,8 +57,11 @@ RUN printf '\n## Operating system packages\n\nThe operating system packages of t
 RUN node main.mjs; result=$?; test "$result" -eq 78 && echo "bundle refuses an empty config"
 RUN NODE_OPTIONS=--require=/nonexistent MATTER_LEGACY_NODE_OPTIONS=--require=/nonexistent ./entrypoint.sh; \
     result=$?; test "$result" -eq 78 && echo "the entrypoint passes no Node options from the environment"
-RUN MATTER_MAX_OLD_SPACE_MB=64 ./entrypoint.sh; result=$?; test "$result" -eq 78 \
- && echo "the entrypoint refuses an old space below the minimum"
+RUN test "$(MATTER_MAX_OLD_SPACE_MB=256 node node-flags.mjs)" = "--max-old-space-size=256" \
+ && test "$(MATTER_LEGACY_NODE_OPTIONS=--require=/nonexistent node node-flags.mjs 2>/dev/null)" = "--max-old-space-size-percentage=33" \
+ && echo "the bundled launcher builds the heap flag from maxOldSpaceMb alone"
+RUN out="$(MATTER_MAX_OLD_SPACE_MB=64 ./entrypoint.sh 2>&1)"; result=$?; test "$result" -eq 78 \
+ && printf '%s\n' "$out" | grep -q 'maxOldSpaceMb' && echo "the entrypoint refuses an old space below the minimum"
 RUN node --input-type=module -e "import { createRequire } from 'node:module'; const ssh2 = createRequire('file:///app/main.mjs')('ssh2'); ssh2.utils.parseKey; new ssh2.Client().end()" \
  && echo "ssh2 resolves beside the bundle"
 
