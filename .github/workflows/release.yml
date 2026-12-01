@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Check the tag is on main
@@ -57,8 +57,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - id: version
@@ -86,15 +86,15 @@ jobs:
           - name: reeve-ble-proxy
             dockerfile: Dockerfile.ble-proxy
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - id: version
         run: |
           set -euo pipefail
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/image"
       - name: Build natively to an OCI layout
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: src/Reeve.Adapters.Matter.Node
           file: src/Reeve.Adapters.Matter.Node/${{ matrix.dockerfile }}
@@ -114,7 +114,7 @@ jobs:
           tar -xf "$RUNNER_TEMP/image/image.tar" -C "$RUNNER_TEMP/layout"
           jq -e '.manifests | length == 1' "$RUNNER_TEMP/layout/index.json" > /dev/null
           jq -r '.manifests[0].digest' "$RUNNER_TEMP/layout/index.json" | grep -E '^sha256:[0-9a-f]{64}$'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: image-${{ matrix.name }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/image/
@@ -127,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Extract the CHANGELOG section
         run: |
           set -euo pipefail
@@ -141,7 +141,7 @@ jobs:
           ' CHANGELOG.md > notes/notes.md
           [ -n "$(tr -d '[:space:]' < notes/notes.md)" ] || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
           grep -Fq "reeve-ble-proxy:$version" deploy/docker-compose.ble-proxy.yml || { echo "deploy/docker-compose.ble-proxy.yml does not use the reeve-ble-proxy:$version image"; exit 1; }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: notes
           path: notes/notes.md
@@ -161,13 +161,13 @@ jobs:
       adapter-digest: ${{ steps.push.outputs.adapter_digest }}
       proxy-digest: ${{ steps.push.outputs.proxy_digest }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: image-*
           path: images
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -244,8 +244,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - id: version
@@ -261,7 +261,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           cp "$RUNNER_TEMP/pack-out/reeve-plugin.json" "$RUNNER_TEMP/pack-out/layer.tar" dist/
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dist
           path: dist/
@@ -278,12 +278,12 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
           path: dist
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -330,7 +330,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: notes
           path: notes
