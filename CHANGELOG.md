@@ -6,7 +6,15 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [1.1.0] - 2026-12-01
 
-Security fixes from an audit of the plugin, the adapter and the proxy. It still needs Reeve 1.0.0 or later.
+Security fixes from an audit of the plugin, the adapter and the proxy, built against the Reeve 1.1.0 SDK. It needs Reeve 1.1.0
+or later.
+
+### Changed
+
+- Built against the Reeve 1.1.0 SDK: `Reeve.PluginAbstractions`, `Reeve.Adapters.Protocol` and `@reeve-iot/workload-client`
+  1.1.0. `minBackendVersion` rises to 1.1.0, so a Reeve 1.0.x backend refuses this release; upgrade the backend first.
+- The release is packed and signed with `Reeve.PluginDev` 1.1.0, whose signature covers every file of the build (the
+  `reeve-build-v1` digest that Reeve 1.1.0 verifies), not only the entry assembly.
 
 ### Security
 

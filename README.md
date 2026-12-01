@@ -36,7 +36,7 @@ session and the plugin keeps it in Reeve's object storage, so rescheduling or re
 
 ## Requirements
 
-- Reeve 1.0.0 or later.
+- Reeve 1.1.0 or later (release 1.0.0 of the plugin runs on Reeve 1.0.0).
 - A workload provider (for example Docker or Kubernetes) that can run a `linux/amd64` or `linux/arm64` container on the host network with multicast and
   IPv6. The adapter needs no capability, device or root: it runs as user 1000 and asks only for `fsGroup: 1000` on its volume.
 - For Thread devices, a Thread border router of your own.

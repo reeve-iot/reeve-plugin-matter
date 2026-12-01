@@ -7,9 +7,9 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
-    <ReeveContractsVersion>1.0.0</ReeveContractsVersion>
+    <ReeveContractsVersion>1.1.0</ReeveContractsVersion>
 
-    <ReeveAdapterProtocolVersion>1.0.0</ReeveAdapterProtocolVersion>
+    <ReeveAdapterProtocolVersion>1.1.0</ReeveAdapterProtocolVersion>
 
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>

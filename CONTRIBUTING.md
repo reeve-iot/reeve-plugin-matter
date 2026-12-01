@@ -38,7 +38,7 @@ How the adapter is bundled, and how the third-party notices of the images are ge
 To pack the plugin, install the `Reeve.PluginDev` tool and run it against the manifest:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.0.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.1.0 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```
