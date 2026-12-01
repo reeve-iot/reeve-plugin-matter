@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
@@ -11,6 +11,7 @@ import {
 } from '../src/protocol/matterSessionFrames.js';
 import {
   EMPTY_GUID,
+  MAX_INFLATED_STORE_BYTES,
   MatterKvConflictError,
   MatterKvRpc,
   MatterKvTransientError,
@@ -119,6 +120,26 @@ describe('MatterKvRpc', () => {
     const plain = h.rpc.load();
     h.reply({ success: true, generation: 2, store: Buffer.from(store).toString('base64') });
     expect((await plain).store).toEqual(store);
+  });
+
+  it('refuses a loaded store that inflates past the cap instead of running out of memory', async () => {
+    const h = harness();
+    const bomb = gzipSync(Buffer.alloc(MAX_INFLATED_STORE_BYTES + 1));
+    expect(bomb.byteLength).toBeLessThan(1024 * 1024);
+
+    const load = h.rpc.load();
+    h.reply({ success: true, generation: 2, store: bomb.toString('base64') });
+
+    await expect(load).rejects.toThrow();
+  });
+
+  it('refuses a save larger than a load accepts, without sending it', async () => {
+    const h = harness();
+
+    await expect(h.rpc.save(1, new Uint8Array(MAX_INFLATED_STORE_BYTES + 1))).rejects.toBeInstanceOf(
+      MatterKvUnavailableError,
+    );
+    expect(h.sent).toEqual([]);
   });
 
   it('refuses a save whose frame the gateway would close the session on, without sending it', async () => {

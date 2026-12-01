@@ -253,6 +253,50 @@ public sealed class MatterBorderRouterViewTests
             .And.Contain("unnamed").And.Contain("`unknown`");
     }
 
+    [Fact]
+    public async Task A_frame_with_a_null_router_or_null_addresses_reaches_the_plugin_without_throwing()
+    {
+        var harness = MatterStateHarness.Create();
+        const string Frame = """
+            {"isOnline":false,"source":"none","timestamp":"2026-09-30T09:00:00Z",
+             "borderRouters":[{"instanceName":"Hub","extendedAddress":"0000000000000001","extendedPanId":"dead00beef00cafe","addresses":null},
+                              null]}
+            """;
+
+        var twice = async () =>
+        {
+            await harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.ThreadStatus, Frame);
+            await harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.ThreadStatus, Frame);
+        };
+
+        await twice.Should().NotThrowAsync("the second frame is compared with the first, router by router");
+    }
+
+    [Fact]
+    public void Null_routers_are_dropped_and_null_addresses_defaulted_before_anything_reads_them()
+    {
+        var status = JsonSerializer.Deserialize<MatterThreadStatusEvent>("""
+            {"isOnline":false,"source":"none","timestamp":"2026-09-30T09:00:00Z",
+             "borderRouters":[null,{"extendedAddress":"0000000000000001","extendedPanId":"dead00beef00cafe","addresses":null}]}
+            """, MatterAdapterSessionFrames.PayloadOptions);
+
+        var cleaned = MatterPlugin.WithoutNullBorderRouters(status);
+
+        cleaned!.BorderRouters.Should().ContainSingle().Which.Addresses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_reachability_frame_with_a_null_node_reaches_the_plugin_without_throwing()
+    {
+        var harness = MatterStateHarness.Create();
+
+        var deliver = () => harness.Plugin.IngestAdapterDataFrameAsync(
+            MatterAdapterSessionFrames.DataKinds.NodeReachability,
+            """{"nodes":[null,{"nodeId":1,"addressCount":1,"isReachable":true}],"timestamp":"2026-09-30T09:00:00Z"}""");
+
+        await deliver.Should().NotThrowAsync();
+    }
+
     private static Task DeliverAsync(MatterStateHarness harness, MatterThreadStatusEvent evt) =>
         harness.Plugin.IngestAdapterDataFrameAsync(
             MatterAdapterSessionFrames.DataKinds.ThreadStatus,

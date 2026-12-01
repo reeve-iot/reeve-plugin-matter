@@ -2,6 +2,7 @@ import type { LogSink } from '../matter/environment.js';
 import type { ProxyRadio } from './ProxyRadio.js';
 import { normalizeBleUuid, type ProxyRadioState } from './proxyProtocol.js';
 import { radioFaultHint } from './radioFault.js';
+import { rememberRecent } from './recentAddresses.js';
 
 export interface NobleCharacteristicLike {
   readonly uuid: string;
@@ -99,7 +100,7 @@ export class NobleProxyRadio implements ProxyRadio {
     this.#radioReadyGraceMs = options.radioReadyGraceMs ?? RADIO_READY_GRACE_MS;
     this.#state = options.initialState ?? 'unknown';
     this.#client.setDiscoveryCallback((peripheral, serviceData) => {
-      this.#known.set(peripheral.address, { peripheral, generation: this.#client.scanGeneration });
+      rememberRecent(this.#known, peripheral.address, { peripheral, generation: this.#client.scanGeneration });
       for (const wake of [...(this.#sightingWaiters.get(peripheral.address) ?? [])]) wake();
       this.#discovered?.(peripheral.address, serviceData);
     });
@@ -235,7 +236,11 @@ export class NobleProxyRadio implements ProxyRadio {
           `no such peripheral ${address} — not heard again since the scan started (waited ${Date.now() - started} ms)`,
         );
       }
-      return this.#known.get(address)!.peripheral;
+      const heardAgain = this.#known.get(address);
+      if (heardAgain === undefined) {
+        throw new Error(`no such peripheral ${address} — it was forgotten while waiting to hear it again`);
+      }
+      return heardAgain.peripheral;
     } finally {
       if (borrowed && !this.#scanWanted) await this.#client.stopScanning().catch(() => undefined);
     }

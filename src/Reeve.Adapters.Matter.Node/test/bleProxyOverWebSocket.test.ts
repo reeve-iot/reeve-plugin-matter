@@ -5,7 +5,8 @@ import { BleScanner } from '@matter/protocol';
 import { BleProxyLink } from '../src/ble/BleProxyLink.js';
 import { LinkProxyRadio } from '../src/ble/LinkProxyRadio.js';
 import { ReeveBleProxy } from '../src/ble/ReeveBleProxy.js';
-import { connectBleProxy, serveBleProxy, type BleProxyService } from '../src/ble/webSocketProxy.js';
+import { connectBleProxy, MAX_PROXY_MESSAGE_BYTES, serveBleProxy, type BleProxyService } from '../src/ble/webSocketProxy.js';
+import { connect as connectTcp } from 'node:net';
 import { FakeGattRadio } from './support/fakeGattRadio.js';
 
 const DEVICE = 'aa:bb:cc:dd:ee:ff';
@@ -122,6 +123,44 @@ describe('the BLE proxy refuses what it should', () => {
     });
 
     expect(outcome).toBe('http 401');
+  });
+
+  it('answers a plain HTTP request and closes it, so a client cannot park sockets without a token', async () => {
+    const service = await proxyOn(new FakeGattRadio([DEVICE]));
+
+    const answer = await new Promise<{ text: string; closed: boolean }>((resolve, reject) => {
+      const socket = connectTcp(service.port, '127.0.0.1', () => {
+        socket.write('GET / HTTP/1.1\r\nHost: proxy\r\n\r\n');
+      });
+      let text = '';
+      socket.on('data', chunk => (text += chunk.toString('latin1')));
+      socket.once('close', () => resolve({ text, closed: true }));
+      socket.once('error', reject);
+      setTimeout(() => {
+        socket.destroy();
+        resolve({ text, closed: false });
+      }, 3_000).unref();
+    });
+
+    expect(answer.text).toMatch(/^HTTP\/1\.1 426 /);
+    expect(answer.closed).toBe(true);
+  });
+
+  it('drops a client that sends a message larger than the proxy accepts', async () => {
+    const service = await proxyOn(new FakeGattRadio([DEVICE]));
+    const { WebSocket } = await import('ws');
+    const client = new WebSocket(`ws://127.0.0.1:${service.port}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    await new Promise<void>((resolve, reject) => {
+      client.once('open', () => resolve());
+      client.once('error', reject);
+    });
+
+    const code = await new Promise<number>(resolve => {
+      client.once('close', closeCode => resolve(closeCode));
+      client.send('x'.repeat(MAX_PROXY_MESSAGE_BYTES + 1));
+    });
+
+    expect(code).toBe(1009);
   });
 
   it('refuses a second client, because there is only one radio', async () => {

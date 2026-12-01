@@ -4,6 +4,8 @@
     "config:recommended",
     ":semanticCommits",
     ":separateMultipleMajorReleases",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests",
     "github>reeve-iot/reeve:renovate-licenses"
   ],
   "dependencyDashboard": false,

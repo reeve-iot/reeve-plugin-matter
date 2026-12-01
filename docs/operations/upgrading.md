@@ -7,7 +7,7 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image share one
 
 Each release states the oldest backend it runs on as `minBackendVersion` in its manifest. The floor equals the version of the
 Reeve contract packages the plugin is built against. A backend older than the floor refuses the release at preflight, and an
-automatic update does not apply. Upgrade the backend first. Release 1.0.0 needs Reeve 1.0.0.
+automatic update does not apply. Upgrade the backend first. Releases 1.0.0 and 1.1.0 need Reeve 1.0.0 or later.
 
 Automatic updates do not cross a major version. A major release is a manual update that you approve; the subscription then
 follows the new major.

@@ -82,6 +82,22 @@ describe('ReeveKvStorageDriver', () => {
     );
   });
 
+  it('says a corrupt store is unreadable without quoting the text around the fault, which is key material', async () => {
+    const rpc = fakeRpc();
+    rpc.stored = new TextEncoder().encode('{"schema":1,"namespaces":{"k":"00112233445566778899aabbccddeeff",@}}');
+    rpc.generation = 1;
+    const store = new ReeveKvStore({ rpc, commitDelayMs: 5 });
+
+    const failure = await store.load().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(StorageError);
+    expect(String(failure)).toContain('not readable');
+    expect(String(failure)).not.toMatch(/[0-9a-f]{6}/);
+  });
+
   it('survives a commit that throws — the chain must not stay rejected', async () => {
     const rpc = fakeRpc();
     const log = vi.fn();

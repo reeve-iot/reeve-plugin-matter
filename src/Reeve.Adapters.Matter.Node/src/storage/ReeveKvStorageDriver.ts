@@ -411,7 +411,9 @@ function decodeEnvelope(bytes: Uint8Array): PersistedEnvelope {
   try {
     parsed = fromJson(new TextDecoder().decode(bytes));
   } catch (error) {
-    throw new StorageError(`The persisted Matter store is not readable: ${String(error)}`);
+    // Only the error's kind: a JSON parser quotes the text around the fault, and that text is key material.
+    const kind = error instanceof Error ? error.name : 'unknown error';
+    throw new StorageError(`The persisted Matter store is not readable (${kind}).`);
   }
   if (typeof parsed !== 'object' || parsed === null) {
     throw new StorageError('The persisted Matter store is not an object.');

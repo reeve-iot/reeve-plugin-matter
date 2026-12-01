@@ -176,6 +176,50 @@ describe('installLogBridge — the level an operator can now choose', () => {
     expect(lines.find(line => line.message.includes('Some other warning'))?.level).toBe('warn');
   });
 
+  it('withholds the fields of every Invoke and Write matter.js logs, named or raw', () => {
+    installLogBridge(sink, 'info');
+    lines.length = 0;
+
+    const logger = Logger.get('ClientInteraction');
+    logger.info('Invoke', '»', '0.networkCommissioning.addOrUpdateWiFiNetwork with ssid: 686f6d65 credentials: 68756e7465723270617373');
+    logger.info('Write', '»', { attributes: [{ value: '313233343536' }] });
+    Logger.get('InteractionServer').info('Invoke (final)', 'doorLock.setCredential credentialData: 31323334');
+    logger.info('Read', '»', 'basicInformation.vendorName');
+
+    const text = lines.map(line => line.message).join('\n');
+    expect(text).not.toContain('68756e7465723270617373');
+    expect(text).not.toContain('313233343536');
+    expect(text).not.toContain('31323334');
+    expect(text).toContain('ClientInteraction Invoke (its paths and fields are withheld');
+    expect(text).toContain('ClientInteraction Write (its paths and fields are withheld');
+    expect(text).toContain('InteractionServer Invoke (final) (its paths and fields are withheld');
+    expect(text).toContain('basicInformation.vendorName');
+  });
+
+  it('withholds a command line matter.js logs lazily, and a written attribute value', () => {
+    installLogBridge(sink, 'debug');
+    lines.length = 0;
+
+    Logger.get('InteractionServer').info(() => ['Write', '«', 'networkCommissioning.wiFi value: 68756e74657232']);
+    Logger.get('AttributeWriteResponse').debug(() => 'Writing attribute 0/accessControl/acl=[{"secret":"68756e74657232"}]');
+    Logger.get('InteractionServer').info(() => ['Read', '«', 'basicInformation.vendorName']);
+
+    const text = lines.map(line => line.message).join('\n');
+    expect(text).not.toContain('68756e74657232');
+    expect(text).toContain('InteractionServer Write (its paths and fields are withheld');
+    expect(text).toContain('AttributeWriteResponse Writing attribute (its path and value are withheld');
+    expect(text).toContain('basicInformation.vendorName');
+  });
+
+  it('leaves lines that only start like a command alone', () => {
+    installLogBridge(sink, 'debug');
+    lines.length = 0;
+
+    Logger.get('ClientInteraction').debug('Invoke request for timed interaction on', 'exchange 7');
+
+    expect(lines.map(line => line.message).join('\n')).toContain('Invoke request for timed interaction on');
+  });
+
   it('says nothing at INFO or quieter, so an ordinary boot gains no new line', () => {
     for (const name of ['info', 'notice', 'warn', 'error', 'fatal'] as const) {
       lines.length = 0;
