@@ -54,6 +54,9 @@ function keepAlive(socket: WebSocket, intervalMs: number, onSilent: () => void):
 export async function connectBleProxy(options: ConnectBleProxyOptions): Promise<ProxySocket> {
   const socket = new WebSocket(options.endpoint, {
     headers: { Authorization: `Bearer ${options.token}` },
+    // Explicit, so that NODE_TLS_REJECT_UNAUTHORIZED=0 in the environment cannot turn certificate checks off: Node only
+    // reads that variable when the option is left out. A private CA belongs in Tls__TrustedCaCertificates instead.
+    rejectUnauthorized: true,
     handshakeTimeout: options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS,
     maxPayload: MAX_PROXY_MESSAGE_BYTES,
   });

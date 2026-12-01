@@ -26,8 +26,11 @@ Security fixes go into the newest release. Upgrade to it before reporting a prob
   proxy header value are secret parameters and are never logged or reported in a status.
 - The ot-br-posix REST API has no authentication and accepts writes. Exposing it on a network lets anyone on that network read
   the Thread network key, so expose it only on a network you trust, or use the reverse-proxy or SSH source.
-- `reeve-ble-proxy` requires a shared secret of at least 32 characters. Without TLS, that secret and the Bluetooth traffic cross
-  the network in clear; `bleProxyRequireTls` makes the adapter refuse that.
+- `reeve-ble-proxy` requires a shared secret of at least 32 characters. The link is TLS by default on both ends and the adapter
+  always verifies the proxy's certificate. Plain `ws://`, which sends that secret and the Bluetooth traffic in clear, needs
+  `REEVE_BLE_PROXY_TRANSPORT=plain` on the proxy and `bleProxyTransport` = `plain` in the plugin.
+- The adapter passes no operator-supplied options to Node.js. Its heap size is the integer `maxOldSpaceMb`; `NODE_OPTIONS` is
+  cleared by the image's entrypoint.
 - Vendor packs are data, not code. A pack can only teach the plugin how to read and write clusters of one manufacturer.
 - Device attestation defaults to `test`, which accepts any attestation certificate so that uncertified devices commission. Set
   `attestationMode` to `production` to verify devices against the CSA ledger.

@@ -275,7 +275,8 @@ describe('the mDNS interface the adapter actually binds', () => {
     expect(started['mdnsNetworkInterface']).toBe('eth0.10');
     expect(started['heapSizeLimitMiB']).toEqual(expect.any(Number));
     expect(started['heapSizeLimitMiB']).toBeGreaterThan(0);
-    expect(started['nodeOptions']).toEqual(expect.any(String));
+    expect(started['heapFlag']).toEqual(expect.any(String));
+    expect(started['nodeOptions']).toBeUndefined();
   });
 
   it('reports the interface resolved from the subnet, not the raw env field', async () => {

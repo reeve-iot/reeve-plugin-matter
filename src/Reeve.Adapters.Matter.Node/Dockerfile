@@ -18,6 +18,7 @@ COPY src ./src
 RUN npm run bundle
 RUN mkdir -p /runtime \
  && cp bundle/main.mjs /runtime/main.mjs \
+ && cp bundle/node-flags.mjs /runtime/node-flags.mjs \
  && npm query '#ssh2, #ssh2 *' \
   | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).map(n => n.location).join('\\n')" \
   | xargs cp -a --parents -t /runtime
@@ -48,12 +49,19 @@ RUN --mount=type=bind,from=repo,source=tools/third-party-notices/os-packages.sh,
 ARG APP_VERSION=0.0.0
 ENV REEVE_APP_VERSION=${APP_VERSION}
 ENV NODE_ENV=production
-ENV NODE_OPTIONS=--max-old-space-size-percentage=33
 
 WORKDIR /app
 COPY --from=builder /runtime/ ./
+COPY --chmod=0755 entrypoint.sh ./entrypoint.sh
 RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
 RUN node main.mjs; result=$?; test "$result" -eq 78 && echo "bundle refuses an empty config"
+RUN NODE_OPTIONS=--require=/nonexistent MATTER_LEGACY_NODE_OPTIONS=--require=/nonexistent ./entrypoint.sh; \
+    result=$?; test "$result" -eq 78 && echo "the entrypoint passes no Node options from the environment"
+RUN test "$(MATTER_MAX_OLD_SPACE_MB=256 node node-flags.mjs)" = "--max-old-space-size=256" \
+ && test "$(MATTER_LEGACY_NODE_OPTIONS=--require=/nonexistent node node-flags.mjs 2>/dev/null)" = "--max-old-space-size-percentage=33" \
+ && echo "the bundled launcher builds the heap flag from maxOldSpaceMb alone"
+RUN out="$(MATTER_MAX_OLD_SPACE_MB=64 ./entrypoint.sh 2>&1)"; result=$?; test "$result" -eq 78 \
+ && printf '%s\n' "$out" | grep -q 'maxOldSpaceMb' && echo "the entrypoint refuses an old space below the minimum"
 RUN node --input-type=module -e "import { createRequire } from 'node:module'; const ssh2 = createRequire('file:///app/main.mjs')('ssh2'); ssh2.utils.parseKey; new ssh2.Client().end()" \
  && echo "ssh2 resolves beside the bundle"
 
@@ -77,4 +85,4 @@ RUN --mount=type=bind,from=epskc-builder,source=/out,target=/tmp/epskc \
 COPY native/reeve-epskc/THIRD-PARTY-NOTICES.md /usr/share/doc/reeve-epskc/THIRD-PARTY-NOTICES.md
 USER 1000:1000
 
-ENTRYPOINT ["/usr/bin/tini", "--", "node", "main.mjs"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/entrypoint.sh"]

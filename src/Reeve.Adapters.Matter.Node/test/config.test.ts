@@ -91,7 +91,7 @@ describe('loadConfig', () => {
     it('is absent by default', () => expect(loadConfig(baseEnv()).bleRadio).toBeUndefined());
     it('reads endpoint and token together', () => {
       expect(withProxy({ MATTER_BLE_PROXY_ENDPOINT: 'wss://desk.example.net:8460', MATTER_BLE_PROXY_TOKEN: 'x'.repeat(32) }).bleRadio)
-        .toEqual({ kind: 'proxy', proxy: { endpoint: 'wss://desk.example.net:8460', token: 'x'.repeat(32), requireTls: false } });
+        .toEqual({ kind: 'proxy', proxy: { endpoint: 'wss://desk.example.net:8460', token: 'x'.repeat(32), transport: 'tls' } });
     });
     it('refuses a selected proxy with no endpoint', () => {
       expect(() => withProxy({})).toThrowError(/MATTER_BLE_SOURCE.*MATTER_BLE_PROXY_ENDPOINT/);
@@ -102,7 +102,7 @@ describe('loadConfig', () => {
       expect(() => withProxy({ MATTER_BLE_PROXY_ENDPOINT: 'nope', MATTER_BLE_PROXY_TOKEN: 'x'.repeat(32) })).toThrowError(/MATTER_BLE_PROXY_ENDPOINT/);
     });
 
-    describe('the TLS requirement, which the BLE install decides on', () => {
+    describe('the transport, which the BLE install decides on', () => {
       const token = { MATTER_BLE_PROXY_TOKEN: 'x'.repeat(32) };
       const proxyOf = (endpoint: string, extra: NodeJS.ProcessEnv = {}) => {
         const radio = withProxy({ ...token, MATTER_BLE_PROXY_ENDPOINT: endpoint, ...extra }).bleRadio;
@@ -114,29 +114,33 @@ describe('loadConfig', () => {
         'WS://192.0.2.20:8460',
         'ws://localhost.evil.example:8460',
         'ws://localhost@evil.example:8460',
-      ])('accepts %s and leaves TLS optional by default', endpoint => {
-        expect(proxyOf(endpoint)).toEqual({ endpoint, token: 'x'.repeat(32), requireTls: false });
+      ])('accepts %s as an address, and leaves the transport at TLS by default', endpoint => {
+        expect(proxyOf(endpoint)).toEqual({ endpoint, token: 'x'.repeat(32), transport: 'tls' });
       });
 
-      it.each(['true', 'True', '1'])('reads %s as requiring TLS', value => {
-        expect(proxyOf('ws://192.0.2.20:8460', { MATTER_BLE_PROXY_REQUIRE_TLS: value })?.requireTls).toBe(true);
+      it.each(['', '  '])('reads "%s" as TLS', value => {
+        expect(proxyOf('ws://192.0.2.20:8460', { MATTER_BLE_PROXY_TRANSPORT: value })?.transport).toBe('tls');
       });
 
-      it.each(['false', 'FALSE', '0', '', '  '])('reads "%s" as not requiring TLS', value => {
-        expect(proxyOf('ws://192.0.2.20:8460', { MATTER_BLE_PROXY_REQUIRE_TLS: value })?.requireTls).toBe(false);
+      it.each([['tls', 'tls'], ['TLS', 'tls'], ['plain', 'plain'], ['Plain', 'plain']])('reads %s as %s', (value, transport) => {
+        expect(proxyOf('ws://192.0.2.20:8460', { MATTER_BLE_PROXY_TRANSPORT: value })?.transport).toBe(transport);
       });
 
-      it('refuses a TLS requirement that is neither true nor false', () => {
-        expect(() => proxyOf('wss://desk.example.net:8460', { MATTER_BLE_PROXY_REQUIRE_TLS: 'yes' }))
-          .toThrowError(/MATTER_BLE_PROXY_REQUIRE_TLS must be "true" or "false"/);
+      it.each(['false', 'off', 'none', 'ws', 'insecure'])('refuses a transport of "%s" rather than guessing', value => {
+        expect(() => proxyOf('wss://desk.example.net:8460', { MATTER_BLE_PROXY_TRANSPORT: value }))
+          .toThrowError(/MATTER_BLE_PROXY_TRANSPORT must be one of tls, plain/);
+      });
+
+      it('no longer reads the 1.x TLS requirement, so it cannot turn TLS off', () => {
+        expect(proxyOf('ws://192.0.2.20:8460', { MATTER_BLE_PROXY_REQUIRE_TLS: 'false' })?.transport).toBe('tls');
       });
 
       it('refuses an endpoint the URL parser cannot read', () => {
         expect(() => proxyOf('ws://[fe80::1%eth0]:8460')).toThrowError(/MATTER_BLE_PROXY_ENDPOINT must be a WebSocket URL/);
       });
 
-      it('does not read the TLS requirement when the proxy is not the selected radio', () => {
-        expect(() => loadConfig({ ...baseEnv(), MATTER_BLE_PROXY_REQUIRE_TLS: 'yes' })).not.toThrow();
+      it('does not read the transport when the proxy is not the selected radio', () => {
+        expect(() => loadConfig({ ...baseEnv(), MATTER_BLE_PROXY_TRANSPORT: 'yes' })).not.toThrow();
       });
     });
   });

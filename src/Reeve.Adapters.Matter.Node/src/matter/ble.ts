@@ -134,9 +134,9 @@ async function install(
 }
 
 const PLAINTEXT_REFUSAL =
-  'refusing the BLE proxy: bleProxyRequireTls (MATTER_BLE_PROXY_REQUIRE_TLS) is on and the endpoint is plain ws:// to a host ' +
-  'that is not loopback; BLE commissioning is off until the endpoint is wss:// (start reeve-ble-proxy with ' +
-  'REEVE_BLE_PROXY_TLS_CERT and REEVE_BLE_PROXY_TLS_KEY) or bleProxyRequireTls is turned off';
+  'refusing the BLE proxy: bleProxyTransport (MATTER_BLE_PROXY_TRANSPORT) is tls and the endpoint is plain ws://; BLE ' +
+  'commissioning is off until the endpoint is wss:// (start reeve-ble-proxy with REEVE_BLE_PROXY_TLS_CERT and ' +
+  'REEVE_BLE_PROXY_TLS_KEY) or bleProxyTransport is set to plain';
 
 async function installProxyCentral(
   environment: Environment,
@@ -145,13 +145,24 @@ async function installProxyCentral(
   connect: NonNullable<InstallBleCentralOptions['connectProxy']>,
   reportStatus?: InstallBleCentralOptions['reportProxyStatus'],
 ): Promise<boolean> {
-  if (isPlainRemoteEndpoint(new URL(proxy.endpoint))) {
-    if (proxy.requireTls) {
+  const endpoint = new URL(proxy.endpoint);
+  if (endpoint.protocol === 'ws:') {
+    if (proxy.transport !== 'plain') {
       log('error', PLAINTEXT_REFUSAL, { endpoint: proxy.endpoint });
       reportStatus?.({ isConnected: false, errorReason: BleProxyErrorReasons.PlainTransportRefused });
       return false;
     }
-    log('warn', 'the BLE proxy endpoint is not TLS — the link is authenticated but not encrypted', {
+    log(
+      'warn',
+      isPlainRemoteEndpoint(endpoint)
+        ? 'TLS to the BLE proxy is off (bleProxyTransport is plain) — the link is authenticated but not encrypted, so ' +
+            'the token and the Bluetooth traffic cross the network in clear'
+        : 'TLS to the BLE proxy is off (bleProxyTransport is plain) — the link is authenticated but not encrypted, and ' +
+            'stays on this host',
+      { endpoint: proxy.endpoint },
+    );
+  } else if (proxy.transport === 'plain') {
+    log('info', 'bleProxyTransport is plain but the endpoint is wss://, so the link to the BLE proxy uses TLS', {
       endpoint: proxy.endpoint,
     });
   }

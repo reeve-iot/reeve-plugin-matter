@@ -37,12 +37,14 @@ describe('the BLE proxy link status on a real socket', () => {
     handle = run(configFor(gateway, {
       MATTER_BLE_SOURCE: 'bleProxy',
       MATTER_BLE_PROXY_ENDPOINT: 'ws://127.0.0.1:1',
+      MATTER_BLE_PROXY_TRANSPORT: 'plain',
       MATTER_BLE_PROXY_TOKEN: 'e2e-proxy-token-0123456789abcdef',
     }));
     await handle.storageReady;
     await gateway.waitFor('the first link status', () => statuses().length > 0, 30_000);
     const reported = statuses()[0]!;
     expect(reported).toMatchObject({ isConnected: false });
+    expect(reported).not.toHaveProperty('errorReason');
 
     gateway.dropLatest();
 
@@ -51,6 +53,17 @@ describe('the BLE proxy link status on a real socket', () => {
       () => statuses().filter(s => s['timestamp'] === reported['timestamp']).length > 1,
       30_000,
     );
+  });
+
+  it('reports a ws:// endpoint as refused, without dialling it, while the transport is TLS (the default)', async () => {
+    handle = run(configFor(gateway, {
+      MATTER_BLE_SOURCE: 'bleProxy',
+      MATTER_BLE_PROXY_ENDPOINT: 'ws://127.0.0.1:1',
+      MATTER_BLE_PROXY_TOKEN: 'e2e-proxy-token-0123456789abcdef',
+    }));
+    await gateway.waitFor('a link status', () => statuses().length > 0, 30_000);
+
+    expect(statuses()[0]).toMatchObject({ isConnected: false, errorReason: 'insecure' });
   });
 
   it.each([

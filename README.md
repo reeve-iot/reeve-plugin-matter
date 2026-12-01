@@ -56,7 +56,7 @@ controller that discovers on every interface. Then pair a device with its QR or 
 The `reeve-ble-proxy` image is `ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy`; see
 [Bluetooth commissioning](docs/operations/bluetooth.md#reeve-ble-proxy-the-radio-stays-where-it-is).
 `deploy/docker-compose.ble-proxy.yml` runs that image at the tag set in the file, which is the release the file belongs to
-(`1.1.0` in the 1.1.0 tree). Take the file from the tag of the release you run.
+(`2.0.0` in the 2.0.0 tree). Take the file from the tag of the release you run.
 
 ## Documentation
 

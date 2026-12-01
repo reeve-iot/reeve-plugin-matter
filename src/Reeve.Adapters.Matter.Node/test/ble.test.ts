@@ -35,7 +35,7 @@ function proxyRig(options: { radioState?: 'poweredOn' | 'poweredOff' | 'unauthor
   };
 }
 
-const PROXY = { endpoint: 'wss://desk.example.net:8460', token: 'x'.repeat(32), requireTls: false };
+const PROXY = { endpoint: 'wss://desk.example.net:8460', token: 'x'.repeat(32), transport: 'tls' } as const;
 
 describe('installBleCentral with no radio configured', () => {
   it('installs nothing, so a node with no dongle never loads a Bluetooth stack', async () => {
@@ -135,13 +135,13 @@ describe('installBleCentral with a proxy', () => {
     await closeBleCentral(environment);
   });
 
-  it.each([false, true])('never puts the token in a log line, on any path (requireTls %s)', async requireTls => {
+  it.each(['tls', 'plain'] as const)('never puts the token in a log line, on any path (transport %s)', async transport => {
     const rig = proxyRig();
     await installBleCentral({
       environment: scratchEnvironment(),
       radio: {
         kind: 'proxy',
-        proxy: { endpoint: 'ws://192.0.2.20:8460', token: 'super-secret-value-that-is-long-enough', requireTls },
+        proxy: { endpoint: 'ws://192.0.2.20:8460', token: 'super-secret-value-that-is-long-enough', transport },
       },
       log: rig.log as never,
       connectProxy: async () => rig.radio,
@@ -180,14 +180,14 @@ describe('installBleCentral with a plain ws:// proxy endpoint', () => {
     'ws://127.0.0.1\\@evil.example',
   ];
 
-  async function install(endpoint: string, requireTls: boolean) {
+  async function install(endpoint: string, transport: 'tls' | 'plain') {
     const environment = scratchEnvironment();
     const rig = proxyRig();
     const statuses: { isConnected: boolean; errorReason?: string }[] = [];
     const connect = vi.fn(async () => rig.radio);
     const installed = await installBleCentral({
       environment,
-      radio: { kind: 'proxy', proxy: { endpoint, token: 'x'.repeat(32), requireTls } },
+      radio: { kind: 'proxy', proxy: { endpoint, token: 'x'.repeat(32), transport } },
       log: rig.log as never,
       connectProxy: connect,
       reportProxyStatus: status => statuses.push(status),
@@ -195,36 +195,27 @@ describe('installBleCentral with a plain ws:// proxy endpoint', () => {
     return { environment, rig, statuses, connect, installed };
   }
 
-  it.each(REMOTE)('dials %s by default, and warns that it is not encrypted', async endpoint => {
-    const { environment, rig, statuses, connect, installed } = await install(endpoint, false);
+  it.each([...REMOTE, ...LOOPBACK])(
+    'refuses %s with the default TLS transport: never dials, installs no radio, reports it insecure',
+    async endpoint => {
+      const { environment, rig, statuses, connect, installed } = await install(endpoint, 'tls');
 
-    expect(connect).toHaveBeenCalledOnce();
-    expect(installed).toBe('proxy');
-    expect(environment.get(Ble)).toBeInstanceOf(ReeveBleProxy);
-    expect(statuses).toEqual([{ isConnected: true }]);
-    expect(rig.lines.filter(line => line.level === 'warn' && /not TLS/.test(line.message))).toHaveLength(1);
-    expect(rig.lines.some(line => line.level === 'error')).toBe(false);
-    await closeBleCentral(environment);
-  });
-
-  it.each(REMOTE)('refuses %s when TLS is required: never dials, installs no radio, reports it insecure', async endpoint => {
-    const { environment, rig, statuses, connect, installed } = await install(endpoint, true);
-
-    expect(connect).not.toHaveBeenCalled();
-    expect(installed).toBeUndefined();
-    expect(environment.has(Ble)).toBe(false);
-    expect(bleRadioSnapshot(environment, 'proxy')).toBeUndefined();
-    expect(statuses).toEqual([{ isConnected: false, errorReason: 'insecure' }]);
-    const refusal = rig.lines.find(line => line.level === 'error');
-    expect(refusal?.message).toMatch(/bleProxyRequireTls.*wss:\/\/.*REEVE_BLE_PROXY_TLS_CERT/);
-  });
+      expect(connect).not.toHaveBeenCalled();
+      expect(installed).toBeUndefined();
+      expect(environment.has(Ble)).toBe(false);
+      expect(bleRadioSnapshot(environment, 'proxy')).toBeUndefined();
+      expect(statuses).toEqual([{ isConnected: false, errorReason: 'insecure' }]);
+      const refusal = rig.lines.find(line => line.level === 'error');
+      expect(refusal?.message).toMatch(/bleProxyTransport.*wss:\/\/.*REEVE_BLE_PROXY_TLS_CERT.*plain/);
+    },
+  );
 
   it('refuses without a status reporter too', async () => {
     const rig = proxyRig();
     const connect = vi.fn(async () => rig.radio);
     const installed = await installBleCentral({
       environment: scratchEnvironment(),
-      radio: { kind: 'proxy', proxy: { endpoint: 'ws://192.0.2.20:8460', token: 'x'.repeat(32), requireTls: true } },
+      radio: { kind: 'proxy', proxy: { endpoint: 'ws://192.0.2.20:8460', token: 'x'.repeat(32), transport: 'tls' } },
       log: rig.log as never,
       connectProxy: connect,
     });
@@ -233,16 +224,43 @@ describe('installBleCentral with a plain ws:// proxy endpoint', () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
-  it.each(
-    [false, true].flatMap(requireTls =>
-      [...LOOPBACK, 'wss://192.0.2.20:8460', 'wss://localhost.evil.example:8460'].map(endpoint => [endpoint, requireTls] as const),
-    ),
-  )('dials %s with requireTls %s and without a warning', async (endpoint, requireTls) => {
-    const { environment, rig, connect, installed } = await install(endpoint, requireTls);
+  it.each(REMOTE)('dials %s when the transport is plain, and warns that the network sees it in clear', async endpoint => {
+    const { environment, rig, statuses, connect, installed } = await install(endpoint, 'plain');
 
     expect(connect).toHaveBeenCalledOnce();
     expect(installed).toBe('proxy');
-    expect(rig.lines.some(line => /not TLS/.test(line.message) || line.level === 'error')).toBe(false);
+    expect(environment.get(Ble)).toBeInstanceOf(ReeveBleProxy);
+    expect(statuses).toEqual([{ isConnected: true }]);
+    const warnings = rig.lines.filter(line => line.level === 'warn' && /TLS to the BLE proxy is off/.test(line.message));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.message).toMatch(/cross the network in clear/);
+    expect(rig.lines.some(line => line.level === 'error')).toBe(false);
+    await closeBleCentral(environment);
+  });
+
+  it.each(LOOPBACK)('dials %s when the transport is plain, and still warns that TLS is off', async endpoint => {
+    const { environment, rig, connect, installed } = await install(endpoint, 'plain');
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(installed).toBe('proxy');
+    const warnings = rig.lines.filter(line => line.level === 'warn' && /TLS to the BLE proxy is off/.test(line.message));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.message).toMatch(/stays on this host/);
+    await closeBleCentral(environment);
+  });
+
+  it.each(
+    (['tls', 'plain'] as const).flatMap(transport =>
+      ['wss://192.0.2.20:8460', 'wss://localhost.evil.example:8460', 'WSS://desk.example.net'].map(
+        endpoint => [endpoint, transport] as const,
+      ),
+    ),
+  )('dials %s with transport %s and without a warning', async (endpoint, transport) => {
+    const { environment, rig, connect, installed } = await install(endpoint, transport);
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(installed).toBe('proxy');
+    expect(rig.lines.some(line => line.level === 'warn' || line.level === 'error')).toBe(false);
     await closeBleCentral(environment);
   });
 });

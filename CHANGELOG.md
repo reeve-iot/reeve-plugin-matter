@@ -4,6 +4,48 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
+## [2.0.0] - 2026-12-01
+
+Two security changes that need action from some operators, so this is a major release: it is not applied automatically, and you
+approve it by hand. It needs Reeve 1.1.0 or later, like 1.1.0.
+
+### Upgrading
+
+- **`nodeOptions` no longer reaches Node.js.** If you changed it, set the new `maxOldSpaceMb` parameter to the MiB of your
+  `--max-old-space-size=N` (or leave it at `0` to keep old space at a third of the container memory limit, as before) and clear
+  `nodeOptions`. Until you do, a value of exactly `--max-old-space-size=N` with N from 128 to 8192 is carried over while
+  `maxOldSpaceMb` is `0`, and anything else is ignored; either way the adapter warns at every start. The 1.x default,
+  `--max-old-space-size-percentage=33`, means the same as `maxOldSpaceMb` = `0` and is accepted without a warning. A later
+  release removes `nodeOptions`.
+- **`reeve-ble-proxy` over plain `ws://` stops until you choose.** Both ends now default to TLS. Either give the proxy a
+  certificate and key (`REEVE_BLE_PROXY_TLS_CERT`, `REEVE_BLE_PROXY_TLS_KEY`) whose subject alternative names hold the host in
+  `bleProxyEndpoint`, add a private CA to the host setting `Tls__TrustedCaCertificates` (then restart the host and redeploy the
+  adapter), and change `bleProxyEndpoint` to `wss://`; or, on a network you trust, start the proxy with
+  `REEVE_BLE_PROXY_TRANSPORT=plain` and set `bleProxyTransport` to `plain`. To go back from TLS to plain later, do the latter; to
+  go from plain to TLS, undo it. A proxy already on `wss://` needs nothing. Run the 2.0.0 proxy with the 2.0.0 plugin. Step by
+  step: [upgrading.md](docs/operations/upgrading.md#from-1x-to-200).
+
+### Changed
+
+- The BLE proxy link is TLS by default. `reeve-ble-proxy` takes `REEVE_BLE_PROXY_TRANSPORT` (`tls` or `plain`, default `tls`) and
+  refuses to start with `tls` and no certificate, or with `plain` and a certificate, instead of serving plain `ws://` when no
+  certificate is given. The adapter's new `bleProxyTransport` parameter (`tls` or `plain`, default `tls`) replaces
+  `bleProxyRequireTls`, which is no longer read: with `tls` a `ws://` address, loopback included, is not dialled and Repair raises
+  `matter_ble_proxy_plaintext_refused`. Both ends log a warning at every start while TLS is off.
+- The heap size is the integer parameter `maxOldSpaceMb` (128 to 8192 MiB, `0` for a third of the container memory limit). The
+  adapter image starts through `/app/entrypoint.sh`, and the `adapter started` log line reports `heapFlag` instead of
+  `nodeOptions`.
+
+### Security
+
+- Arbitrary Node.js options can no longer be given to the adapter. `nodeOptions` was passed as `NODE_OPTIONS`, which Node applies
+  before any adapter code runs, so anyone who could edit the workload's parameters could load code with `--require`, `--import`
+  or `--eval`, or open a debugger on the host network with `--inspect`. The parameter now reaches only the entrypoint, which
+  clears `NODE_OPTIONS`, starts Node with exactly one `--max-old-space-size` flag it builds itself, and logs the names, not the
+  values, of anything it ignored.
+- The adapter sets `rejectUnauthorized: true` explicitly when it dials `wss://`, so `NODE_TLS_REJECT_UNAUTHORIZED=0` in its
+  environment cannot switch certificate verification off, and a test fails if any source turns verification off.
+
 ## [1.1.0] - 2026-12-01
 
 Security fixes from an audit of the plugin, the adapter and the proxy, built against the Reeve 1.1.0 SDK. It needs Reeve 1.1.0
@@ -71,5 +113,6 @@ First release, built against the Reeve 1.0.0 SDK. It needs Reeve 1.0.0 or later.
 - Camera support: the plugin allocates a video stream on a Matter camera and negotiates WebRTC sessions with it. Vendor packs teach the plugin a manufacturer's own clusters.
 - Third-party notices for the plugin, the adapter image and the proxy image.
 
+[2.0.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.1.0
 [1.0.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.0.0
