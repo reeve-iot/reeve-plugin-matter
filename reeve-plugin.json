@@ -6,7 +6,7 @@
   "dllAssetName": "Reeve.Plugins.Matter.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input", "output", "onboarding" ],
-  "minBackendVersion": "1.0.0",
+  "minBackendVersion": "1.1.0",
   "permissions": [
     { "code": "storage", "required": true },
     { "code": "workloads.deploy", "required": true },
