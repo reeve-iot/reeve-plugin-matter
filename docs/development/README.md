@@ -21,12 +21,14 @@ A few tests compare two artefacts that must agree, so they read files other than
 `<ReeveContractsVersion>` in `Directory.Build.props` pins the contract packages (`Reeve.Adapters.Protocol`,
 `Reeve.PluginAbstractions`, `Reeve.Contracts`). The plugin packer derives each build's `minBackendVersion` from the resolved
 `Reeve.PluginAbstractions`, so the pin is also the host floor: a backend older than that refuses the release at preflight. A bump
-is a four-place edit:
+is a two-place edit:
 
 1. `<ReeveContractsVersion>` in `Directory.Build.props`.
 2. `minBackendVersion` in `reeve-plugin.json`. `test/manifestGuards.test.ts` fails when it drifts from the pin.
-3. `PLUGINDEV_VERSION` in `.github/workflows/ci.yml` and `.github/workflows/release.yml`.
-4. The `Reeve.PluginDev` `--version` in [CONTRIBUTING](../../CONTRIBUTING.md#building).
+
+`PLUGINDEV_VERSION` in both workflows and the `Reeve.PluginDev` `--version` in
+[CONTRIBUTING](../../CONTRIBUTING.md#building) move on their own, with the `Reeve.PluginDev` release the plugin is packed with:
+its `pack` writes the manifest's `declared` section, which Reeve 1.3.0 and later require.
 
 Pin to a version the backends you support already run. Add a line to the CHANGELOG when the floor rises.
 
