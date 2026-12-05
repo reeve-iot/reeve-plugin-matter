@@ -38,10 +38,13 @@ How the adapter is bundled, and how the third-party notices of the images are ge
 To pack the plugin, install the `Reeve.PluginDev` tool and run it against the manifest:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.1.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.3.0-alpha.1 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```
+
+The packer writes the generated `declared` section into the packed `reeve-plugin.json`; the source manifest never carries it, and
+the CI pack check and the release fail when the packed manifest lacks it.
 
 ## Testing
 
@@ -75,7 +78,8 @@ must agree, and so read files other than fixtures; they are listed in [docs/deve
 - `<ReeveContractsVersion>` in `Directory.Build.props` pins `Reeve.Adapters.Protocol`, `Reeve.PluginAbstractions` and
   `Reeve.Contracts`. `reeve-plugindev pack` derives the manifest floor from the resolved `Reeve.PluginAbstractions`, so when you
   move the pin, set `minBackendVersion` in `reeve-plugin.json` to the same version. `manifestGuards.test.ts` fails when they
-  drift. Move `PLUGINDEV_VERSION` in both workflows and the `--version` of `Reeve.PluginDev` in the command above with it.
+  drift. `PLUGINDEV_VERSION` in both workflows and the `--version` of `Reeve.PluginDev` in the command above move on their
+  own, with the release of the tool the plugin is packed with.
 - `<ReeveAdapterProtocolVersion>` in `Directory.Build.props` and `@reeve-iot/workload-client` in the adapter's `package.json`
   must be equal; `versionPin.test.ts` asserts it. The two pins move independently of `<ReeveContractsVersion>`.
 - `@matter/*` is pinned to an exact version, because the adapter relies on behaviour verified against it. Bumping it also
