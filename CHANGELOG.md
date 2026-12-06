@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
-## [2.0.1] - 2026-12-05
+## [2.0.1] - 2026-12-06
 
 No change to the plugin, the adapter or the proxy. It needs Reeve 1.1.0 or later, like 2.0.0.
 
