@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
+## [2.0.1] - 2026-12-05
+
+No change to the plugin, the adapter or the proxy. It needs Reeve 1.1.0 or later, like 2.0.0.
+
+### Changed
+
+- The release is packed with `Reeve.PluginDev` 1.3.0, so the packed `reeve-plugin.json` carries the generated `declared`
+  section that the Reeve 1.3.0 platform requires to register a native plugin. The source manifest does not carry it.
+- The release workflow and the CI pack check assert `.declared.schemaVersion == 1` on the packed manifest.
+
 ## [2.0.0] - 2026-12-01
 
 Two security changes that need action from some operators, so this is a major release: it is not applied automatically, and you
@@ -113,6 +123,7 @@ First release, built against the Reeve 1.0.0 SDK. It needs Reeve 1.0.0 or later.
 - Camera support: the plugin allocates a video stream on a Matter camera and negotiates WebRTC sessions with it. Vendor packs teach the plugin a manufacturer's own clusters.
 - Third-party notices for the plugin, the adapter image and the proxy image.
 
+[2.0.1]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v2.0.1
 [2.0.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.1.0
 [1.0.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.0.0

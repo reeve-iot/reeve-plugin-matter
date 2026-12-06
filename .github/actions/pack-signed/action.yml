@@ -41,6 +41,7 @@ runs:
           --version "$VERSION" --key "$key" --signed-by reeve
         jq -e --arg v "$VERSION" --arg d "$DIGEST" --arg min "$(jq -r .minBackendVersion reeve-plugin.json)" '
           .version == $v and .signedBy == "reeve"
+          and .declared.schemaVersion == 1
           and .deployment.workloads[0].image.digest == $d
           and .deployment.workloads[0].image.tag == $v
           and (.deployment.workloads[0].image.platforms | sort) == ["linux/amd64", "linux/arm64"]
