@@ -3382,7 +3382,7 @@ public sealed partial class MatterPlugin
     };
 
     private async Task SyncNoUsableEndpointsIssueAsync(
-        StoredNode node, string friendlyName, int emittedCount, IReadOnlyList<string> observed, CancellationToken ct)
+        StoredNode node, string friendlyName, int emittedCount, List<string> observed, CancellationToken ct)
     {
         if (emittedCount > 0)
         {
@@ -4746,11 +4746,11 @@ public sealed partial class MatterPlugin
         foreach (var interview in interviews.Where(iv => iv.EndpointId != RootEndpointId))
         {
             var sourceId = DeviceSourceId(node.NodeId, interview.EndpointId);
-            var deviceTypes = (IReadOnlyList<uint>)interview.DeviceTypes;
+            var deviceTypes = interview.DeviceTypes;
             if (!_deviceFriendlyNames.ContainsKey(sourceId))
                 _deviceFriendlyNames[sourceId] = EndpointFriendlyName(friendlyName, interview.BridgedName);
             _deviceTypeIds[sourceId] = ClassifiedDeviceTypeId(
-                deviceTypes, deviceTypes.Count > 0 ? deviceTypes[0] : node.DeviceTypeId);
+                deviceTypes, deviceTypes.Length > 0 ? deviceTypes[0] : node.DeviceTypeId);
         }
     }
 
@@ -4814,8 +4814,8 @@ public sealed partial class MatterPlugin
         foreach (var interview in unreachable ? Array.Empty<StoredEndpointInterview>() : appInterviews)
         {
             var sourceId = DeviceSourceId(node.NodeId, interview.EndpointId);
-            var deviceTypes = (IReadOnlyList<uint>)interview.DeviceTypes;
-            var deviceTypeId = deviceTypes.Count > 0 ? deviceTypes[0] : node.DeviceTypeId;
+            var deviceTypes = interview.DeviceTypes;
+            var deviceTypeId = deviceTypes.Length > 0 ? deviceTypes[0] : node.DeviceTypeId;
 
             var snapshot = WithFoldedHumidity(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
@@ -4823,7 +4823,7 @@ public sealed partial class MatterPlugin
             _deviceFriendlyNames[sourceId] = endpointName;
             _deviceTypeIds[sourceId] = ClassifiedDeviceTypeId(deviceTypes, deviceTypeId);
 
-            var discovered = deviceTypes.Count > 0
+            var discovered = deviceTypes.Length > 0
                 ? MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypes)
                 : MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypeId);
 
@@ -4887,10 +4887,10 @@ public sealed partial class MatterPlugin
             _stateAccumulator.SeedCluster(sourceId, MatterClusterMapper.ClusterPowerSource, ep0PowerSourceJson);
             batteryTargets.Add(sourceId);
 
-            var deviceTypes = (IReadOnlyList<uint>)interview.DeviceTypes;
+            var deviceTypes = interview.DeviceTypes;
             var refreshed = WithFoldedHumidity(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
-            var discovered = deviceTypes.Count > 0
+            var discovered = deviceTypes.Length > 0
                 ? MatterClusterMapper.Map(sourceId, endpointName, refreshed, deviceTypes)
                 : MatterClusterMapper.Map(sourceId, endpointName, refreshed, node.DeviceTypeId);
             await PublishDiscoveredAsync(discovered, ct);
@@ -6998,7 +6998,7 @@ public sealed partial class MatterPlugin
     }
 
     private void CacheSwitchFeatureMap(
-        ulong nodeId, ushort endpointId, IReadOnlyDictionary<uint, string> clusterAttributes)
+        ulong nodeId, ushort endpointId, Dictionary<uint, string> clusterAttributes)
     {
         if (!clusterAttributes.TryGetValue(MatterClusterMapper.ClusterSwitch, out var switchJson))
             return;

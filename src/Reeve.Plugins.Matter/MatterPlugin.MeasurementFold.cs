@@ -101,7 +101,7 @@ public sealed partial class MatterPlugin
 
     private async Task<StoredMeasurementFold?> PublishMeasurementEndpointsAsync(
         StoredNode node, IReadOnlyList<MeasurementWalkEndpoint> held, bool bridgeSeen,
-        IReadOnlySet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
+        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
     {
         var previous = KnownMeasurementFold(node);
         StoredMeasurementFold? fold;

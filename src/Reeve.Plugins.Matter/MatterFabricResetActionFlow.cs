@@ -51,14 +51,14 @@ public sealed class MatterFabricResetActionFlow : IInstanceActionFlow
     {
         return stepId switch
         {
-            StepIntro => Task.FromResult(HandleIntro()),
-            StepConfirm => Task.FromResult(HandleConfirm()),
+            StepIntro => Task.FromResult<ConfigFlowResult>(HandleIntro()),
+            StepConfirm => Task.FromResult<ConfigFlowResult>(HandleConfirm()),
             StepRun => HandleRunAsync(context, cancellationToken),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
         };
     }
 
-    private static ConfigFlowResult HandleIntro()
+    private static ConfigFlowResult.NextStep HandleIntro()
     {
         var field = new PluginConfigField(
             FieldConfirm,
@@ -79,7 +79,7 @@ public sealed class MatterFabricResetActionFlow : IInstanceActionFlow
                 "The adapter is not restarted."));
     }
 
-    private static ConfigFlowResult HandleConfirm()
+    private static ConfigFlowResult.NextStep HandleConfirm()
     {
         return new ConfigFlowResult.NextStep(
             ConfigFlowStep.Polling(

@@ -47,7 +47,7 @@ internal static class MatterStrips
         return anchorTemplate with { SourceId = anchorSource, Channels = channels, Replacements = replacements };
     }
 
-    private static IReadOnlyList<MatterStripMember> Labelled(IReadOnlyList<MatterStripMember> members)
+    private static List<MatterStripMember> Labelled(IReadOnlyList<MatterStripMember> members)
     {
         var named = members
             .Select(m => m with { Label = string.IsNullOrWhiteSpace(m.Label) ? DefaultLabel(m.EndpointId) : m.Label.Trim() })

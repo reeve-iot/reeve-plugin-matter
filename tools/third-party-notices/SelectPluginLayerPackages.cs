@@ -264,7 +264,7 @@ public sealed class ReeveSelectPluginLayerPackages : Microsoft.Build.Utilities.T
             }
         }
 
-        private object? Literal()
+        private string Literal()
         {
             var start = _position;
             while (_position < _text.Length && ",]} \t\r\n".IndexOf(_text[_position]) < 0)

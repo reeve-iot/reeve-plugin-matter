@@ -112,7 +112,7 @@ public sealed partial class MatterPlugin
 
     private async Task<ushort[]?> PublishSwitchEndpointsAsync(
         StoredNode node, IReadOnlyList<StripCandidate> candidates, bool nodeLooksBridged,
-        IReadOnlySet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
+        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
     {
         var previous = KnownStrip(node);
         var complete = noVerdict.Count == 0;

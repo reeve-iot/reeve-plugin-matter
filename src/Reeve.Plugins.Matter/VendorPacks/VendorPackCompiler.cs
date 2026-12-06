@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -73,7 +74,7 @@ public static partial class VendorPackCompiler
         }
     }
 
-    private static IReadOnlyList<VendorPackIssue> Frozen(List<VendorPackIssue> issues) => issues.ToArray().AsReadOnly();
+    private static ReadOnlyCollection<VendorPackIssue> Frozen(List<VendorPackIssue> issues) => issues.ToArray().AsReadOnly();
 
     private sealed class IssueBudget(List<VendorPackIssue> issues)
     {
@@ -171,7 +172,7 @@ public static partial class VendorPackCompiler
         return new ProfileSelection(cluster!.Id, attribute.Id, entries, tables);
     }
 
-    private static IReadOnlyList<CompiledBinding> CompileBindings(
+    private static List<CompiledBinding> CompileBindings(
         VendorPackManifest manifest, SortedDictionary<uint, ZapCluster> clusters, HashSet<string> tableNames,
         Func<string, CanonicalSlot?> resolveSlot, IssueBudget issues)
     {

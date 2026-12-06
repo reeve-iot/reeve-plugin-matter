@@ -48,7 +48,7 @@ public sealed class MatterIdentifyActionFlow : IInstanceActionFlow
         return stepId switch
         {
             StepIntro => HandleIntroAsync(cancellationToken),
-            StepForm => Task.FromResult(HandleForm()),
+            StepForm => Task.FromResult<ConfigFlowResult>(HandleForm()),
             StepRun => HandleRunAsync(context, cancellationToken),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
         };
@@ -72,7 +72,7 @@ public sealed class MatterIdentifyActionFlow : IInstanceActionFlow
                 description: MatterNodePicker.StepDescription));
     }
 
-    private static ConfigFlowResult HandleForm()
+    private static ConfigFlowResult.NextStep HandleForm()
     {
         return new ConfigFlowResult.NextStep(
             ConfigFlowStep.Polling(

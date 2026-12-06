@@ -410,7 +410,7 @@ public sealed class MatterOtaActionFlow : IInstanceActionFlow
         });
     }
 
-    private static ConfigFlowResult Polling(string description) =>
+    private static ConfigFlowResult.NextStep Polling(string description) =>
         new ConfigFlowResult.NextStep(
             ConfigFlowStep.Polling(StepRun, "Updating the device", RunPollIntervalMs, description));
 

@@ -203,7 +203,7 @@ public sealed partial class MatterFabricStore
 
     private string? _lastDroppedNodesReport;
 
-    private void ReportDroppedNodes(IReadOnlyList<string> failures, int indexed)
+    private void ReportDroppedNodes(List<string> failures, int indexed)
     {
         var report = failures.Count == 0
             ? null

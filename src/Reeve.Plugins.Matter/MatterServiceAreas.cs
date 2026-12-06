@@ -72,7 +72,7 @@ public static class MatterServiceAreas
     public static IReadOnlyList<uint>? ReadSelectedAreaIds(JsonElement serviceArea) =>
         SelectedAreaIdsOf(ReadAttribute(serviceArea, AttrSelectedAreas));
 
-    private static IReadOnlyList<uint>? SelectedAreaIdsOf(JsonElement? attribute)
+    private static List<uint>? SelectedAreaIdsOf(JsonElement? attribute)
     {
         if (attribute is not { ValueKind: JsonValueKind.Array } list) return null;
 
