@@ -10,10 +10,6 @@ services:
     cap_add:
       - NET_RAW
       - NET_ADMIN
-      # Lets the proxy, which runs as root, read a TLS key mounted from a file another user owns with mode 0600.
-      - DAC_OVERRIDE
-    security_opt:
-      - no-new-privileges:true
 
     environment:
       - REEVE_BLE_PROXY_TOKEN=${REEVE_BLE_PROXY_TOKEN:?set REEVE_BLE_PROXY_TOKEN (openssl rand -hex 32)}

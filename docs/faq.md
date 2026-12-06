@@ -109,8 +109,8 @@ Fix: save the parameter, then redeploy the adapter workload. On the Manual workl
 ### `ble_radio_not_powered`
 
 Cause: the device can only be reached over Bluetooth (its QR code says so) and the `reeve-ble-proxy` host's radio is unusable. The
-Bluetooth adapter may be down or blocked by `rfkill`, the proxy process may be unable to open the HCI socket (run it as root, or grant
-`CAP_NET_RAW` and `CAP_NET_ADMIN`), or the proxy never answered. The message names the state, and the proxy's own log says why.
+Bluetooth adapter may be down or blocked by `rfkill`, the proxy process may be unable to open the HCI socket (it needs `CAP_NET_RAW` and `CAP_NET_ADMIN`; the image
+holds them as file capabilities, which `no-new-privileges` disables), or the proxy never answered. The message names the state, and the proxy's own log says why.
 
 Fix: repair the proxy host and commission again. A device already on the network, and a manual or sharing code, are not affected. An
 ESPHome board never raises this code.

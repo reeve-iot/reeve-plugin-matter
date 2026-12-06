@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
+## [Unreleased]
+
+### Changed
+
+- **`reeve-ble-proxy` no longer runs as root.** The image runs as the user `node` (uid 1000) and holds `NET_RAW` and `NET_ADMIN` as
+  file capabilities on the `node` binary. If you run the image with your own flags, drop `--security-opt no-new-privileges`
+  (it disables file capabilities, so the proxy cannot open the HCI socket), and make a mounted TLS key readable by uid 1000.
+  `deploy/docker-compose.ble-proxy.yml` no longer sets `no-new-privileges` or `DAC_OVERRIDE`.
+
 ## [2.0.1] - 2026-12-06
 
 No change to the plugin, the adapter or the proxy. It needs Reeve 1.1.0 or later, like 2.0.0.

@@ -167,8 +167,11 @@ REEVE_BLE_PROXY_TLS_CERT=/tls/cert.pem REEVE_BLE_PROXY_TLS_KEY=/tls/key.pem \
 To run another release, change the tag in the file's `image:` line.
 
 It runs with `network_mode: host` and the capabilities `NET_RAW` and `NET_ADMIN`, not `privileged: true`. The file drops every
-other capability Docker grants by default except `DAC_OVERRIDE`, which lets the proxy read a TLS key that another user owns, and
-sets `no-new-privileges`. They belong to the radio host; the adapter asks for none of them. Host networking is not about the listening port: a Bluetooth HCI socket belongs to
+other capability Docker grants by default. They belong to the radio host; the adapter asks for none of them.
+
+The image runs as the unprivileged user `node` (uid 1000). It gets the two capabilities from file capabilities on the `node`
+binary, which Linux applies only if the container may gain privileges, so the file does not set `no-new-privileges`: adding it
+leaves the proxy without permission to open the HCI socket. A TLS key mounted into the container has to be readable by uid 1000. Host networking is not about the listening port: a Bluetooth HCI socket belongs to
 a network namespace, so on Docker's default bridge the container sees no adapters at all and reports `poweredOff`, which reads as
 a dead radio rather than an invisible one.
 
@@ -217,7 +220,7 @@ above reports that as "the device is not in pairing mode". Anything but `powered
 
 The proxy does not leave that silent. If the radio is not `poweredOn` within `REEVE_BLE_PROXY_RADIO_TIMEOUT_MS` of start it logs
 an `error` with the state and the likely causes: no permission to open the HCI socket (needs root, or `CAP_NET_RAW` and
-`CAP_NET_ADMIN`), the adapter down, or `rfkill`. A socket refused with `EPERM` is named as such at once. A scan asked of a radio
+`CAP_NET_ADMIN`; in the container image `no-new-privileges` removes them), the adapter down, or `rfkill`. A socket refused with `EPERM` is named as such at once. A scan asked of a radio
 that is not `poweredOn` is accepted and starts when the radio comes up, with the same causes logged once; it is not refused,
 because the adapter runs it beside discovery over the network and a refusal would fail that too. A connection asked of such a
 radio is refused with the causes after a short grace.
