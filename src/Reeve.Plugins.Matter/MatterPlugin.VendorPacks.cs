@@ -48,7 +48,7 @@ public sealed partial class MatterPlugin
 
     private readonly VendorPackRegistry _vendorPacks = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _vendorPackCheckedAt = new(StringComparer.Ordinal);
-    private IReadOnlyList<VendorPackSource> _vendorPackSources = [];
+    private List<VendorPackSource> _vendorPackSources = [];
     private IPluginConnectionLease? _vendorPackLease;
     private Task? _vendorPackTask;
 
@@ -82,7 +82,7 @@ public sealed partial class MatterPlugin
 
     private sealed record VendorPackSource(string Url, string? Refusal);
 
-    private static IReadOnlyList<VendorPackSource> ParseVendorPackSources(IReadOnlyDictionary<string, string> config)
+    private static List<VendorPackSource> ParseVendorPackSources(IReadOnlyDictionary<string, string> config)
     {
         if (!config.TryGetValue(VendorPackSourcesKey, out var raw) || string.IsNullOrWhiteSpace(raw)) return [];
         var seen = new HashSet<string>(StringComparer.Ordinal);

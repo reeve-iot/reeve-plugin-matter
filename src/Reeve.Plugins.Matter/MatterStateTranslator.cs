@@ -98,7 +98,7 @@ public static class MatterStateTranslator
         [8] = ClimateModeTokens.Dry,
     };
 
-    private static readonly IReadOnlyDictionary<int, string> FanModeToken = new Dictionary<int, string>
+    private static readonly Dictionary<int, string> FanModeToken = new Dictionary<int, string>
     {
         [0] = FanModeTokens.Stopped,
         [1] = FanModeTokens.Low,
@@ -116,14 +116,14 @@ public static class MatterStateTranslator
         [3] = LockStateTokens.Unlatched,
     };
 
-    private static readonly IReadOnlyDictionary<int, string> AlarmStateToken = new Dictionary<int, string>
+    private static readonly Dictionary<int, string> AlarmStateToken = new Dictionary<int, string>
     {
         [0] = AlarmStateTokens.Normal,
         [1] = AlarmStateTokens.Warning,
         [2] = AlarmStateTokens.Critical,
     };
 
-    private static readonly IReadOnlyDictionary<int, string> SensitivityToken = new Dictionary<int, string>
+    private static readonly Dictionary<int, string> SensitivityToken = new Dictionary<int, string>
     {
         [0] = DetectorSensitivityTokens.High,
         [1] = DetectorSensitivityTokens.Standard,
@@ -143,7 +143,7 @@ public static class MatterStateTranslator
         [5] = DoorStateTokens.Ajar,
     };
 
-    private static readonly IReadOnlyDictionary<int, string> ValveStateTokenMap = new Dictionary<int, string>();
+    private static readonly Dictionary<int, string> ValveStateTokenMap = new Dictionary<int, string>();
 
     public static CanonicalDevice? Translate(
         Guid id,
@@ -460,7 +460,7 @@ public static class MatterStateTranslator
         return null;
     }
 
-    private static CanonicalDevice BuildClimate(
+    private static ClimateDevice BuildClimate(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
@@ -496,7 +496,7 @@ public static class MatterStateTranslator
             BatteryLow: batteryLow);
     }
 
-    private static CanonicalDevice BuildSmokeCoAlarm(
+    private static SmokeCoDetectorDevice BuildSmokeCoAlarm(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
@@ -553,7 +553,7 @@ public static class MatterStateTranslator
             AlarmState:    alarmState);
     }
 
-    private static CanonicalDevice BuildCover(
+    private static CoverDevice BuildCover(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
@@ -579,7 +579,7 @@ public static class MatterStateTranslator
             BatteryLow: batteryLow);
     }
 
-    private static CanonicalDevice BuildLock(
+    private static LockDevice BuildLock(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
@@ -597,7 +597,7 @@ public static class MatterStateTranslator
             BatteryLow:   batteryLow);
     }
 
-    private static CanonicalDevice BuildFan(
+    private static FanDevice BuildFan(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
@@ -620,7 +620,7 @@ public static class MatterStateTranslator
             BatteryLow: batteryLow);
     }
 
-    private static CanonicalDevice BuildSwitch(
+    private static SwitchDevice BuildSwitch(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
@@ -665,7 +665,7 @@ public static class MatterStateTranslator
         return (int)Math.Clamp(Math.Round(percent, MidpointRounding.AwayFromZero), 0, 100);
     }
 
-    private static CanonicalDevice BuildCamera(
+    private static CameraDevice BuildCamera(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
@@ -726,7 +726,7 @@ public static class MatterStateTranslator
             UnmappedProperties: unmapped);
     }
 
-    private static CanonicalDevice BuildLight(
+    private static LightDevice BuildLight(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
@@ -781,7 +781,7 @@ public static class MatterStateTranslator
             ColorMode: colorMode);
     }
 
-    private static CanonicalDevice BuildValve(
+    private static ValveDevice BuildValve(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
@@ -1210,7 +1210,7 @@ public static class MatterStateTranslator
         }
     }
 
-    private static IReadOnlyList<CanonicalUnmappedProperty>? FilterUnmapped(
+    private static List<CanonicalUnmappedProperty>? FilterUnmapped(
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
     {
         if (unmapped is null) return null;
@@ -1220,7 +1220,7 @@ public static class MatterStateTranslator
         return meaningful.Count > 0 ? meaningful : null;
     }
 
-    private static IReadOnlyList<CanonicalUnmappedProperty>? BuildUnmapped(
+    private static List<CanonicalUnmappedProperty>? BuildUnmapped(
         HashSet<uint> clusters, IReadOnlyDictionary<uint, string> snapshot)
     {
         List<CanonicalUnmappedProperty>? result = null;
@@ -1301,7 +1301,7 @@ public static class MatterStateTranslator
         return new List<CanonicalUnmappedProperty>(existing) { entry };
     }
 
-    private static IReadOnlyList<CanonicalUnmappedProperty> AppendAirQualityEnumUnmapped(
+    private static List<CanonicalUnmappedProperty> AppendAirQualityEnumUnmapped(
         IReadOnlyList<CanonicalUnmappedProperty>? existing, int ordinal)
     {
         var entry = new CanonicalUnmappedProperty(

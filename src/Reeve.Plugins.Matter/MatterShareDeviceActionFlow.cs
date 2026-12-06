@@ -56,7 +56,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
         return stepId switch
         {
             StepIntro => HandleIntroAsync(cancellationToken),
-            StepForm => Task.FromResult(HandleForm()),
+            StepForm => Task.FromResult<ConfigFlowResult>(HandleForm()),
             StepRun => HandleRunAsync(context, cancellationToken),
             StepConfirmClose => Task.FromResult(HandleConfirmClose(answers)),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
@@ -81,7 +81,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
                 description: MatterNodePicker.StepDescription));
     }
 
-    private static ConfigFlowResult HandleForm() => new ConfigFlowResult.NextStep(RunStep());
+    private static ConfigFlowResult.NextStep HandleForm() => new ConfigFlowResult.NextStep(RunStep());
 
     private static ConfigFlowStep RunStep() =>
         ConfigFlowStep.Polling(
@@ -275,7 +275,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
         return new WindowDecision(ConfirmStep(situation), MayClose: false);
     }
 
-    private static ConfigFlowResult ConfirmStep(string situation) =>
+    private static ConfigFlowResult.NextStep ConfirmStep(string situation) =>
         new ConfigFlowResult.NextStep(ConfigFlowStep.Form(
             StepConfirmClose,
             "Close the commissioning window that is already open?",

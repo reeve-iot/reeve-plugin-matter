@@ -237,7 +237,7 @@ public static class VendorBindingEngine
         && (token.Length == 0
             || string.Equals(token, VendorPackManifestReader.ClearToken, StringComparison.Ordinal));
 
-    private static JsonNode DeviceValue(PlannedField field, DeviceCommandValue value)
+    private static JsonValue DeviceValue(PlannedField field, DeviceCommandValue value)
     {
         var canonical = field.Binding.Canonical;
         if (field.Binding.Slot.Kind == CanonicalSlotKind.Toggle)

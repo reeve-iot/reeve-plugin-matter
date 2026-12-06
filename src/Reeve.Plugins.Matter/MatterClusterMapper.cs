@@ -159,7 +159,7 @@ public static class MatterClusterMapper
         _ => null,
     };
 
-    private static readonly IReadOnlyDictionary<int, string> WindowCoveringTypeToDeviceClass = new Dictionary<int, string>
+    private static readonly Dictionary<int, string> WindowCoveringTypeToDeviceClass = new Dictionary<int, string>
     {
         [0] = CoverDeviceClassTokens.Shade,
         [1] = CoverDeviceClassTokens.Shade,
@@ -214,7 +214,7 @@ public static class MatterClusterMapper
     public const uint DeviceTypeMountedOnOffControl  = 0x010F;
     public const uint DeviceTypeMountedDimmableLoadControl = 0x0110;
 
-    private static readonly IReadOnlyDictionary<uint, DeviceClass> DeviceTypeTable =
+    private static readonly Dictionary<uint, DeviceClass> DeviceTypeTable =
         new Dictionary<uint, DeviceClass>
         {
             [DeviceTypeOnOffLight]            = DeviceClass.Light,
@@ -266,7 +266,7 @@ public static class MatterClusterMapper
         return null;
     }
 
-    private static readonly IReadOnlySet<uint> UtilityDeviceTypes = new HashSet<uint>
+    private static readonly HashSet<uint> UtilityDeviceTypes = new HashSet<uint>
     {
         DeviceTypeAggregator,
         0x0011,
@@ -643,7 +643,7 @@ public static class MatterClusterMapper
         }
     }
 
-    private static TypedDiscoveredDevice MapAsColourLight(
+    private static DiscoveredLightDevice MapAsColourLight(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -785,7 +785,7 @@ public static class MatterClusterMapper
         return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
     }
 
-    private static TypedDiscoveredDevice MapAsVacuum(
+    private static DiscoveredVacuumDevice MapAsVacuum(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
@@ -1144,7 +1144,7 @@ public static class MatterClusterMapper
         return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
     }
 
-    private static TypedDiscoveredDevice MapAsClimate(
+    private static DiscoveredClimateDevice MapAsClimate(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -1206,7 +1206,7 @@ public static class MatterClusterMapper
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
     }
 
-    private static TypedDiscoveredDevice MapAsSmokeCoAlarm(
+    private static DiscoveredSmokeCoDetectorDevice MapAsSmokeCoAlarm(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -1259,7 +1259,7 @@ public static class MatterClusterMapper
             AlarmState:    alarmState);
     }
 
-    private static TypedDiscoveredDevice MapAsCover(
+    private static DiscoveredCoverDevice MapAsCover(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -1290,7 +1290,7 @@ public static class MatterClusterMapper
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
     }
 
-    private static TypedDiscoveredDevice MapAsLock(
+    private static DiscoveredLockDevice MapAsLock(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -1317,7 +1317,7 @@ public static class MatterClusterMapper
             BatteryLow:   BuildBatteryLowFeature(powerSourceJson));
     }
 
-    private static TypedDiscoveredDevice MapAsFan(
+    private static DiscoveredFanDevice MapAsFan(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -1349,7 +1349,7 @@ public static class MatterClusterMapper
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
     }
 
-    private static TypedDiscoveredDevice MapAsValve(
+    private static DiscoveredValveDevice MapAsValve(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
@@ -1550,7 +1550,7 @@ public static class MatterClusterMapper
         }
     }
 
-    private static TypedDiscoveredDevice MapAsCamera(
+    private static DiscoveredCameraDevice MapAsCamera(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
@@ -1662,7 +1662,7 @@ public static class MatterClusterMapper
     private static readonly IReadOnlyCollection<string> CameraTriStateTokens = ["off", "on", "auto"];
     private static readonly IReadOnlyCollection<string> CameraTwoWayTalkTokens = ["none", "half_duplex", "full_duplex"];
 
-    private static IReadOnlyList<string> ReadStructListNames(
+    private static List<string> ReadStructListNames(
         string? clusterJson, string decimalAttrKey, string nameFieldKey = PresetFieldName)
     {
         if (string.IsNullOrEmpty(clusterJson)) return [];
@@ -1875,7 +1875,7 @@ public static class MatterClusterMapper
         return result;
     }
 
-    private static IReadOnlyCollection<DiscoveredUnmappedProperty>? FilterUnmapped(
+    private static List<DiscoveredUnmappedProperty>? FilterUnmapped(
         List<DiscoveredUnmappedProperty> unmapped,
         params uint[] mappedClusters)
     {

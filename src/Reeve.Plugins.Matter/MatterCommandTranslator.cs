@@ -81,7 +81,7 @@ public static class MatterCommandTranslator
             [CoverStateTokens.Stop] = 2,
         };
 
-    private static readonly IReadOnlyDictionary<string, byte> FanDirectionWire =
+    private static readonly Dictionary<string, byte> FanDirectionWire =
         new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
         {
             [FanDirectionTokens.Forward] = 0,
@@ -663,7 +663,7 @@ public static class MatterCommandTranslator
     private const string PtzWireFieldTilt = "1";
     private const string PtzWireFieldZoom = "2";
 
-    private static readonly IReadOnlyDictionary<string, int> NightVisionWire = new Dictionary<string, int>(
+    private static readonly Dictionary<string, int> NightVisionWire = new Dictionary<string, int>(
         StringComparer.OrdinalIgnoreCase)
     {
         [TriStateAutoTokens.Off] = 0,

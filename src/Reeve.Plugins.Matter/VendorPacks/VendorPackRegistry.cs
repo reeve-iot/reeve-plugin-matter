@@ -176,7 +176,7 @@ public sealed class VendorPackRegistry
         return changed;
     }
 
-    private static IReadOnlyList<VendorPackIssue> Bounded(List<VendorPackIssue> issues, string shown)
+    private static List<VendorPackIssue> Bounded(List<VendorPackIssue> issues, string shown)
     {
         if (issues.Count <= MaxIssuesPerSource) return issues;
         var listed = issues.Take(MaxIssuesPerSource).ToList();
@@ -281,7 +281,7 @@ public sealed class VendorPackRegistry
     }
 
     private static VendorPackIssue PastRoom(
-        string shown, string locator, IReadOnlyList<VendorSchemaCluster> past, string reason)
+        string shown, string locator, List<VendorSchemaCluster> past, string reason)
     {
         var named = past.Take(MaxNamedPastCapClusters).Select(c => $"{ManifestJson.Show(c.Name)} (0x{c.Id:X8})");
         var rest = past.Count - Math.Min(MaxNamedPastCapClusters, past.Count);

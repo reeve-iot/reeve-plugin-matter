@@ -426,7 +426,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         sb.AppendLine();
     }
 
-    private void ForgetReceiveTimeEvidence(IReadOnlySet<ulong> knownNodes)
+    private void ForgetReceiveTimeEvidence(HashSet<ulong> knownNodes)
     {
         _nodeReachability.Clear();
         _nodePushFreshness.Clear();

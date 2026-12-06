@@ -233,7 +233,7 @@ public sealed class MatterManageAdminsActionFlow : IInstanceActionFlow
             description: "⚠ This is PERMANENT. The removed ecosystem loses access immediately."));
     }
 
-    private static ConfigFlowResult ReadFailed(ulong nodeId, string because) =>
+    private static ConfigFlowResult.Retry ReadFailed(ulong nodeId, string because) =>
         new ConfigFlowResult.Retry(
             $"Could not read the fabric list from node {nodeId}: {because.TrimEnd(' ', '.')}. Nothing was " +
             "changed, and this says nothing about which admins the device carries. Continue to read it again.");

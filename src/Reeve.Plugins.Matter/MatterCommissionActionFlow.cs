@@ -58,14 +58,14 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
     {
         return stepId switch
         {
-            StepIntro => Task.FromResult(HandleIntro()),
+            StepIntro => Task.FromResult<ConfigFlowResult>(HandleIntro()),
             StepForm => Task.FromResult(HandleForm(answers)),
             StepRun => HandleRunAsync(context, cancellationToken),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
         };
     }
 
-    private static ConfigFlowResult HandleIntro()
+    private static ConfigFlowResult.NextStep HandleIntro()
     {
         var fields = new[]
         {
@@ -146,7 +146,7 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
     private Task<ConfigFlowResult> HandleRunAsync(InstanceActionContext context, CancellationToken ct)
     {
         var validation = ValidateRunInputs(context, out var inputs);
-        if (validation is not null) return Task.FromResult(validation);
+        if (validation is not null) return Task.FromResult<ConfigFlowResult>(validation);
 
         _plugin.CommissioningRuns.NotePolled(context.FlowId);
 
@@ -189,7 +189,7 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
         }
     }
 
-    private static ConfigFlowResult? ValidateRunInputs(InstanceActionContext context, out RunInputs inputs)
+    private static ConfigFlowResult.Error? ValidateRunInputs(InstanceActionContext context, out RunInputs inputs)
     {
         inputs = null!;
         if (!context.PriorStepAnswers.TryGetValue(StepForm, out var formAnswers))

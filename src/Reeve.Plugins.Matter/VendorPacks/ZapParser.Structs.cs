@@ -168,7 +168,7 @@ public static partial class ZapParser
         public List<VendorSchemaField> ReadFields(IEnumerable<XElement> elements, out string? error) =>
             ZapParser.ReadFields(elements, _names, dropped, out error);
 
-        public IReadOnlyList<VendorSchemaStruct>? Carried(IEnumerable<VendorSchemaType> types, out string? refusal)
+        public List<VendorSchemaStruct>? Carried(IEnumerable<VendorSchemaType> types, out string? refusal)
         {
             refusal = null;
             var carried = new HashSet<string>(StringComparer.Ordinal);

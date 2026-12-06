@@ -13,7 +13,7 @@ public static class MatterCleanModes
     private const string TagFieldMfgCode = "0";
     private const string TagFieldValue = "1";
 
-    private static readonly IReadOnlyDictionary<int, string> StandardTagMeaning = new Dictionary<int, string>
+    private static readonly Dictionary<int, string> StandardTagMeaning = new Dictionary<int, string>
     {
         [0x0000] = VacuumCleanModeSemanticTokens.Auto,
         [0x0001] = VacuumCleanModeSemanticTokens.Quick,
@@ -64,7 +64,7 @@ public static class MatterCleanModes
             ? value.ToString(CultureInfo.InvariantCulture)
             : null;
 
-    private static IReadOnlyList<string>? Meaning(JsonElement entry)
+    private static List<string>? Meaning(JsonElement entry)
     {
         if (!entry.TryGetProperty(FieldTags, out var tags) || tags.ValueKind != JsonValueKind.Array) return null;
 

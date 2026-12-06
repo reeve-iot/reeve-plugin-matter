@@ -42,7 +42,7 @@ public static class CanonicalSlots
     internal static CanonicalSlot? Resolve(string key, IReadOnlyList<KnownSlot> known) =>
         BuildTable(known).GetValueOrDefault(key);
 
-    private static IReadOnlyDictionary<string, CanonicalSlot> BuildTable(IReadOnlyList<KnownSlot> known)
+    private static Dictionary<string, CanonicalSlot> BuildTable(IReadOnlyList<KnownSlot> known)
     {
         var table = new Dictionary<string, CanonicalSlot>(StringComparer.Ordinal);
         foreach (var slot in known)
