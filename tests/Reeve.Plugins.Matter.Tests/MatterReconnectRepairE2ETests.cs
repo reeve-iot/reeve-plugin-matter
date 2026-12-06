@@ -132,7 +132,7 @@ public sealed class MatterReconnectRepairE2ETests
         await reEmit!;
     }
 
-    private async Task<ConfigFlowResult> SubmitRestartAsync(IRepairFlow flow) =>
+    private static async Task<ConfigFlowResult> SubmitRestartAsync(IRepairFlow flow) =>
         await flow.SubmitAsync(
             "confirm-restart",
             new Dictionary<string, object?>(),

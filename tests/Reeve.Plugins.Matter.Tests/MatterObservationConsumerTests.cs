@@ -756,7 +756,7 @@ public sealed class MatterObservationConsumerTests
 
         var checkpoint = await owner.Plugin.CreateCheckpointAsync(Instance, CancellationToken.None);
 
-        JsonDocument.Parse(checkpoint!.Json).RootElement.GetProperty("clusters")
+        JsonElement.Parse(checkpoint!.Json).GetProperty("clusters")
             .GetProperty($"{NodeId}:1")
             .GetProperty(vendorCluster.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .GetString().Should().Contain("true");
@@ -774,7 +774,7 @@ public sealed class MatterObservationConsumerTests
 
         var checkpoint = await owner.Plugin.CreateCheckpointAsync(Instance, CancellationToken.None);
 
-        var device = JsonDocument.Parse(checkpoint!.Json).RootElement
+        var device = JsonElement.Parse(checkpoint!.Json)
             .GetProperty("clusters").GetProperty($"{NodeId}:1");
         device.TryGetProperty(
             MatterClusterMapper.ClusterOnOff.ToString(System.Globalization.CultureInfo.InvariantCulture), out _)
@@ -795,7 +795,7 @@ public sealed class MatterObservationConsumerTests
 
         var checkpoint = await owner.Plugin.CreateCheckpointAsync(Instance, CancellationToken.None);
 
-        var clusters = JsonDocument.Parse(checkpoint!.Json).RootElement
+        var clusters = JsonElement.Parse(checkpoint!.Json)
             .GetProperty("clusters").GetProperty($"{NodeId}:1");
         clusters.TryGetProperty(
             MatterClusterMapper.ClusterOnOff.ToString(System.Globalization.CultureInfo.InvariantCulture), out _)

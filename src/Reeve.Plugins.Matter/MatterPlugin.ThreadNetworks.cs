@@ -15,7 +15,7 @@ public sealed partial class MatterPlugin
     internal const string ThreadNetworkUnreadableIssueId = "matter_thread_network_unreadable";
     internal static readonly TimeSpan ThreadNetworkReconcileRetryBackoff = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan ThreadNetworkTailBound = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan ThreadStatusFreshnessWindow = WatchdogSilenceThreshold;
+    private static TimeSpan ThreadStatusFreshnessWindow => WatchdogSilenceThreshold;
     private readonly SemaphoreSlim _threadNetworkGate = new(1, 1);
     private MatterImportedThreadNetwork? _importedThreadNetwork;
     private bool? _hasImportedThreadNetworkRecord;

@@ -66,7 +66,7 @@ export function openMeshcopSource(names: DnssdNames, log: (level: 'warn', messag
     close() {
       abort.abort();
       clearInterval(timer);
-      startup.forEach(clearTimeout);
+      for (const handle of startup) clearTimeout(handle);
       names.filters.delete(isInstanceRecord);
       type.off(hold);
     },

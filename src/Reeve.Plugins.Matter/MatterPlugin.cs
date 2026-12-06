@@ -2910,7 +2910,7 @@ public sealed partial class MatterPlugin
                     + "meaning the device still has no subscription with us — its subscription is not "
                     + "establishing, so ALL of its push events (button presses, lock operations, sensor "
                     + "triggers) are being lost. Check the adapter log for "
-                    + "'Subscription error (node=0x{NodeId:X})'.",
+                    + "'Subscription error (node=0x{NodeIdHex:X})'.",
                     _instanceId, nodeId, attempts, nodeId);
             }
         }
@@ -3553,7 +3553,7 @@ public sealed partial class MatterPlugin
             ?? new(RootEndpointId, [], [], DescriptorRead: false, MatterEndpointOutcomes.Unreadable);
     }
 
-    private static IReadOnlyList<ushort> WalkableParts(IReadOnlyList<ushort> partsList) =>
+    private static List<ushort> WalkableParts(IReadOnlyList<ushort> partsList) =>
         partsList.Distinct().Take(MaxWalkedEndpoints).ToList();
 
     private static int CountPastWalkCeiling(IReadOnlyList<ushort> partsList) =>
@@ -3826,7 +3826,7 @@ public sealed partial class MatterPlugin
                 RecordEndpointStructure(MatterEndpointOutcomes.Folded);
                 _logger.LogInformation(
                     "[MatterPlugin:{InstanceId}] Scene-controller fold: node {NodeId} button endpoint {EndpointId} "
-                    + "collected for aggregate {NodeId}:0 (not emitted per-endpoint).",
+                    + "collected for aggregate {AggregateNodeId}:0 (not emitted per-endpoint).",
                     _instanceId, node.NodeId, childEndpointId, node.NodeId);
                 continue;
             }
@@ -5327,7 +5327,7 @@ public sealed partial class MatterPlugin
                 yield return (nodeId, node);
     }
 
-    private string SubscriptionCell(MatterSessionHealthSnapshot health, ulong nodeId, DateTimeOffset nowUtc)
+    private static string SubscriptionCell(MatterSessionHealthSnapshot health, ulong nodeId, DateTimeOffset nowUtc)
     {
         if (!health.Nodes.TryGetValue(nodeId.ToString(CultureInfo.InvariantCulture), out var node)
             || node.LastPushUtc is not { } lastPush)

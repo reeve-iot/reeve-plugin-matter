@@ -111,8 +111,10 @@ public sealed class ReeveSelectPluginLayerPackages : Microsoft.Build.Utilities.T
         }
     }
 
+    private static readonly string[] LibraryAssemblySections = ["runtime", "native"];
+
     private static bool OwnsSharedAssembly(Obj library, HashSet<string> shared) =>
-        new[] { "runtime", "native" }
+        LibraryAssemblySections
             .Select(section => library.Get(section) as Obj)
             .Where(files => files != null)
             .SelectMany(files => files!.Keys)

@@ -13,7 +13,7 @@ internal static class WireFixture
 
     public static T Read<T>(string file, string name) =>
         MatterAdapterSessionFrames.ReadPayload(Cases(file)[name]!.ToJsonString(),
-            (JsonTypeInfo<T>)MatterAdapterSessionFrames.PayloadOptions.GetTypeInfo(typeof(T)))
+            (JsonTypeInfo<T>)MatterAdapterSessionFrames.PayloadOptions.GetTypeInfo<T>())
         ?? throw new InvalidOperationException($"{file}/{name} did not deserialize into {typeof(T).Name}");
 
     public static string[] Strings(string file, string name) =>

@@ -233,7 +233,7 @@ internal static class MatterCameraStreamAllocation
         return below.Count > 0 ? below.Max() : values.Min();
     }
 
-    private static IReadOnlyList<int> NumbersIn(JsonElement element, string field)
+    private static List<int> NumbersIn(JsonElement element, string field)
     {
         var numbers = new List<int>();
         if (!element.TryGetProperty(field, out var list) || list.ValueKind != JsonValueKind.Array) return numbers;

@@ -533,7 +533,7 @@ public sealed partial class MatterFabricStore
         return DeserializeNodeIndex(bytes);
     }
 
-    private IReadOnlyList<ulong> DeserializeNodeIndex(byte[]? bytes)
+    private ulong[] DeserializeNodeIndex(byte[]? bytes)
     {
         if (bytes is null)
         {

@@ -16,9 +16,9 @@ public sealed class CanonicalSlotsTests
         var slot = CanonicalSlots.Resolve("light.effect")!;
 
         slot.Kind.Should().Be(CanonicalSlotKind.OpenEnum);
-        slot.DescriptorType.Should().Be(typeof(DiscoveredLightDevice));
+        slot.DescriptorType.Should().Be<DiscoveredLightDevice>();
         slot.DescriptorProperty.Should().BeSameAs(typeof(DiscoveredLightDevice).GetProperty("Effect"));
-        slot.StateType.Should().Be(typeof(LightDevice));
+        slot.StateType.Should().Be<LightDevice>();
         slot.StateProperty.Should().BeSameAs(typeof(LightDevice).GetProperty("Effect"));
         slot.DisplayName.Should().Be("Effect");
         slot.Unit.Should().BeNull();
@@ -214,7 +214,7 @@ public sealed class CanonicalSlotsTests
 
         slot.Should().NotBeNull();
         slot!.Kind.Should().Be(CanonicalSlotKind.Toggle);
-        slot.DescriptorProperty.PropertyType.Should().Be(typeof(DiscoveredToggleFeature));
+        slot.DescriptorProperty.PropertyType.Should().Be<DiscoveredToggleFeature>();
     }
 
     [Fact]

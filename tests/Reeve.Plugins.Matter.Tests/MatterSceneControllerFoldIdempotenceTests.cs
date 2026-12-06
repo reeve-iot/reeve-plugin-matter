@@ -51,7 +51,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await RediscoverFromStoreAsync(harness, nodeId);
 
         sink.Discovered.Select(d => d.SourceId).Distinct().Should().BeEquivalentTo(new[] { Src(nodeId, 0) },
-            "every pass must converge on the ONE {nodeId}:0 aggregate — never a per-endpoint button device");
+            "every pass must converge on the ONE {{nodeId}}:0 aggregate — never a per-endpoint button device");
         sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => d is DiscoveredSceneControllerDevice);
         sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should().NotBeEmpty()
             .And.OnlyContain(d => d.Channels != null && d.Channels.Count == 2,
@@ -72,7 +72,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
 
         sink.Discovered.Should().NotContain(d => d.SourceId == Src(nodeId, 1),
             "a degraded pass must never emit a per-endpoint device for a node whose buttons are folded "
-            + "into {nodeId}:0 — that is the duplicate remote");
+            + "into {{nodeId}}:0 — that is the duplicate remote");
         sink.Discovered.Select(d => d.SourceId).Distinct().Should().BeSubsetOf(new[] { Src(nodeId, 0) });
     }
 
@@ -88,7 +88,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await RediscoverFromStoreAsync(harness, nodeId);
 
         sink.Discovered.Should().NotContain(d => d.SourceId == Src(nodeId, 1),
-            "an unreadable pass must not create a capability-less {nodeId}:1 shell for a folded remote");
+            "an unreadable pass must not create a capability-less {{nodeId}}:1 shell for a folded remote");
         sink.Discovered.OfType<DiscoveredUnknownDevice>().Should().BeEmpty(
             "the folded remote must never degrade into an Unknown device");
         MatterPluginTestSeam.ButtonEndpointOrdinals(harness.Plugin, nodeId)
@@ -112,7 +112,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(harness.MakeNode(nodeId), "Remote", CancellationToken.None);
 
         sink.Discovered.Select(d => d.SourceId).Distinct().Should().BeEquivalentTo(new[] { Src(nodeId, 0) },
-            "after the failure and the retry there is exactly ONE device: the {nodeId}:0 aggregate");
+            "after the failure and the retry there is exactly ONE device: the {{nodeId}}:0 aggregate");
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(harness.MakeNode(nodeId), "Remote", CancellationToken.None);
 
         sink.Discovered.Should().NotContain(d => d.SourceId == Src(nodeId, 1),
-            "the ep-1 fallback must fold a scene controller into {nodeId}:0 instead of emitting {nodeId}:1");
+            "the ep-1 fallback must fold a scene controller into {{nodeId}}:0 instead of emitting {{nodeId}}:1");
         var dev = sink.Discovered.Should().ContainSingle().Which
             .Should().BeOfType<DiscoveredSceneControllerDevice>().Subject;
         dev.SourceId.Should().Be(Src(nodeId, 0));
@@ -159,7 +159,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await RediscoverFromStoreAsync(harness, nodeId);
 
         sink.Discovered.Select(d => d.SourceId).Distinct().Should().BeEquivalentTo(new[] { Src(nodeId, 0) },
-            "across the whole rediscovery the backend must only ever hear about the {nodeId}:0 aggregate — a "
+            "across the whole rediscovery the backend must only ever hear about the {{nodeId}}:0 aggregate — a "
             + "per-endpoint device it has to delete again is the duplicate remote the operator saw");
         MatterPluginTestSeam.ButtonEndpointOrdinals(harness.Plugin, nodeId)
             .Should().BeEquivalentTo(new ushort[] { 1, 2 },
@@ -236,7 +236,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(harness.MakeNode(nodeId), "Bridge", CancellationToken.None);
 
         sink.Discovered.Should().ContainSingle().Which.SourceId.Should().Be(Src(nodeId, 1),
-            "a bridged button must not be folded into a {nodeId}:0 aggregate");
+            "a bridged button must not be folded into a {{nodeId}}:0 aggregate");
         MatterPluginTestSeam.ButtonEndpointOrdinals(harness.Plugin, nodeId).Should().BeNull(
             "a bridge never gets fold routing");
     }
@@ -284,7 +284,7 @@ public sealed class MatterSceneControllerFoldIdempotenceTests
 
         var ev = sink.Events.Should().ContainSingle().Subject;
         ev.SourceId.Should().Be(Src(nodeId, 0),
-            "the press must reach the aggregate, not {nodeId}:2 — a source the fold removed");
+            "the press must reach the aggregate, not {{nodeId}}:2 — a source the fold removed");
         ev.Event.Payload.ButtonIndex.Should().Be(1,
             "endpoint 2 is the ordinal-1 button, exactly as the fold numbered it before the restart "
             + "(NOT the Matter latching position 7)");

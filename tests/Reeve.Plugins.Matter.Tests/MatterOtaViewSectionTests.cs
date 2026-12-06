@@ -149,7 +149,7 @@ public sealed class MatterOtaViewSectionTests
         CellsOf(row).Should().HaveCount(7);
     }
 
-    private static string[] CellsOf(string row) => Regex.Split(row, @"(?<!\\)\|");
+    private static string[] CellsOf(string row) => TablePatterns.UnescapedPipe().Split(row);
 
     private static string SectionOf(string markdown)
     {

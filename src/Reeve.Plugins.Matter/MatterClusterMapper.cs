@@ -812,9 +812,7 @@ public static class MatterClusterMapper
 
         verbs.Add(VacuumCommandTokens.Locate);
 
-        var command = verbs.Count > 0
-            ? new DiscoveredEnumFeature("command", "Command", IsControllable: true, verbs)
-            : null;
+        var command = new DiscoveredEnumFeature("command", "Command", IsControllable: true, verbs);
 
         var cleanModes = MatterCleanModes.Read(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterRvcCleanMode));
         var fanSpeed = cleanModes.Count > 0

@@ -32,8 +32,8 @@ public sealed class MatterMultiEndpointTests
         harness.Sink.Discovered.Should().HaveCount(2, "two-gang node has two application endpoints");
 
         var sourceIds = harness.Sink.Discovered.Select(d => d.SourceId).ToHashSet();
-        sourceIds.Should().Contain($"{nodeId}:1", "endpoint 1 must use sourceId '{nodeId}:1'");
-        sourceIds.Should().Contain($"{nodeId}:2", "endpoint 2 must use sourceId '{nodeId}:2'");
+        sourceIds.Should().Contain($"{nodeId}:1", "endpoint 1 must use sourceId '{{nodeId}}:1'");
+        sourceIds.Should().Contain($"{nodeId}:2", "endpoint 2 must use sourceId '{{nodeId}}:2'");
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class MatterMultiEndpointTests
             .Which.SourceId.Should().Be($"{nodeId}:2");
 
         harness.Sink.Removed.Should().Contain($"{nodeId}:1",
-            "ep-1 is not in PartsList after a successful walk → must emit DeviceRemovedAsync('{nodeId}:1')");
+            "ep-1 is not in PartsList after a successful walk → must emit DeviceRemovedAsync('{{nodeId}}:1')");
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public sealed class MatterMultiEndpointTests
         var node = harness.MakeNode(nodeId);
         await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Unreadable Ep1 Node", CancellationToken.None);
 
-        harness.Sink.Discovered.Should().ContainSingle("the walk ran to the end", string.Empty)
+        harness.Sink.Discovered.Should().ContainSingle("the walk ran to the end")
             .Which.SourceId.Should().Be($"{nodeId}:2");
         harness.Sink.Removed.Should().NotContain($"{nodeId}:1",
             "an endpoint that did not answer says nothing about whether its device exists");
@@ -326,7 +326,7 @@ public sealed class MatterMultiEndpointTests
         var node = harness.MakeNode(nodeId);
         await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Silent Thermostat Node", CancellationToken.None);
 
-        harness.Sink.Discovered.Should().ContainSingle("the walk ran to the end", string.Empty)
+        harness.Sink.Discovered.Should().ContainSingle("the walk ran to the end")
             .Which.SourceId.Should().Be($"{nodeId}:2");
         harness.Sink.Removed.Should().NotContain($"{nodeId}:1",
             "an endpoint whose advertised clusters went unanswered was not read, so no verdict was reached");
@@ -449,7 +449,7 @@ public sealed class MatterMultiEndpointTests
         await harness.DeliverDecommissionResponseAsync(nodeId, success: true);
 
         harness.Sink.Removed.Should().Contain($"{nodeId}:1",
-            "no Endpoints persisted → fallback removes sourceId '{nodeId}:1'");
+            "no Endpoints persisted → fallback removes sourceId '{{nodeId}}:1'");
         harness.Sink.Removed.Should().NotContain($"{nodeId}:2",
             "no Endpoints persisted → must not remove non-existent ep-2 source");
     }
@@ -477,6 +477,6 @@ public sealed class MatterMultiEndpointTests
 
         harness.Sink.TypedStates
             .Should().Contain(s => s.SourceId == $"{nodeId}:2",
-                "subscribe report for ep-2 must update the '{nodeId}:2' source");
+                "subscribe report for ep-2 must update the '{{nodeId}}:2' source");
     }
 }

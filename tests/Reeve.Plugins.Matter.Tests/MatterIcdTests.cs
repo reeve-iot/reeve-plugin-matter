@@ -9,6 +9,12 @@ namespace Reeve.Plugins.Matter.Tests;
 
 public sealed class MatterIcdTests
 {
+    private static readonly System.Text.Json.JsonSerializerOptions CheckinJsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     [Fact]
     public async Task IsIcd_True_RoundTrips_ThroughFabricStore()
     {
@@ -286,11 +292,7 @@ public sealed class MatterIcdTests
         const string adapterType = "matter";
         const string adapterInstanceId = "test";
         var address = AdapterLinkAddresses.MatterIcdCheckin(adapterType, adapterInstanceId);
-        var payload = System.Text.Json.JsonSerializer.Serialize(evt, new System.Text.Json.JsonSerializerOptions
-        {
-            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-        });
+        var payload = System.Text.Json.JsonSerializer.Serialize(evt, CheckinJsonOptions);
         await MatterPluginTestSeam.DispatchAsync(harness.Plugin, address, payload);
     }
 }

@@ -155,7 +155,7 @@ public sealed class MatterClimateBatteryAssociationTests
             "no typed state may be emitted for the dead utility EP0 source");
         harness.Sink.RawStates.Should().NotContain(s => s.SourceId.EndsWith(":0"),
             "no raw state may be emitted for the dead utility EP0 source either — the live-routing `return;` must " +
-            "stop the redirected report from being re-processed by the generic path (which would emit for {node}:0)");
+            "stop the redirected report from being re-processed by the generic path (which would emit for {{node}}:0)");
     }
 
     [Fact]

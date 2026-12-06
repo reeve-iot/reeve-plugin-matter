@@ -165,7 +165,7 @@ public sealed class MatterEndpointValuesViewTests
 
         MarkdownProbe.OutsideCodeSpans(payload).Should().NotContain("<b>").And.NotContain("bold");
         var row = payload.Split('\n').Single(l => l.StartsWith("| Vendor name |", StringComparison.Ordinal));
-        Regex.Matches(row, @"(?<!\\)\|").Count.Should().Be(4, "an unescaped pipe would add a column");
+        TablePatterns.UnescapedPipe().Count(row).Should().Be(4, "an unescaped pipe would add a column");
         row.Should().Contain("Acme\\|");
     }
 
@@ -283,7 +283,7 @@ public sealed class MatterEndpointValuesViewTests
             l.StartsWith("| ", StringComparison.Ordinal) && !l.StartsWith("| `", StringComparison.Ordinal)
             && !l.StartsWith("| Attribute |", StringComparison.Ordinal) && !l.StartsWith("| Cluster |", StringComparison.Ordinal));
         rows.Should().Be(3000);
-        Regex.Matches(payload, @"and (\d+) more values").Select(m => int.Parse(m.Groups[1].Value)).Sum()
+        TablePatterns.MoreValues().Matches(payload).Select(m => int.Parse(m.Groups[1].Value)).Sum()
             .Should().Be(60 * attributes.Length - 3000);
     }
 
