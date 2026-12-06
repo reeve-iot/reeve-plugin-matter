@@ -10,7 +10,7 @@ No change to the plugin, the adapter or the proxy. It needs Reeve 1.1.0 or later
 
 ### Changed
 
-- The release is packed with `Reeve.PluginDev` 1.3.0-alpha.1, so the packed `reeve-plugin.json` carries the generated `declared`
+- The release is packed with `Reeve.PluginDev` 1.3.0, so the packed `reeve-plugin.json` carries the generated `declared`
   section that the Reeve 1.3.0 platform requires to register a native plugin. The source manifest does not carry it.
 - The release workflow and the CI pack check assert `.declared.schemaVersion == 1` on the packed manifest.
 
