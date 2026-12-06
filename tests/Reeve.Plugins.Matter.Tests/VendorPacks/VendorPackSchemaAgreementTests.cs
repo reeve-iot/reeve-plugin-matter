@@ -268,5 +268,5 @@ public sealed class VendorPackSchemaAgreementTests
 
     [Fact]
     public void The_corpus_is_not_empty() =>
-        Corpus().Count().Should().BeGreaterThan(10);
+        Corpus().Should().HaveCountGreaterThan(10);
 }

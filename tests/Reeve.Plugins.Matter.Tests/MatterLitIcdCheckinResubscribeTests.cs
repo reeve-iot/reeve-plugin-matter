@@ -8,6 +8,12 @@ namespace Reeve.Plugins.Matter.Tests;
 
 public sealed class MatterLitIcdCheckinResubscribeTests
 {
+    private static readonly System.Text.Json.JsonSerializerOptions CheckinJsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private const string AdapterType = "matter";
     private const string LinkInstance = "test";
 
@@ -143,11 +149,7 @@ public sealed class MatterLitIcdCheckinResubscribeTests
             IcdCounter: 1u,
             Timestamp: harness.Time?.GetUtcNow() ?? DateTimeOffset.UtcNow);
         var address = AdapterLinkAddresses.MatterIcdCheckin(AdapterType, LinkInstance);
-        var payload = System.Text.Json.JsonSerializer.Serialize(evt, new System.Text.Json.JsonSerializerOptions
-        {
-            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-        });
+        var payload = System.Text.Json.JsonSerializer.Serialize(evt, CheckinJsonOptions);
         return MatterPluginTestSeam.DispatchAsync(harness.Plugin, address, payload);
     }
 

@@ -52,7 +52,9 @@ describe('the adapter dialling reeve-ble-proxy over wss://', () => {
   it('connects when the proxy certificate chains to a trusted CA', async () => {
     trustFixtureCa();
     const socket = await dial(await tlsProxy());
+    const closed = new Promise<string>(resolve => socket.onClose(resolve));
     socket.close();
+    expect(await closed).toContain('the BLE proxy socket closed');
   });
 
   it('refuses a certificate no trusted CA signed, and reports it as untrusted', async () => {

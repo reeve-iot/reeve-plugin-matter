@@ -69,7 +69,7 @@ public sealed class MatterViewDeviceNameTests
             "the row has to hold as many cells as the header names");
     }
 
-    private static int Separators(string row) => Regex.Matches(row, @"(?<!\\)\|").Count;
+    private static int Separators(string row) => TablePatterns.UnescapedPipe().Count(row);
 
     [Fact]
     public async Task TheEscapeIsWhatKeepsThePipeOutOfTheColumnCount()

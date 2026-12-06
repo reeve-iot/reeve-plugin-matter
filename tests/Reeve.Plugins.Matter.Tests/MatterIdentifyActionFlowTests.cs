@@ -114,7 +114,7 @@ public sealed class MatterIdentifyActionFlowTests
 
         adapter.InvokeRequests.Should().ContainSingle()
             .Which.CommandJson.Should().Be(ExpectedPayload,
-                "IdentifyTime must be 15 seconds, normalized as {\"0\":15}");
+                "IdentifyTime must be 15 seconds, normalized as {{\"0\":15}}");
     }
 
     [Fact]

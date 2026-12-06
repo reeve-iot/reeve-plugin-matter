@@ -593,7 +593,7 @@ public sealed class MatterButtonsTests
         var dev = sink.Discovered.Should().ContainSingle(
                 "the two GenericSwitch button endpoints must fold into ONE node-level scene controller")
             .Which.Should().BeOfType<DiscoveredSceneControllerDevice>().Subject;
-        dev.SourceId.Should().Be(MatterPlugin.DeviceSourceId(70ul, 0), "the aggregate lives at {nodeId}:0");
+        dev.SourceId.Should().Be(MatterPlugin.DeviceSourceId(70ul, 0), "the aggregate lives at {{nodeId}}:0");
         dev.Channels.Should().NotBeNull().And.HaveCount(2, "one channel per physical button");
         dev.Channels![0].Index.Should().Be(0);
         dev.Channels[0].Name.Should().Be("Button 1");
@@ -611,7 +611,7 @@ public sealed class MatterButtonsTests
         sink.Removed.Should().Contain(MatterPlugin.DeviceSourceId(71ul, 1));
         sink.Removed.Should().Contain(MatterPlugin.DeviceSourceId(71ul, 2));
         sink.Removed.Should().NotContain(MatterPlugin.DeviceSourceId(71ul, 0),
-            "the fold cleanup must never remove the new {nodeId}:0 aggregate");
+            "the fold cleanup must never remove the new {{nodeId}}:0 aggregate");
     }
 
     [Fact]
@@ -664,7 +664,7 @@ public sealed class MatterButtonsTests
 
         sink.Events.Should().HaveCount(2);
         sink.Events.Should().OnlyContain(e => e.SourceId == zero,
-            "folded button events all route to the {nodeId}:0 aggregate source");
+            "folded button events all route to the {{nodeId}}:0 aggregate source");
 
         var ev1 = sink.Events.Single(e => e.Event.Payload.ButtonIndex == 0);
         var ev2 = sink.Events.Single(e => e.Event.Payload.ButtonIndex == 1);
@@ -698,7 +698,7 @@ public sealed class MatterButtonsTests
             MatterClusterMapper.ClusterSwitch, eventId: 0x03, eventNumber: 100, payloadJson: ReleaseJson(0));
 
         sink.Events.Should().HaveCount(2,
-            "dedupe is per physical endpoint even after folding to {nodeId}:0");
+            "dedupe is per physical endpoint even after folding to {{nodeId}}:0");
         sink.Events.Select(e => e.Event.Payload.ButtonIndex).Should().BeEquivalentTo(new int?[] { 0, 1 });
     }
 
@@ -744,7 +744,7 @@ public sealed class MatterButtonsTests
             MatterPlugin.DeviceSourceId(nodeId, 2),
         });
         sink.Removed.Should().NotContain(MatterPlugin.DeviceSourceId(nodeId, 0),
-            "a bridge must not produce a {nodeId}:0 aggregate");
+            "a bridge must not produce a {{nodeId}}:0 aggregate");
     }
 
     [Fact]
@@ -769,12 +769,12 @@ public sealed class MatterButtonsTests
                 "a restarted folded scene-controller remote must rebuild its button-ordinal routing on reconnect");
         sink.Discovered.OfType<DiscoveredSceneControllerDevice>()
             .Should().Contain(d => d.SourceId == zero,
-                "the {nodeId}:0 aggregate must be re-emitted after a restart");
+                "the {{nodeId}}:0 aggregate must be re-emitted after a restart");
 
         await DeliverClusterEventAsync(harness, 79ul, 2,
             MatterClusterMapper.ClusterSwitch, eventId: 0x06, eventNumber: 1, payloadJson: MultiPressJson(0, 1));
         var ev = sink.Events.Should().ContainSingle().Subject;
-        ev.SourceId.Should().Be(zero, "after the reconnect rebuild, folded button events route to {nodeId}:0");
+        ev.SourceId.Should().Be(zero, "after the reconnect rebuild, folded button events route to {{nodeId}}:0");
         ev.Event.Payload.ButtonIndex.Should().Be(1, "endpoint 2 is the ordinal-1 sorted button");
     }
 }

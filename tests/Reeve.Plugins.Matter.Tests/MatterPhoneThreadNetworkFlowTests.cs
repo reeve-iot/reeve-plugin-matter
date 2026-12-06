@@ -102,7 +102,7 @@ public sealed class MatterPhoneThreadNetworkFlowTests
     {
         var harness = await HarnessAsync();
         var flow = harness.Plugin.InstanceActionFlows.Single(f => f.ActionId == MatterPhoneThreadNetworkActionFlow.Id);
-        var answer = JsonDocument.Parse(JsonSerializer.Serialize(Dataset)).RootElement;
+        var answer = JsonElement.Parse(JsonSerializer.Serialize(Dataset));
 
         var result = await flow.SubmitAsync(MatterPhoneThreadNetworkActionFlow.StepValue,
             new Dictionary<string, object?> { ["value"] = answer }, Context(harness), CancellationToken.None);

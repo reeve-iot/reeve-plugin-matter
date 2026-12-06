@@ -548,7 +548,7 @@ internal sealed class FakeMatterAdapter
         {
             using var doc = System.Text.Json.JsonDocument.Parse(payloadJson);
             if (doc.RootElement.TryGetProperty("correlationId", out var cidEl))
-                Guid.TryParse(cidEl.GetString(), out cid);
+                _ = Guid.TryParse(cidEl.GetString(), out cid);
         }
         catch (System.Text.Json.JsonException) { }
 

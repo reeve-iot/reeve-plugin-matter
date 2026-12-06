@@ -136,7 +136,7 @@ public sealed class MatterStatePollingTests
         snapshot.Should().ContainKey(MatterClusterMapper.ClusterOnOff,
             "OnOff returned real attribute data and must be seeded into the accumulator");
         snapshot.Should().NotContainKey(MatterClusterMapper.ClusterTemperatureMeasurement,
-            "a '{}' response is not presence — HasAnyAttribute must filter it out before seeding");
+            "a '{{}}' response is not presence — HasAnyAttribute must filter it out before seeding");
     }
 
     [Fact]

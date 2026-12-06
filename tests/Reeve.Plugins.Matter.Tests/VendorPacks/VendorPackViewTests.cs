@@ -245,7 +245,7 @@ public sealed class VendorPackViewTests
             .Single(l => l.Contains("is not allowed here", StringComparison.Ordinal));
 
         row.Should().Contain("bad\\|name");
-        Regex.Matches(row, @"(?<!\\)\|").Should().HaveCount(5, "four cells sit between five unescaped pipes");
+        TablePatterns.UnescapedPipe().Count(row).Should().Be(5, "four cells sit between five unescaped pipes");
     }
 
     [Fact]

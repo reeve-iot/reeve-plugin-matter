@@ -189,7 +189,7 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
         }
     }
 
-    private ConfigFlowResult? ValidateRunInputs(InstanceActionContext context, out RunInputs inputs)
+    private static ConfigFlowResult? ValidateRunInputs(InstanceActionContext context, out RunInputs inputs)
     {
         inputs = null!;
         if (!context.PriorStepAnswers.TryGetValue(StepForm, out var formAnswers))

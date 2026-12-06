@@ -576,7 +576,7 @@ public sealed class VendorPackFetchLoopTests
         http.Requests.Should().HaveCount(31, "a pass that fetched every configured line would outrun every tick");
         h.Plugin.VendorPacks.Sources.Should().HaveCount(MatterPlugin.MaxVendorPackSources,
             "past the cap the rows are what is unbounded, and the refusal is a row like any other");
-        var refusal = h.Plugin.VendorPacks.Sources.Last().Issues
+        var refusal = h.Plugin.VendorPacks.Sources[^1].Issues
             .Single(i => i.Level == VendorPackIssueLevel.Source).Message;
         refusal.Should().StartWith("9 sources are past the 32-source cap",
             "a cut message must still say how many sources stopped loading");
@@ -777,7 +777,7 @@ public sealed class VendorPackFetchLoopTests
 
         await h.Plugin.RunVendorPackTickAsync(CancellationToken.None);
 
-        var refusal = h.Plugin.VendorPacks.Sources.Last().Issues
+        var refusal = h.Plugin.VendorPacks.Sources[^1].Issues
             .Single(i => i.Level == VendorPackIssueLevel.Source).Message;
         refusal.Should().Contain("packs.test/31/pack.json",
             "a source that stopped loading is named, or the operator cannot tell which one it was");
@@ -797,7 +797,7 @@ public sealed class VendorPackFetchLoopTests
 
         await h.Plugin.RunVendorPackTickAsync(CancellationToken.None);
 
-        h.Plugin.VendorPacks.Sources.Last().Issues.Should().ContainSingle(i =>
+        h.Plugin.VendorPacks.Sources[^1].Issues.Should().ContainSingle(i =>
             i.Level == VendorPackIssueLevel.Source, "the arrangement needs a fault the fetch already logged");
         log.Messages.Should().Contain(m => m.Contains("issue: [Binding]"),
             "the positive control: the issue log ran, so a line missing below is a line it skipped");

@@ -153,18 +153,18 @@ public sealed partial class MatterPlugin
     }
 
     internal async Task<bool> RunVendorPackTickAsync(CancellationToken ct, bool force = false) =>
-        (await RunVendorPackPassAsync(ct, force, outcomes: null).ConfigureAwait(false)).Changed;
+        (await RunVendorPackPassAsync(force, outcomes: null, ct).ConfigureAwait(false)).Changed;
 
     internal async Task<VendorPackRefreshReport> RefreshVendorPacksNowAsync(CancellationToken ct)
     {
         var outcomes = new List<string>();
-        var pass = await RunVendorPackPassAsync(ct, force: true, outcomes).ConfigureAwait(false);
+        var pass = await RunVendorPackPassAsync(force: true, outcomes, ct).ConfigureAwait(false);
         var leaseElsewhere = pass.Stored && !pass.Fetching && _vendorPackSources.Any(s => s.Refusal is null);
         return new VendorPackRefreshReport(pass.Stored, leaseElsewhere, pass.Changed, outcomes);
     }
 
     private async Task<(bool Stored, bool Fetching, bool Changed)> RunVendorPackPassAsync(
-        CancellationToken ct, bool force, List<string>? outcomes)
+        bool force, List<string>? outcomes, CancellationToken ct)
     {
         if (_host.TryGet<IObjectStorageAccess>()?.Storage is not { } storage) return (false, false, false);
         var store = new VendorPackStore(storage);
@@ -175,7 +175,7 @@ public sealed partial class MatterPlugin
         var fetching = _vendorPackSources.Any(s => s.Refusal is null)
             && await HoldsVendorPackLeaseAsync(ct).ConfigureAwait(false);
         if (fetching)
-            await FetchDueVendorPacksAsync(store, ct, force, outcomes).ConfigureAwait(false);
+            await FetchDueVendorPacksAsync(store, force, outcomes, ct).ConfigureAwait(false);
 
         var inputs = new List<VendorPackSourceInput>();
         foreach (var source in _vendorPackSources)
@@ -252,7 +252,7 @@ public sealed partial class MatterPlugin
     }
 
     private async Task FetchDueVendorPacksAsync(
-        VendorPackStore store, CancellationToken ct, bool force, List<string>? outcomes)
+        VendorPackStore store, bool force, List<string>? outcomes, CancellationToken ct)
     {
         var started = _timeProvider.GetUtcNow();
         using var http = _host.TryGet<IHttpEgress>()

@@ -147,7 +147,7 @@ internal sealed class MatterDeviceStateAccumulator
             if (sourceId.StartsWith(prefix, StringComparison.Ordinal)) Remove(sourceId);
     }
 
-    private IReadOnlyDictionary<uint, string> BuildSnapshot(
+    private static IReadOnlyDictionary<uint, string> BuildSnapshot(
         ConcurrentDictionary<uint, ClusterState> clusters,
         Func<uint, bool>? includeCluster = null,
         bool skipEmpty = false,

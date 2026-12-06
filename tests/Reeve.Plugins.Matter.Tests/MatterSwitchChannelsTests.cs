@@ -503,7 +503,7 @@ public sealed class MatterSwitchChannelsTests
         await Discover(h, nodeId);
 
         h.Sink.Discovered.Select(d => d.SourceId).Should().BeEquivalentTo(new[] { Source(nodeId, 2), Source(nodeId, 3) },
-            "folding {2,3} under endpoint 2 would put the strip where the complete node does not");
+            "folding {{2,3}} under endpoint 2 would put the strip where the complete node does not");
         h.Sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => d.Replacements == null || d.Replacements.Count == 0);
 
         PlugEndpoint(h, 1, on: false);

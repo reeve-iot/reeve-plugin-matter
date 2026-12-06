@@ -17,7 +17,7 @@ public sealed class MatterSedDiscoveryTests
     public void HasAnyAttribute_ReturnsFalse_ForNullEmptyOrEmptyObject(string? json)
     {
         MatterClusterMapper.HasAnyAttribute(json).Should().BeFalse(
-            "null, empty, whitespace, and '{}' are all 'no attributes'");
+            "null, empty, whitespace, and '{{}}' are all 'no attributes'");
     }
 
     [Theory]
@@ -43,7 +43,7 @@ public sealed class MatterSedDiscoveryTests
 
         var discovered = harness.Sink.Discovered.Should().ContainSingle().Subject;
         discovered.Should().BeOfType<DiscoveredSwitchDevice>(
-            "a '{}' response for ElectricalPowerMeasurement is not presence — only OnOff is real");
+            "a '{{}}' response for ElectricalPowerMeasurement is not presence — only OnOff is real");
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class MatterSedDiscoveryTests
 
         var discovered = harness.Sink.Discovered.Should().ContainSingle().Subject;
         discovered.FriendlyName.Should().Be("Thermostat Beta",
-            "the stored label must be used as friendlyName on rediscovery, not 'Matter Device {nodeId}'");
+            "the stored label must be used as friendlyName on rediscovery, not 'Matter Device {{nodeId}}'");
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class MatterSedDiscoveryTests
 
         var discovered = harness.Sink.Discovered.Should().ContainSingle().Subject;
         discovered.FriendlyName.Should().Be("Matter Device 999",
-            "when no label is stored, fall back to the generic 'Matter Device {nodeId}' name");
+            "when no label is stored, fall back to the generic 'Matter Device {{nodeId}}' name");
     }
 
     [Fact]

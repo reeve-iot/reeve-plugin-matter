@@ -349,7 +349,7 @@ public sealed class ClusterOperationMessageTests
     {
         typeof(MatterWildcard)
             .GetField("EndpointId")!
-            .FieldType.Should().Be(typeof(ushort));
+            .FieldType.Should().Be<ushort>();
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class ClusterOperationMessageTests
     {
         typeof(MatterWildcard)
             .GetField("ClusterId")!
-            .FieldType.Should().Be(typeof(uint));
+            .FieldType.Should().Be<uint>();
     }
 
     [Fact]

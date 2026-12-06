@@ -60,7 +60,7 @@ internal sealed partial class MatterImportedThreadNetworkStore(Guid instanceId, 
         return new(MatterImportedThreadNetworkReadStatus.Unreadable, null);
     }
 
-    private MatterImportedThreadNetworkRead StorageUnavailable() =>
+    private static MatterImportedThreadNetworkRead StorageUnavailable() =>
         new(MatterImportedThreadNetworkReadStatus.StorageUnavailable, null);
 
     public async Task DeleteAsync(CancellationToken ct)

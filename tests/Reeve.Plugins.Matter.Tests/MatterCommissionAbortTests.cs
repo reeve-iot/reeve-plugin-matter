@@ -586,7 +586,7 @@ public sealed class MatterCommissionAbortTests
             var success = response is not MatterCommissionResponse { Success: false } and not MatterClusterReadResponse { Success: false };
             return new WorkloadCommandAwaitResult(
                 WorkloadCommandAwaitOutcome.Completed,
-                MatterAdapterSessionFrames.ToResponse(response, (JsonTypeInfo<T>)MatterAdapterSessionFrames.PayloadOptions.GetTypeInfo(typeof(T)), correlationId, success));
+                MatterAdapterSessionFrames.ToResponse(response, (JsonTypeInfo<T>)MatterAdapterSessionFrames.PayloadOptions.GetTypeInfo<T>(), correlationId, success));
         }
     }
 }

@@ -270,7 +270,7 @@ public sealed class MatterCameraStreamAllocatorTests
     public async Task Every_sound_field_asked_for_is_one_the_microphone_published_and_the_command_allows()
     {
         var rig = new Rig(HoldingNothingWithAMicrophone);
-        var mic = JsonDocument.Parse(HoldingNothingWithAMicrophone).RootElement.GetProperty("7");
+        var mic = JsonElement.Parse(HoldingNothingWithAMicrophone).GetProperty("7");
         int[] List(string field) => [.. mic.GetProperty(field).EnumerateArray().Select(e => e.GetInt32())];
 
         await rig.Allocator.EnsureStreamsAsync(Node, Endpoint, CancellationToken.None);
@@ -394,17 +394,17 @@ public sealed class MatterCameraStreamAllocatorTests
     }
 
     private static int Num(string json, string field) =>
-        JsonDocument.Parse(json).RootElement.GetProperty(field).GetInt32();
+        JsonElement.Parse(json).GetProperty(field).GetInt32();
 
     private static (int Width, int Height) Resolution(string json, string field)
     {
-        var value = JsonDocument.Parse(json).RootElement.GetProperty(field);
+        var value = JsonElement.Parse(json).GetProperty(field);
         return (value.GetProperty("0").GetInt32(), value.GetProperty("1").GetInt32());
     }
 
     private static (int Width, int Height) Resolution(string json, string widthField, string heightField)
     {
-        var root = JsonDocument.Parse(json).RootElement;
+        var root = JsonElement.Parse(json);
         return (root.GetProperty(widthField).GetInt32(), root.GetProperty(heightField).GetInt32());
     }
 

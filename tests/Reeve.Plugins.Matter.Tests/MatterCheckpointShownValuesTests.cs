@@ -41,7 +41,7 @@ public sealed class MatterCheckpointShownValuesTests
     {
         var held = MatterPluginTestSeam.AccumulatorSnapshot(replica.Plugin, source);
         if (!held.TryGetValue(cluster, out var json)) return null;
-        var root = JsonDocument.Parse(json).RootElement;
+        var root = JsonElement.Parse(json);
         return root.TryGetProperty(attribute, out var value) ? value.Clone() : null;
     }
 
