@@ -7,7 +7,7 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.Matter;
 
-public sealed class MatterCommissionActionFlow : IInstanceActionFlow
+public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
 {
 
     internal const string StepIntro = "commission-intro";
@@ -305,9 +305,7 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
             else
             {
                 fabricId = existingFabric.Id;
-                _logger.LogInformation(
-                    "[MatterCommissionActionFlow] Refreshing the stored fabric record on re-commission (fabricId={FabricId}).",
-                    fabricId);
+                LogRefreshingFabricRecord(_logger, fabricId);
                 var updatedFabric = existingFabric with
                 {
                     FabricLabel = MatterFabricLabels.Reeve,
@@ -406,9 +404,7 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
                 if (_plugin.CommissioningRuns.IdleFor(flowId) is not { } idle) return;
                 if (idle < AbandonedAfter) continue;
 
-                _logger.LogInformation(
-                    "[MatterCommissionActionFlow] Nothing has polled flow {FlowId} for {IdleSeconds:0} s; stopping its pairing.",
-                    flowId, idle.TotalSeconds);
+                LogAbandonedFlowStopping(_logger, flowId, idle.TotalSeconds);
                 _plugin.CommissioningRuns.RequestStop(flowId, StopAbandoned);
                 return;
             }
@@ -441,4 +437,10 @@ public sealed class MatterCommissionActionFlow : IInstanceActionFlow
     private const string PairedButIncomplete =
         "The device was paired, but recording it did not finish. Do not reset the device — check the " +
         "instance's devices, and start the action again only if it is missing.";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCommissionActionFlow] Refreshing the stored fabric record on re-commission (fabricId={FabricId}).")]
+    private static partial void LogRefreshingFabricRecord(ILogger logger, Guid fabricId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCommissionActionFlow] Nothing has polled flow {FlowId} for {IdleSeconds:0} s; stopping its pairing.")]
+    private static partial void LogAbandonedFlowStopping(ILogger logger, string flowId, double idleSeconds);
 }

@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.Matter;
 
-internal sealed class MatterCameraStreamAllocator(
+internal sealed partial class MatterCameraStreamAllocator(
     Func<ulong, ushort, CancellationToken, Task<string?>> readCluster,
     Func<ulong, ushort, uint, string, CancellationToken, Task<string?>> invokeCommand,
     Func<ulong, ushort, uint, string, CancellationToken, Task> writeAttribute,
@@ -83,10 +83,7 @@ internal sealed class MatterCameraStreamAllocator(
                     .ConfigureAwait(false);
                 if (MatterCameraStreamAllocation.AllocatedStreamIdOf(response) is { } streamId)
                 {
-                    logger.LogInformation(
-                        "[MatterCameraStreamAllocator] Allocated video stream {StreamId} on node {NodeId} "
-                        + "ep {EndpointId} ({Width}x{Height}) for an arriving viewer.",
-                        streamId, nodeId, endpointId, point.Width, point.Height);
+                    LogVideoStreamAllocated(logger, streamId, nodeId, endpointId, point.Width, point.Height);
                     return new MatterCameraStreams(
                         streamId, await GiveSoundAsync(nodeId, endpointId, snapshot, ct).ConfigureAwait(false));
                 }
@@ -107,9 +104,7 @@ internal sealed class MatterCameraStreamAllocator(
                     return null;
                 }
 
-                logger.LogInformation(
-                    "[MatterCameraStreamAllocator] Node {NodeId} ep {EndpointId} refused {Width}x{Height}; "
-                    + "trying the next combination it published.", nodeId, endpointId, point.Width, point.Height);
+                LogCombinationRefused(logger, nodeId, endpointId, point.Width, point.Height);
             }
         }
 
@@ -154,18 +149,13 @@ internal sealed class MatterCameraStreamAllocator(
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted,
                     TaskScheduler.Default);
-                logger.LogInformation(
-                    "[MatterCameraStreamAllocator] Node {NodeId} ep {EndpointId} has not answered for sound yet; "
-                    + "the picture opens without it and the next opening names it.", nodeId, endpointId);
+                LogSoundNotAnswered(logger, nodeId, endpointId);
                 return null;
             }
 
             if (MatterCameraStreamAllocation.AllocatedStreamIdOf(response) is { } streamId)
             {
-                logger.LogInformation(
-                    "[MatterCameraStreamAllocator] Allocated audio stream {StreamId} on node {NodeId} "
-                    + "ep {EndpointId} ({SampleRate} Hz) beside the picture.",
-                    streamId, nodeId, endpointId, opus.SampleRate);
+                LogAudioStreamAllocated(logger, streamId, nodeId, endpointId, opus.SampleRate);
                 return streamId;
             }
 
@@ -202,13 +192,26 @@ internal sealed class MatterCameraStreamAllocator(
         if (MatterCameraStreamAllocation.SensorSize(root) is not { } sensor) return false;
 
         var viewport = $"{{\"0\":0,\"1\":0,\"2\":{sensor.Width},\"3\":{sensor.Height}}}";
-        logger.LogInformation(
-            "[MatterCameraStreamAllocator] Node {NodeId} ep {EndpointId} reports an empty viewport; "
-            + "restoring it to the sensor as {Viewport}.", nodeId, endpointId, viewport);
+        LogEmptyViewportRestored(logger, nodeId, endpointId, viewport);
 
         await writeAttribute(
                 nodeId, endpointId, MatterCameraStreamAllocation.AttrViewport, viewport, ct)
             .ConfigureAwait(false);
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCameraStreamAllocator] Allocated video stream {StreamId} on node {NodeId} ep {EndpointId} ({Width}x{Height}) for an arriving viewer.")]
+    private static partial void LogVideoStreamAllocated(ILogger logger, int streamId, ulong nodeId, ushort endpointId, int width, int height);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCameraStreamAllocator] Node {NodeId} ep {EndpointId} refused {Width}x{Height}; trying the next combination it published.")]
+    private static partial void LogCombinationRefused(ILogger logger, ulong nodeId, ushort endpointId, int width, int height);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCameraStreamAllocator] Node {NodeId} ep {EndpointId} has not answered for sound yet; the picture opens without it and the next opening names it.")]
+    private static partial void LogSoundNotAnswered(ILogger logger, ulong nodeId, ushort endpointId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCameraStreamAllocator] Allocated audio stream {StreamId} on node {NodeId} ep {EndpointId} ({SampleRate} Hz) beside the picture.")]
+    private static partial void LogAudioStreamAllocated(ILogger logger, int streamId, ulong nodeId, ushort endpointId, int sampleRate);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterCameraStreamAllocator] Node {NodeId} ep {EndpointId} reports an empty viewport; restoring it to the sensor as {Viewport}.")]
+    private static partial void LogEmptyViewportRestored(ILogger logger, ulong nodeId, ushort endpointId, string viewport);
 }

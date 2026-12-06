@@ -86,9 +86,10 @@ public sealed partial class MatterKvStore
         }
 
         var bytes = envelope.Store is { Length: > 0 } store ? store : null;
-        _logger.LogInformation(
-            "[MatterKvStore] Served a load: generation {Generation}, {Bytes} bytes, last writer {WriterId}.",
-            envelope.Generation, bytes?.Length ?? 0, envelope.WriterId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            LogServedLoad(_logger, envelope.Generation, bytes?.Length ?? 0, envelope.WriterId);
+        }
 
         return new MatterKvResponse(
             request.RequestId,
@@ -120,9 +121,7 @@ public sealed partial class MatterKvStore
         await _storage!.PutBytesAsync(_objectKey, serialized, SensitiveOptions, ct).ConfigureAwait(false);
         await RememberWriteAsync(next, request.WriterId, serialized.Length).ConfigureAwait(false);
 
-        _logger.LogInformation(
-            "[MatterKvStore] Stored the adapter store: generation {Generation}, {Bytes} bytes, writer {WriterId}.",
-            next, request.Store.Length, request.WriterId);
+        LogStoredAdapterStore(_logger, next, request.Store.Length, request.WriterId);
 
         return new MatterKvResponse(request.RequestId, Success: true, Generation: next, WriterId: request.WriterId);
     }
@@ -259,6 +258,12 @@ public sealed partial class MatterKvStore
         public bool Matches(ObjectMetadata metadata)
             => metadata.SizeBytes == SizeBytes && metadata.UpdatedUtc == UpdatedUtc;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterKvStore] Served a load: generation {Generation}, {Bytes} bytes, last writer {WriterId}.")]
+    private static partial void LogServedLoad(ILogger logger, long generation, int bytes, Guid writerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterKvStore] Stored the adapter store: generation {Generation}, {Bytes} bytes, writer {WriterId}.")]
+    private static partial void LogStoredAdapterStore(ILogger logger, long generation, int bytes, Guid writerId);
 }
 
 public sealed record MatterKvStoreStatus(

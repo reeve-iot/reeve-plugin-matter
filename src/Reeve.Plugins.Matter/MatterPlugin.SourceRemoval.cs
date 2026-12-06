@@ -41,8 +41,7 @@ public sealed partial class MatterPlugin
         {
             if (await _fabricStore.GetCurrentNodeAsync(nodeId, ct).ConfigureAwait(false) is null)
             {
-                _logger.LogDebug("[MatterPlugin:{InstanceId}] Node {NodeId} is already gone; nothing to release.",
-                    _instanceId, nodeId);
+                LogNodeAlreadyGone(_logger, _instanceId, nodeId);
                 return;
             }
 
@@ -115,4 +114,8 @@ public sealed partial class MatterPlugin
                 _instanceId, nodeId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Node {NodeId} is already gone; nothing to release.")]
+    private static partial void LogNodeAlreadyGone(ILogger logger, Guid instanceId, ulong nodeId);
+
 }

@@ -9,7 +9,7 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.Matter;
 
-public sealed class MatterIdentifyActionFlow : IInstanceActionFlow
+public sealed partial class MatterIdentifyActionFlow : IInstanceActionFlow
 {
     internal const string StepIntro = "identify-intro";
     internal const string StepForm = "identify-form";
@@ -99,9 +99,7 @@ public sealed class MatterIdentifyActionFlow : IInstanceActionFlow
 
         try
         {
-            _logger.LogInformation(
-                "[MatterIdentifyFlow] Invoking Identify (cluster 0x0003 cmd 0x00) on node {NodeId}.",
-                nodeId);
+            LogInvokingIdentify(_logger, nodeId);
 
             await context.HostServices.AuditSink.WriteAsync(
                 "matter.identify.invoked",
@@ -150,4 +148,6 @@ public sealed class MatterIdentifyActionFlow : IInstanceActionFlow
         }
     }
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterIdentifyFlow] Invoking Identify (cluster 0x0003 cmd 0x00) on node {NodeId}.")]
+    private static partial void LogInvokingIdentify(ILogger logger, ulong nodeId);
 }

@@ -136,9 +136,8 @@ public sealed partial class MatterPlugin
             foreach (var candidate in candidates)
             {
                 await PublishDiscoveredAsync(candidate.Device, ct);
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Multi-endpoint: node {NodeId} endpoint {EndpointId} discovered as {DeviceType} ({SourceId}).",
-                    _instanceId, node.NodeId, candidate.EndpointId, nameof(DiscoveredSwitchDevice), candidate.Device.SourceId);
+                LogEndpointDiscovered(
+                    _logger, _instanceId, node.NodeId, candidate.EndpointId, nameof(DiscoveredSwitchDevice), candidate.Device.SourceId);
             }
 
             if (previous.Length > 0) await CommitStripAsync(node, null, ct);
@@ -161,9 +160,11 @@ public sealed partial class MatterPlugin
         await PublishDiscoveredAsync(strip, ct);
 
         await CommitStripAsync(node, endpoints, ct);
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Switch channels: node {NodeId} → {SourceId} with {Count} channel(s) [{Endpoints}].",
-            _instanceId, node.NodeId, strip.SourceId, endpoints.Length, string.Join(",", endpoints));
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var channels = string.Join(",", endpoints);
+            LogSwitchChannels(_logger, _instanceId, node.NodeId, strip.SourceId, endpoints.Length, channels);
+        }
         return endpoints;
     }
 
@@ -211,9 +212,7 @@ public sealed partial class MatterPlugin
         var channels = MatterStrips.ChannelsOf(members, ep => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep)));
         if (channels is null)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] {SourceId}: state held back until every channel has reported.",
-                _instanceId, anchorSource);
+            LogStateHeldBack(_logger, _instanceId, anchorSource);
             return;
         }
 
@@ -320,4 +319,14 @@ public sealed partial class MatterPlugin
 
         return new RedescribeResult.Described(capture.Devices.Values.Select(d => d.Described).ToList());
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Multi-endpoint: node {NodeId} endpoint {EndpointId} discovered as {DeviceType} ({SourceId}).")]
+    private static partial void LogEndpointDiscovered(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId, string deviceType, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Switch channels: node {NodeId} → {SourceId} with {Count} channel(s) [{Endpoints}].")]
+    private static partial void LogSwitchChannels(ILogger logger, Guid instanceId, ulong nodeId, string sourceId, int count, string endpoints);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] {SourceId}: state held back until every channel has reported.")]
+    private static partial void LogStateHeldBack(ILogger logger, Guid instanceId, string sourceId);
+
 }

@@ -310,8 +310,11 @@ public sealed partial class MatterPlugin
                     foreach (var warning in fetched.Warnings)
                         _logger.LogWarning("[MatterPlugin:{InstanceId}] Vendor pack {Url}: {Warning}",
                             _instanceId, ShownUrl(url), ShownWarning(warning));
-                    _logger.LogInformation("[MatterPlugin:{InstanceId}] Vendor pack {Url} fetched ({Hash}).",
-                        _instanceId, ShownUrl(url), hash[..12]);
+                    if (_logger.IsEnabled(LogLevel.Information))
+                    {
+                        var shownUrl = ShownUrl(url);
+                        LogVendorPackFetched(_logger, _instanceId, shownUrl, hash[..12]);
+                    }
                     outcomes?.Add($"{ShownUrl(url)}: fetched");
                     break;
                 case VendorPackFetchResult.NotModified:
@@ -335,13 +338,13 @@ public sealed partial class MatterPlugin
         try
         {
             if (await store.TryReclaimBundleAsync(superseded, ct).ConfigureAwait(false))
-                _logger.LogDebug("[MatterPlugin:{InstanceId}] Reclaimed the superseded vendor pack bundle {Hash}.",
-                    _instanceId, superseded[..12]);
+            {
+                if (_logger.IsEnabled(LogLevel.Debug)) LogSupersededBundleReclaimed(_logger, _instanceId, superseded[..12]);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] Could not reclaim a superseded vendor pack bundle.",
-                _instanceId);
+            LogSupersededBundleNotReclaimed(_logger, ex, _instanceId);
         }
     }
 
@@ -388,8 +391,10 @@ public sealed partial class MatterPlugin
                 _logger.LogWarning("[MatterPlugin:{InstanceId}] Vendor pack issue: {Issue}", _instanceId, issue);
             }
         var packs = string.Join(", ", snapshot.Accepted.Select(p => $"{ManifestJson.Show(p.Name)} {ManifestJson.Show(p.Version)}"));
-        _logger.LogInformation("[MatterPlugin:{InstanceId}] Vendor packs now in force: {Packs}.", _instanceId,
-            packs.Length > 0 ? packs : "none");
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            LogVendorPacksInForce(_logger, _instanceId, packs.Length > 0 ? packs : "none");
+        }
     }
 
     internal async Task PushVendorSchemaAsync(CancellationToken ct)
@@ -469,8 +474,7 @@ public sealed partial class MatterPlugin
         }
         catch (MatterAdapterNotConnectedException ex)
         {
-            _logger.LogDebug("[MatterPlugin:{InstanceId}] The vendor schema load found no adapter session ({Reason}); "
-                + "the next tick or reconnect retries it.", _instanceId, ex.Message);
+            LogVendorSchemaLoadWithoutSession(_logger, _instanceId, ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -501,8 +505,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] Could not publish the vendor schema status for the "
-                + "other replicas; their view reports that it cannot observe this.", _instanceId);
+            LogVendorSchemaStatusNotPublished(_logger, ex, _instanceId);
         }
     }
 
@@ -551,7 +554,7 @@ public sealed partial class MatterPlugin
             return VendorBindingEngine.ApplyState(canonical, snapshot, plan.For(deviceSourceId), issue =>
             {
                 Interlocked.Increment(ref _vendorRuntimeIssues);
-                _logger.LogDebug("[MatterPlugin:{InstanceId}] Vendor pack state issue: {Issue}", _instanceId, issue);
+                LogVendorStateIssue(_logger, _instanceId, issue);
             });
         }
         catch (Exception ex)
@@ -751,8 +754,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] Vendor schema status not readable from the cache.",
-                _instanceId);
+            LogVendorSchemaStatusUnreadable(_logger, ex, _instanceId);
             return null;
         }
     }
@@ -768,6 +770,31 @@ public sealed partial class MatterPlugin
             ? ManifestJson.Clip(error, MaxVendorSchemaMessageChars, MaxVendorSchemaMessageChars)
             : null,
     };
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Vendor pack {Url} fetched ({Hash}).")]
+    private static partial void LogVendorPackFetched(ILogger logger, Guid instanceId, string url, string hash);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Reclaimed the superseded vendor pack bundle {Hash}.")]
+    private static partial void LogSupersededBundleReclaimed(ILogger logger, Guid instanceId, string hash);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not reclaim a superseded vendor pack bundle.")]
+    private static partial void LogSupersededBundleNotReclaimed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Vendor packs now in force: {Packs}.")]
+    private static partial void LogVendorPacksInForce(ILogger logger, Guid instanceId, string packs);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] The vendor schema load found no adapter session ({Reason}); the next tick or reconnect retries it.")]
+    private static partial void LogVendorSchemaLoadWithoutSession(ILogger logger, Guid instanceId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not publish the vendor schema status for the other replicas; their view reports that it cannot observe this.")]
+    private static partial void LogVendorSchemaStatusNotPublished(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Vendor pack state issue: {Issue}")]
+    private static partial void LogVendorStateIssue(ILogger logger, Guid instanceId, VendorPackIssue issue);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Vendor schema status not readable from the cache.")]
+    private static partial void LogVendorSchemaStatusUnreadable(ILogger logger, Exception exception, Guid instanceId);
+
 }
 
 internal sealed record VendorPackRefreshReport(

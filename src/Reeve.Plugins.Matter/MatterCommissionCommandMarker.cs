@@ -120,7 +120,14 @@ internal sealed partial class MatterCommissionCommandMarker(Guid instanceId, IPl
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug("Could not sweep expired commission markers ({ExceptionType}).", ex.GetType().Name);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var exceptionType = ex.GetType().Name;
+                LogSweepFailed(logger, exceptionType);
+            }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not sweep expired commission markers ({ExceptionType}).")]
+    private static partial void LogSweepFailed(ILogger logger, string exceptionType);
 }

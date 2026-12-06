@@ -9,7 +9,7 @@ namespace Reeve.Plugins.Matter;
 
 internal sealed record MatterSharingCodeReadState(DateTimeOffset StartedAt, string? Outcome = null, bool CodeSpent = false);
 
-internal sealed class MatterSharingCodeReadMarker(Guid instanceId, IPluginDistributedCache? cache, IObjectStorage? storage,
+internal sealed partial class MatterSharingCodeReadMarker(Guid instanceId, IPluginDistributedCache? cache, IObjectStorage? storage,
     TimeProvider time, ILogger logger)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(35);
@@ -85,7 +85,14 @@ internal sealed class MatterSharingCodeReadMarker(Guid instanceId, IPluginDistri
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug("Could not sweep expired sharing-code read markers ({ExceptionType}).", ex.GetType().Name);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var exceptionType = ex.GetType().Name;
+                LogSweepFailed(logger, exceptionType);
+            }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not sweep expired sharing-code read markers ({ExceptionType}).")]
+    private static partial void LogSweepFailed(ILogger logger, string exceptionType);
 }
