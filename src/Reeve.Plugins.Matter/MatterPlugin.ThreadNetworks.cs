@@ -263,7 +263,7 @@ public sealed partial class MatterPlugin
             var send = await SendThreadNetworkAsync(read.Network.DatasetTlv, ct).ConfigureAwait(false);
             if (send.Outcome is "source-configured") return;
             if (send.Outcome is not "accepted")
-                _logger.LogDebug("Could not restore imported Thread network to the adapter ({Outcome}).", send.Outcome);
+                LogImportedThreadNetworkNotRestored(_logger, send.Outcome);
         }
         finally { _threadNetworkGate.Release(); }
     }
@@ -425,4 +425,8 @@ public sealed partial class MatterPlugin
         string.Equals(NormalizePanId(left), NormalizePanId(right), StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizePanId(string value) => value.Replace("0x", "", StringComparison.OrdinalIgnoreCase).Trim();
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not restore imported Thread network to the adapter ({Outcome}).")]
+    private static partial void LogImportedThreadNetworkNotRestored(ILogger logger, string outcome);
+
 }

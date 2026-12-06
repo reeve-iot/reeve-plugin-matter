@@ -10,7 +10,7 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.Matter;
 
-public sealed class MatterManageAdminsActionFlow : IInstanceActionFlow
+public sealed partial class MatterManageAdminsActionFlow : IInstanceActionFlow
 {
     internal const string StepIntro = "manage-admins-intro";
     internal const string StepNodeForm = "manage-admins-node-form";
@@ -347,10 +347,7 @@ public sealed class MatterManageAdminsActionFlow : IInstanceActionFlow
                 metadata: new { nodeId, fabricIndex, currentFabricIndex, flowId = context.FlowId },
                 cancellationToken: ct);
 
-            _logger.LogInformation(
-                "[MatterManageAdmins] Invoking RemoveFabric command on node {NodeId}, " +
-                "fabricIndex={FabricIndex} (currentFabricIndex={CurrentFabricIndex}).",
-                nodeId, fabricIndex, currentFabricIndex);
+            LogInvokingRemoveFabric(_logger, nodeId, fabricIndex, currentFabricIndex);
 
             var commandPayload = $"{{\"0\":{fabricIndex}}}";
             var responseJson = await _plugin.InvokeCommandForResponseAsync(
@@ -452,4 +449,7 @@ public sealed class MatterManageAdminsActionFlow : IInstanceActionFlow
 
     private static string NocStatusName(int status) =>
         NocStatusNames.TryGetValue(status, out var name) ? name : $"status {status}";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterManageAdmins] Invoking RemoveFabric command on node {NodeId}, fabricIndex={FabricIndex} (currentFabricIndex={CurrentFabricIndex}).")]
+    private static partial void LogInvokingRemoveFabric(ILogger logger, ulong nodeId, uint fabricIndex, uint currentFabricIndex);
 }

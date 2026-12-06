@@ -167,10 +167,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         if (!TryMarkObservationComplete(epoch)) return;
 
         ForgetObservationCurrency();
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Every stored node was re-interviewed and durably settled, so this "
-            + "replica's Matter state stands on the same evidence a freshly started one does; the observation "
-            + "gap is closed.", _instanceId);
+        LogObservationGapClosed(_logger, _instanceId);
     }
 
     public ValueTask<AdapterObservationCheckpoint?> CreateCheckpointAsync(WorkloadInstanceRef instance, CancellationToken ct)
@@ -204,9 +201,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         }
         else
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] Matter observation checkpoint: {Bytes} bytes over {Devices} devices "
-                + "with carried state.", _instanceId, bytes, state.Clusters.Count);
+            LogObservationCheckpointSized(_logger, _instanceId, bytes, state.Clusters.Count);
         }
 
         complete = !_observationIncomplete && ObservationStateRevision == revision;
@@ -346,9 +341,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not ask how current this replica's observed Matter state is; "
-                + "translating the command the way a replica without replication does.", _instanceId);
+            LogObservationCurrencyUnavailable(_logger, ex, _instanceId);
             return false;
         }
 
@@ -369,8 +362,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not read observation freshness for a page.", _instanceId);
+            LogObservationFreshnessUnreadable(_logger, ex, _instanceId);
             return null;
         }
     }
@@ -529,6 +521,19 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         target.Clear();
         foreach (var (k, item) in source) target[key(k)] = value(item);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Every stored node was re-interviewed and durably settled, so this replica's Matter state stands on the same evidence a freshly started one does; the observation gap is closed.")]
+    private static partial void LogObservationGapClosed(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Matter observation checkpoint: {Bytes} bytes over {Devices} devices with carried state.")]
+    private static partial void LogObservationCheckpointSized(ILogger logger, Guid instanceId, int bytes, int devices);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not ask how current this replica's observed Matter state is; translating the command the way a replica without replication does.")]
+    private static partial void LogObservationCurrencyUnavailable(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not read observation freshness for a page.")]
+    private static partial void LogObservationFreshnessUnreadable(ILogger logger, Exception exception, Guid instanceId);
+
 }
 
 internal sealed record MatterObservationCheckpointState

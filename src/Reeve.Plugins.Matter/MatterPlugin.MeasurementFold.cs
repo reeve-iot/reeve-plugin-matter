@@ -162,9 +162,11 @@ public sealed partial class MatterPlugin
             await RetireFoldedEndpointAsync(node.NodeId, endpoint.EndpointId, batteryTargets, ct);
         }
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Thermostat fold: node {NodeId} → {SourceId} with endpoint(s) [{Endpoints}].",
-            _instanceId, node.NodeId, anchorSource, string.Join(",", fold.Members));
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var endpoints = string.Join(",", fold.Members);
+            LogThermostatFolded(_logger, _instanceId, node.NodeId, anchorSource, endpoints);
+        }
         return fold;
     }
 
@@ -172,9 +174,10 @@ public sealed partial class MatterPlugin
         StoredNode node, MeasurementWalkEndpoint endpoint, TypedDiscoveredDevice discovered, CancellationToken ct)
     {
         await PublishDiscoveredAsync(discovered, ct);
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Multi-endpoint: node {NodeId} endpoint {EndpointId} discovered as {DeviceType} ({SourceId}).",
-            _instanceId, node.NodeId, endpoint.EndpointId, discovered.GetType().Name, discovered.SourceId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            LogEndpointDiscovered(_logger, _instanceId, node.NodeId, endpoint.EndpointId, discovered.GetType().Name, discovered.SourceId);
+        }
     }
 
     private async Task RetireFoldedEndpointAsync(
@@ -193,4 +196,8 @@ public sealed partial class MatterPlugin
         _vendorDecorationIssues.TryRemove(sourceId, out _);
         ForgetRoomPublication(sourceId);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Thermostat fold: node {NodeId} → {SourceId} with endpoint(s) [{Endpoints}].")]
+    private static partial void LogThermostatFolded(ILogger logger, Guid instanceId, ulong nodeId, string sourceId, string endpoints);
+
 }

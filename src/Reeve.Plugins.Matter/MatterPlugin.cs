@@ -390,10 +390,11 @@ public sealed partial class MatterPlugin
 
         if (previous != granted)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId}: publisher granted a {Granted:0}s report interval "
-                + "against our requested 300s; freshness window for this node is now {Window:0}s.",
-                _instanceId, nodeId, granted.TotalSeconds, FreshnessWindowFor(nodeId).TotalSeconds);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var windowSeconds = FreshnessWindowFor(nodeId).TotalSeconds;
+                LogReportIntervalGranted(_logger, _instanceId, nodeId, granted.TotalSeconds, windowSeconds);
+            }
         }
     }
 
@@ -712,14 +713,11 @@ public sealed partial class MatterPlugin
                 MatterAdapterSessionFrames.ControlCommandKinds.CancelCommand,
                 new MatterCancelCommandRequest(cancelId, targetCorrelationId), Wire.MatterCancelCommandRequest, cancelId);
             var dispatch = await sender.SendAdapterCommandAsync(WorkloadId, cancel, bound.Token).ConfigureAwait(false);
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Asked the adapter to stop '{CommandKind}' ({CorrelationId}): {Outcome}.",
-                _instanceId, commandKind, targetCorrelationId, dispatch.Outcome);
+            LogAskedAdapterToStopCommand(_logger, _instanceId, commandKind, targetCorrelationId, dispatch.Outcome);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not ask the adapter to stop '{CommandKind}'.", _instanceId, commandKind);
+            LogCouldNotAskAdapterToStop(_logger, ex, _instanceId, commandKind);
         }
     }
 
@@ -801,9 +799,7 @@ public sealed partial class MatterPlugin
             _healthCheckedAt = DateTimeOffset.UtcNow;
             Volatile.Write(ref _awaitingSessionAnnouncement, 1);
 
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Session-plane command sender bound for the adapter workload.",
-                _instanceId);
+            LogCommandSenderBound(_logger, _instanceId);
 
             LastSessionEstablishedReEmit = Task.Run(
                 () => RunSessionEstablishedReEmitAsync(sessionEpoch, lifetimeToken), CancellationToken.None);
@@ -923,9 +919,7 @@ public sealed partial class MatterPlugin
             {
                 SetHealth(PluginHealthStatus.Healthy, "Matter adapter online.");
                 _healthCheckedAt = DateTimeOffset.UtcNow;
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Adapter health watchdog: adapter online.",
-                    _instanceId);
+                LogWatchdogAdapterOnline(_logger, _instanceId);
             }
         }
         catch (Exception ex)
@@ -954,9 +948,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not resolve adapter session ownership; treating as Unknown (fail-open).",
-                _instanceId);
+            LogSessionOwnershipUnresolved(_logger, ex, _instanceId);
             return TrackSessionOwnership(WorkloadSessionOwnership.Unknown);
         }
     }
@@ -999,20 +991,11 @@ public sealed partial class MatterPlugin
 
         if (ownership == WorkloadSessionOwnership.Remote)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] The adapter session for workload {WorkloadId} is now held by a PEER "
-                + "replica. This one stands its fleet-wide sweep down and receives no adapter frames at all, so "
-                + "its diagnostics view reports subscription, reachability and Thread status from the owner's "
-                + "published snapshot rather than from its own memory. Commands still route to the owner.",
-                _instanceId, WorkloadId);
+            LogSessionHeldByPeerReplica(_logger, _instanceId, WorkloadId);
             return;
         }
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] This replica now drives the fleet-wide sweep for workload {WorkloadId} "
-            + "(ownership: {Ownership}). It publishes session health for the others to render only while it is "
-            + "the replica the adapter's frames arrive at.",
-            _instanceId, WorkloadId, ownership);
+        LogDrivingFleetSweep(_logger, _instanceId, WorkloadId, ownership);
     }
 
     private async Task RunSessionEstablishedReEmitAsync(int epoch, CancellationToken ct)
@@ -1038,25 +1021,18 @@ public sealed partial class MatterPlugin
                 }
                 catch (MatterAdapterNotConnectedException ex)
                 {
-                    _logger.LogDebug(ex,
-                        "[MatterPlugin:{InstanceId}] Session-established re-emit attempt {Attempt} hit a not-connected adapter; backing off.",
-                        _instanceId, attempt + 1);
+                    LogReEmitAttemptNotConnected(_logger, ex, _instanceId, attempt + 1);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex,
-                        "[MatterPlugin:{InstanceId}] Session-established re-emit attempt {Attempt} failed; backing off.",
-                        _instanceId, attempt + 1);
+                    LogReEmitAttemptFailed(_logger, ex, _instanceId, attempt + 1);
                 }
 
                 if (_storedNodesInterviewed) return;
 
                 if (!_nodesAwaitingFastRetry)
                 {
-                    _logger.LogInformation(
-                        "[MatterPlugin:{InstanceId}] Session-established discovery re-emit settled every reachable node; "
-                        + "the rest are unreachable and are retried by the state poll on its unreachable backoff.",
-                        _instanceId);
+                    LogReEmitSettledEveryReachableNode(_logger, _instanceId);
                     return;
                 }
 
@@ -1120,8 +1096,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Failed to raise the stuck-reconnect issue (best-effort).", _instanceId);
+            LogStuckReconnectIssueNotRaised(_logger, ex, _instanceId);
         }
     }
 
@@ -1136,8 +1111,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Failed to clear the stuck-reconnect issue (best-effort).", _instanceId);
+            LogStuckReconnectIssueNotCleared(_logger, ex, _instanceId);
         }
     }
 
@@ -1188,9 +1162,7 @@ public sealed partial class MatterPlugin
         {
             SetHealth(PluginHealthStatus.Healthy, "Matter adapter heartbeat resumed.");
             _healthCheckedAt = _timeProvider.GetUtcNow();
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Watchdog cleared — adapter messages resumed.",
-                _instanceId);
+            LogWatchdogCleared(_logger, _instanceId);
         }
     }
 
@@ -1224,9 +1196,7 @@ public sealed partial class MatterPlugin
             SetHealth(PluginHealthStatus.Healthy, AdapterReachableMessage);
             _healthCheckedAt = _timeProvider.GetUtcNow();
             if (wasFirst)
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] First successful adapter operation — health recovered to Healthy.",
-                    _instanceId);
+                LogFirstAdapterOperationSucceeded(_logger, _instanceId);
         }
     }
 
@@ -1260,9 +1230,7 @@ public sealed partial class MatterPlugin
             {
                 if (await ResolveSessionOwnershipAsync(ct).ConfigureAwait(false) == WorkloadSessionOwnership.Remote)
                 {
-                    _logger.LogDebug(
-                        "[MatterPlugin:{InstanceId}] A peer replica holds the adapter session; it owns the startup verification.",
-                        _instanceId);
+                    LogPeerOwnsStartupVerification(_logger, _instanceId);
                     continue;
                 }
 
@@ -1359,9 +1327,7 @@ public sealed partial class MatterPlugin
 
             if (string.Equals(_lastAdapterProcessId, started.ProcessId, StringComparison.Ordinal))
             {
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] The adapter connected again (same process) — frames sent while it was "
-                    + "away were dropped, so nothing remembered vouches for a device any more.", _instanceId);
+                LogAdapterReconnectedSameProcess(_logger, _instanceId);
                 return false;
             }
 
@@ -1372,10 +1338,15 @@ public sealed partial class MatterPlugin
 
             ForgetLoadedVendorSchema();
 
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Adapter announced a {Which} process (version {Version}, started {StartedAt:O}) — "
-                + "it holds no subscriptions, so every stored node must be re-subscribed.",
-                _instanceId, first ? "newly-seen" : "RESTARTED", started.Version ?? "unknown", started.StartedAtUtc);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogAdapterAnnounced(
+                    _logger,
+                    _instanceId,
+                    first ? "newly-seen" : "RESTARTED",
+                    started.Version ?? "unknown",
+                    started.StartedAtUtc);
+            }
 
             ForgetCachedThreadDataset();
         }
@@ -1429,11 +1400,7 @@ public sealed partial class MatterPlugin
         ResetIssueLatchesOnSessionBind();
         ResetReinterviewReadiness();
         Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Adapter reachable again ({Trigger}) — launching a "
-            + "session-established discovery re-emit so subscriptions are re-issued and the destructive-repair gate "
-            + "re-opens per node once each node settles.",
-            _instanceId, trigger);
+        LogAdapterReachableAgain(_logger, _instanceId, trigger);
         var flow = ExecutionContext.SuppressFlow();
         try
         {
@@ -1542,7 +1509,7 @@ public sealed partial class MatterPlugin
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] State-poll loop ended with an error during shutdown.", _instanceId);
+            LogStatePollEndedDuringShutdown(_logger, ex, _instanceId);
         }
         finally
         {
@@ -1558,7 +1525,7 @@ public sealed partial class MatterPlugin
         await ReEmitDiscoveryForStoredNodesAsync(cancellationToken);
         DrainPendingReconnectReEmit(cancellationToken);
 
-        _logger.LogInformation("[MatterPlugin:{InstanceId}] Resync triggered — re-issued cluster subscriptions and re-emitted discovery.", _instanceId);
+        LogResyncTriggered(_logger, _instanceId);
     }
 
     public async Task SendDeviceCommandAsync(
@@ -1675,9 +1642,7 @@ public sealed partial class MatterPlugin
                 break;
             }
 
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Command for {SourceId}: reading {Count} cluster(s) it is translated "
-                + "against and this replica cannot vouch for.", _instanceId, deviceSourceId, toRead.Count);
+            LogReadingClustersForCommand(_logger, _instanceId, deviceSourceId, toRead.Count);
 
             var overlay = new Dictionary<uint, string>(state);
             foreach (var clusterId in toRead)
@@ -1790,11 +1755,11 @@ public sealed partial class MatterPlugin
         var nothingSelected = Withheld(withheld, WithheldReason.NothingSelected);
         if (nothingSelected.Length > 0)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Typed command for {SourceId} ({DeviceType}) carried out its verb "
-                + "without {Withheld}: the picker held no selection, which beside a verb is the interface echoing "
-                + "reported state rather than a resident choosing, so the device keeps what it already had.",
-                _instanceId, deviceSourceId, command.DeviceType, string.Join(", ", nothingSelected));
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var withheldNames = string.Join(", ", nothingSelected);
+                LogTypedCommandWithoutSelection(_logger, _instanceId, deviceSourceId, command.DeviceType, withheldNames);
+            }
         }
 
         var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
@@ -1899,7 +1864,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] Post-command state read-back failed for node {NodeId}.", _instanceId, nodeId);
+            LogPostCommandReadBackFailed(_logger, ex, _instanceId, nodeId);
         }
     }
 
@@ -2109,9 +2074,7 @@ public sealed partial class MatterPlugin
                 if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
 
                 logicalId ??= old.LogicalDeviceId;
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with freshly-commissioned {NewNodeId} — removing stale duplicate.",
-                    _instanceId, old.NodeId, node.NodeId);
+                LogStaleDuplicateRemoved(_logger, _instanceId, old.NodeId, node.NodeId);
                 await RemoveNodeLocallyAsync(old.NodeId, ct);
             }
         }
@@ -2145,9 +2108,7 @@ public sealed partial class MatterPlugin
                 else
                 {
                     reason = "the read succeeded but carried no VendorID (0x0002) / ProductID (0x0004) / UniqueID (0x0012)";
-                    _logger.LogDebug(
-                        "[MatterPlugin:{InstanceId}] BasicInformation payload for node {NodeId} yielded no identity fields: {Payload}",
-                        _instanceId, nodeId, json);
+                    LogBasicInformationYieldedNoIdentity(_logger, _instanceId, nodeId, json);
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -2227,11 +2188,16 @@ public sealed partial class MatterPlugin
                 _identityBackfillThrottle.TryRemove(node.NodeId, out _);
             }
 
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Backfilled identity for node {NodeId}: vendor 0x{VendorId:X4}, "
-                + "product 0x{ProductId:X4}, UniqueID {UniqueIdState}.",
-                _instanceId, node.NodeId, resolved.VendorId, resolved.ProductId,
-                string.IsNullOrWhiteSpace(resolved.UniqueId) ? "still absent" : "resolved");
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogIdentityBackfilled(
+                    _logger,
+                    _instanceId,
+                    node.NodeId,
+                    resolved.VendorId,
+                    resolved.ProductId,
+                    string.IsNullOrWhiteSpace(resolved.UniqueId) ? "still absent" : "resolved");
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2350,9 +2316,7 @@ public sealed partial class MatterPlugin
             try
             {
                 await PublishDiscoveredAsync(discovered, ct);
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] {SourceId}: service areas changed, descriptor re-published.",
-                    _instanceId, deviceSourceId);
+                LogServiceAreasChanged(_logger, _instanceId, deviceSourceId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -2453,8 +2417,14 @@ public sealed partial class MatterPlugin
         CancellationToken abort = default,
         string? flowId = null)
     {
-        _logger.LogInformation("[MatterPlugin:{InstanceId}] Starting commissioning for node label: {NodeLabel} (wifi={HasWifi}).",
-            _instanceId, nodeLabel ?? "(unlabeled)", string.IsNullOrEmpty(wifiSsid) ? "no" : "yes");
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            LogCommissioningStarting(
+                _logger,
+                _instanceId,
+                nodeLabel ?? "(unlabeled)",
+                string.IsNullOrEmpty(wifiSsid) ? "no" : "yes");
+        }
 
         var correlationId = Guid.NewGuid();
         var request = new MatterCommissionRequest(
@@ -2691,9 +2661,11 @@ public sealed partial class MatterPlugin
         catch (Exception ex) when (
             ex is MatterAdapterNotConnectedException or TimeoutException or MatterCommandFailedException)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] Thread dataset refresh did not complete ({Fault}); serving the cached "
-                + "dataset and retrying later.", _instanceId, ex.GetType().Name);
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                var fault = ex.GetType().Name;
+                LogThreadDatasetRefreshIncomplete(_logger, _instanceId, fault);
+            }
             ScheduleThreadDatasetRefresh(ThreadDatasetRetryAfter);
         }
         finally
@@ -2889,10 +2861,7 @@ public sealed partial class MatterPlugin
             return false;
 
         _lastResubscribeAt[nodeId] = now;
-        _logger.LogDebug(
-            "[MatterPlugin:{InstanceId}] Node {NodeId}: no subscription traffic within the freshness window; "
-            + "re-establishing the wildcard subscription (trigger: {Reason}).",
-            _instanceId, nodeId, reason);
+        LogWildcardSubscriptionReestablished(_logger, _instanceId, nodeId, reason);
 
         if (trigger == ResubscribeTrigger.IcdCheckin)
         {
@@ -3022,13 +2991,21 @@ public sealed partial class MatterPlugin
 
         if (stamped.IcdFeatureMap != node.IcdFeatureMap || stamped.IcdOperatingMode != node.IcdOperatingMode)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} is a {Kind} intermittently connected device "
-                + "(featureMap 0x{FeatureMap:X}, operatingMode {Mode}). {CheckIn}",
-                _instanceId, node.NodeId, IcdKind(stamped), stamped.IcdFeatureMap ?? 0, stamped.IcdOperatingMode,
-                IcdSupportsCheckIn(stamped)
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var kind = IcdKind(stamped);
+                var checkIn = IcdSupportsCheckIn(stamped)
                     ? "It can send Check-Ins."
-                    : "It sends no Check-Ins by design — silence between polls is not a fault.");
+                    : "It sends no Check-Ins by design — silence between polls is not a fault.";
+                LogIntermittentlyConnectedDevice(
+                    _logger,
+                    _instanceId,
+                    node.NodeId,
+                    kind,
+                    stamped.IcdFeatureMap ?? 0,
+                    stamped.IcdOperatingMode,
+                    checkIn);
+            }
         }
 
         return stamped;
@@ -3211,10 +3188,13 @@ public sealed partial class MatterPlugin
                     _stateAccumulator.EvictCluster(deviceSourceId, phantomId);
                 }
 
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Second-chance Descriptor for node {NodeId}: deviceType=0x{DeviceType:X4}, " +
-                    "ServerList={ServerListCount} entries, evicted {EvictedCount} phantom cluster(s).",
-                    _instanceId, node.NodeId, deviceTypeId, probeServerList.Count, phantomKeys.Count);
+                LogSecondChanceDescriptor(
+                    _logger,
+                    _instanceId,
+                    node.NodeId,
+                    deviceTypeId,
+                    probeServerList.Count,
+                    phantomKeys.Count);
             }
         }
 
@@ -3257,18 +3237,17 @@ public sealed partial class MatterPlugin
 
             if (node.Endpoints is { Length: > 0 } settledEndpoints && !settledEndpoints.Contains(endpointId))
             {
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Node {NodeId} exposed no mapped clusters on endpoint {Endpoint}{Cause}, "
-                    + "and a readable pass put its device(s) on [{Settled}] — emitting nothing here.",
-                    _instanceId, node.NodeId, endpointId, UnreadableCauseNote(node), string.Join(",", settledEndpoints));
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    var cause = UnreadableCauseNote(node);
+                    var settled = string.Join(",", settledEndpoints);
+                    LogNoMappedClustersEndpointSettled(_logger, _instanceId, node.NodeId, endpointId, cause, settled);
+                }
                 await SubscribeNodeAsync(node.NodeId, ct);
                 return;
             }
 
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} exposed no mapped clusters on endpoint {Endpoint}; " +
-                "emitting an unknown device so the source still resolves.",
-                _instanceId, node.NodeId, endpointId);
+            LogNoMappedClustersUnknownDevice(_logger, _instanceId, node.NodeId, endpointId);
         }
 
         CacheSwitchFeatureMap(node.NodeId, endpointId, clusterAttributes);
@@ -3326,9 +3305,16 @@ public sealed partial class MatterPlugin
 
         await PublishDiscoveredAsync(discovered, ct);
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Emitted discovery for node {NodeId} as {SourceId} ({DeviceType}) with {ClusterCount} mapped cluster(s).",
-            _instanceId, node.NodeId, deviceSourceId, discovered.GetType().Name, clusterAttributes.Count);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            LogDiscoveryEmitted(
+                _logger,
+                _instanceId,
+                node.NodeId,
+                deviceSourceId,
+                discovered.GetType().Name,
+                clusterAttributes.Count);
+        }
 
         if (!node.IsIcd && advertised.Contains(MatterClusterMapper.ClusterIcdManagement))
             node = node with { IsIcd = true };
@@ -3810,9 +3796,7 @@ public sealed partial class MatterPlugin
                 RecordEndpointStructure(childDescriptorSucceeded
                     ? MatterEndpointOutcomes.Utility
                     : MatterEndpointOutcomes.Unreadable);
-                _logger.LogDebug(
-                    "[MatterPlugin:{InstanceId}] Skipping utility-only endpoint {EndpointId} on node {NodeId} (no mapped clusters).",
-                    _instanceId, childEndpointId, node.NodeId);
+                LogUtilityEndpointSkipped(_logger, _instanceId, childEndpointId, node.NodeId);
                 continue;
             }
 
@@ -3824,10 +3808,7 @@ public sealed partial class MatterPlugin
                     childClusterAttributes.GetValueOrDefault(MatterClusterMapper.ClusterSwitch)));
                 batteryTargets.Remove(childSourceId);
                 RecordEndpointStructure(MatterEndpointOutcomes.Folded);
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Scene-controller fold: node {NodeId} button endpoint {EndpointId} "
-                    + "collected for aggregate {AggregateNodeId}:0 (not emitted per-endpoint).",
-                    _instanceId, node.NodeId, childEndpointId, node.NodeId);
+                LogSceneControllerButtonFolded(_logger, _instanceId, node.NodeId, childEndpointId, node.NodeId);
                 continue;
             }
 
@@ -3882,9 +3863,16 @@ public sealed partial class MatterPlugin
             }
 
             await PublishDiscoveredAsync(childDiscovered, ct);
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Multi-endpoint: node {NodeId} endpoint {EndpointId} discovered as {DeviceType} ({SourceId}).",
-                _instanceId, node.NodeId, childEndpointId, childDiscovered.GetType().Name, childSourceId);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogMultiEndpointDiscovered(
+                    _logger,
+                    _instanceId,
+                    node.NodeId,
+                    childEndpointId,
+                    childDiscovered.GetType().Name,
+                    childSourceId);
+            }
         }
 
         var resolvedSet = resolvedEndpoints.ToHashSet();
@@ -4021,9 +4009,15 @@ public sealed partial class MatterPlugin
             || ep1CarriesNoDevice) && !DescribingOnly)
         {
             var ep1SourceId = DeviceSourceId(node.NodeId, DefaultApplicationEndpointId);
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} exposes no device on endpoint 1 ({Cause}) — emitting removal for {SourceId}.",
-                _instanceId, node.NodeId, ep1WasInPartsList ? "utility endpoint" : "not in PartsList", ep1SourceId);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogEndpointOneRemoval(
+                    _logger,
+                    _instanceId,
+                    node.NodeId,
+                    ep1WasInPartsList ? "utility endpoint" : "not in PartsList",
+                    ep1SourceId);
+            }
             var stripKeepsEp1 = stripBefore.Length > 0 && stripBefore.Min() == DefaultApplicationEndpointId && switchMembers is not null;
             if (!stripKeepsEp1) await _host.DeviceEvents.DeviceRemovedAsync(ep1SourceId, ct);
             _stateAccumulator.Remove(ep1SourceId);
@@ -4066,10 +4060,12 @@ public sealed partial class MatterPlugin
         var effective = _buttonEndpointOrdinals.GetOrAdd(node.NodeId, ordinals);
         if (ReferenceEquals(effective, ordinals))
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Rehydrated folded-button routing for node {NodeId} from the fabric "
-                + "store: [{Endpoints}] → {SourceId}. Button presses route correctly without a re-interview.",
-                _instanceId, node.NodeId, string.Join(",", ordinals), DeviceSourceId(node.NodeId, RootEndpointId));
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var endpoints = string.Join(",", ordinals);
+                var sourceId = DeviceSourceId(node.NodeId, RootEndpointId);
+                LogFoldedButtonRoutingRehydrated(_logger, _instanceId, node.NodeId, endpoints, sourceId);
+            }
         }
         return effective;
     }
@@ -4139,9 +4135,11 @@ public sealed partial class MatterPlugin
 
         _foldedAggregatesEmitted[node.NodeId] = 0;
         await PublishDiscoveredAsync(aggregate, ct);
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Scene-controller aggregate: node {NodeId} → {SourceId} with {ButtonCount} button channel(s) [{Endpoints}].",
-            _instanceId, node.NodeId, nodeSourceId, sortedButtons.Count, string.Join(",", sortedButtonEndpointIds));
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var endpoints = string.Join(",", sortedButtonEndpointIds);
+            LogSceneControllerAggregate(_logger, _instanceId, node.NodeId, nodeSourceId, sortedButtons.Count, endpoints);
+        }
 
         foreach (var buttonEndpointId in DescribingOnly ? Array.Empty<ushort>() : effectiveOrdinals)
         {
@@ -4261,10 +4259,7 @@ public sealed partial class MatterPlugin
 
             await _fabricStore.UpdateNodeAsync(node.NodeId, Merge, createIfNeverHere: node, ct: ct);
             if (preservedBattery)
-                _logger.LogDebug(
-                    "[MatterPlugin:{InstanceId}] Preserving stored EP0 battery interview for node {NodeId} — "
-                    + "this pass did not re-read EP0 (sleepy source), so the durable battery signal is kept.",
-                    _instanceId, node.NodeId);
+                LogEp0BatteryInterviewPreserved(_logger, _instanceId, node.NodeId);
             if (structure is not null) await ReapplyVendorPacksAsync(node.NodeId, ct);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
@@ -4382,9 +4377,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] TryReadAclAdminSummaryAsync: best-effort ACL read failed for node {NodeId}.",
-                _instanceId, nodeId);
+            LogAclReadFailed(_logger, ex, _instanceId, nodeId);
             return null;
         }
     }
@@ -4402,9 +4395,7 @@ public sealed partial class MatterPlugin
             return false;
         }
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Re-interviewing node {NodeId} (full Descriptor re-read + cluster probe).",
-            _instanceId, nodeId);
+        LogReInterviewingNode(_logger, _instanceId, nodeId);
         await EmitDiscoveryForNodeAsync(node, FriendlyNameFor(node), ct);
         return true;
     }
@@ -4462,11 +4453,7 @@ public sealed partial class MatterPlugin
                 && (epoch < running.Epoch
                     || (epoch == running.Epoch && (running.CoversFleet || !coversFleet))))
             {
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] A {RunningScope} discovery re-emit for session epoch {RunningEpoch} "
-                    + "is already walking — the {Scope} pass offered for epoch {Epoch} is dropped, so a node is not "
-                    + "subscribed twice.",
-                    _instanceId, running.Scope, running.Epoch, scope, epoch);
+                LogReEmitAlreadyWalking(_logger, _instanceId, running.Scope, running.Epoch, scope, epoch);
                 return 0;
             }
 
@@ -4477,11 +4464,7 @@ public sealed partial class MatterPlugin
 
         if (superseded is not null)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Session epoch {Epoch} supersedes a discovery re-emit still walking the "
-                + "node list — cancelling it, so the nodes it has not reached are subscribed once by this pass "
-                + "rather than twice by both.",
-                _instanceId, epoch);
+            LogReEmitSuperseded(_logger, _instanceId, epoch);
             try { superseded.Cancel(); }
             catch (ObjectDisposedException) { }
         }
@@ -4492,9 +4475,7 @@ public sealed partial class MatterPlugin
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] The discovery re-emit for session epoch {Epoch} stopped where it stood: "
-                + "a newer epoch superseded it.", _instanceId, epoch);
+            LogReEmitStoppedSuperseded(_logger, _instanceId, epoch);
             return 0;
         }
         finally
@@ -4603,11 +4584,7 @@ public sealed partial class MatterPlugin
 
             if (!await ShouldDriveFleetSweepAsync(ct).ConfigureAwait(false))
             {
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] The adapter session moved to a peer replica while this discovery "
-                    + "re-emit was walking the node list — standing down here rather than subscribing the rest "
-                    + "through the new owner on top of its own sweep.",
-                    _instanceId);
+                LogSessionMovedToPeerDuringReEmit(_logger, _instanceId);
                 return walked;
             }
             walked++;
@@ -4677,10 +4654,7 @@ public sealed partial class MatterPlugin
             if (isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId))
             {
                 RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
-                _logger.LogDebug(
-                    "[MatterPlugin:{InstanceId}] Battery node {NodeId} re-emitted but its EP0 battery target is not yet "
-                    + "established (EP0 likely asleep); leaving the retry gate open.",
-                    _instanceId, node.NodeId);
+                LogBatteryTargetNotEstablished(_logger, _instanceId, node.NodeId);
                 continue;
             }
 
@@ -4765,21 +4739,18 @@ public sealed partial class MatterPlugin
         accumulatorIsCold |= _observationIncomplete;
         if (accumulatorIsCold && !withhold)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Reconnect: accumulator empty for node {NodeId} (cold adapter restart) — "
-                + "running a full re-interview so typed devices keep their type.",
-                _instanceId, node.NodeId);
+            LogReconnectAccumulatorEmpty(_logger, _instanceId, node.NodeId);
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
             return;
         }
 
         if (appInterviews.Length == 0 && !_foldedAggregatesEmitted.ContainsKey(node.NodeId) && !withhold)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Reconnect: node {NodeId} has only a root interview and no in-memory "
-                + "folded-button ordinal map (a restarted scene-controller remote) — running a full "
-                + "re-interview to rebuild the {SourceId} aggregate and its button routing.",
-                _instanceId, node.NodeId, DeviceSourceId(node.NodeId, RootEndpointId));
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var sourceId = DeviceSourceId(node.NodeId, RootEndpointId);
+                LogReconnectFoldedOrdinalsMissing(_logger, _instanceId, node.NodeId, sourceId);
+            }
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
             return;
         }
@@ -4787,10 +4758,7 @@ public sealed partial class MatterPlugin
         var unreachable = NodeHasNoKnownAddress(node.NodeId) || withhold;
         if (unreachable)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] Reconnect (stored interview): node {NodeId} has no operational "
-                + "address or has not answered in this session; re-emitting nothing but still re-subscribing.",
-                _instanceId, node.NodeId);
+            LogReconnectStoredInterviewNoAddress(_logger, _instanceId, node.NodeId);
         }
 
         await EnsureStripLoadedAsync(node.NodeId, ct, current: true);
@@ -4803,10 +4771,7 @@ public sealed partial class MatterPlugin
 
         if (!unreachable && appInterviews.Any(iv => IsBridged(iv) && iv.BridgedName is null))
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Reconnect: node {NodeId} has a bridged device whose name no read "
-                + "has recorded yet — running a full re-interview to read it.",
-                _instanceId, node.NodeId);
+            LogReconnectBridgedNameMissing(_logger, _instanceId, node.NodeId);
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
             return;
         }
@@ -4828,9 +4793,10 @@ public sealed partial class MatterPlugin
                 : MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypeId);
 
             await PublishDiscoveredAsync(discovered, ct);
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Reconnect (stored interview): node {NodeId} endpoint {EndpointId} re-emitted as {DeviceType}.",
-                _instanceId, node.NodeId, interview.EndpointId, discovered.GetType().Name);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogReconnectEndpointReEmitted(_logger, _instanceId, node.NodeId, interview.EndpointId, discovered.GetType().Name);
+            }
         }
 
         if (!unreachable && appInterviews.Length > 0)
@@ -4899,10 +4865,7 @@ public sealed partial class MatterPlugin
         if (batteryTargets.Count > 0)
         {
             _nodeBatteryTargets[node.NodeId] = batteryTargets;
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Reconnect (stored interview): self-healed EP0 battery association for node "
-                + "{NodeId} onto {TargetCount} app endpoint(s).",
-                _instanceId, node.NodeId, batteryTargets.Count);
+            LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, batteryTargets.Count);
         }
     }
 
@@ -4965,7 +4928,7 @@ public sealed partial class MatterPlugin
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] State poll: the retry of the discovery re-emit failed.", _instanceId);
+                LogStatePollReEmitRetryFailed(_logger, ex, _instanceId);
             }
         }
 
@@ -5004,7 +4967,7 @@ public sealed partial class MatterPlugin
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "[MatterPlugin:{InstanceId}] State poll: refresh failed for node {NodeId}.", _instanceId, node.NodeId);
+                LogStatePollRefreshFailed(_logger, ex, _instanceId, node.NodeId);
             }
 
         }
@@ -5022,9 +4985,7 @@ public sealed partial class MatterPlugin
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex,
-                    "[MatterPlugin:{InstanceId}] State poll: identity backfill failed for node {NodeId}.",
-                    _instanceId, backfillTarget.NodeId);
+                LogStatePollBackfillFailed(_logger, ex, _instanceId, backfillTarget.NodeId);
             }
         }
     }
@@ -5422,9 +5383,7 @@ public sealed partial class MatterPlugin
         catch (Exception ex)
         {
             _healthDirty = true;
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not publish session health for the other replicas; the "
-                + "diagnostics view falls back to reporting that it cannot observe this.", _instanceId);
+            LogSessionHealthNotPublished(_logger, ex, _instanceId);
         }
     }
 
@@ -5540,9 +5499,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not read the session owner's published health; the view "
-                + "reports that it cannot observe this rather than guessing.", _instanceId);
+            LogSessionOwnerHealthUnreadable(_logger, ex, _instanceId);
             return null;
         }
     }
@@ -5975,9 +5932,7 @@ public sealed partial class MatterPlugin
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex,
-                        "[MatterPlugin:{InstanceId}] Node {NodeId}: check-in-triggered resubscribe failed; "
-                        + "the poll loop will retry.", _instanceId, checkin.NodeId);
+                    LogCheckInResubscribeFailed(_logger, ex, _instanceId, checkin.NodeId);
                 }
             }
         }
@@ -6137,8 +6092,11 @@ public sealed partial class MatterPlugin
         }
         else if (transition == ThreadStatusTransition.CameOnline && audits)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Thread Border Router came online.{Mesh}", _instanceId, MeshSummary(status));
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var mesh = MeshSummary(status);
+                LogThreadBorderRouterOnline(_logger, _instanceId, mesh);
+            }
             await _host.AuditSink.WriteAsync(
                 "matter.thread.border_router.online", "PluginInstance", _instanceId,
                 metadata: new { source = status.Source, transport = status.Transport, networkName = status.NetworkName },
@@ -6285,10 +6243,15 @@ public sealed partial class MatterPlugin
         }
         else if (edge.WarnClosed)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} is reachable again ({AddressCount} address(es), "
-                + "traffic {TrafficVerdict}).",
-                _instanceId, report.NodeId, report.AddressCount, edge.ProvenAlive ? "fresh" : "none");
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogNodeReachableAgain(
+                    _logger,
+                    _instanceId,
+                    report.NodeId,
+                    report.AddressCount,
+                    edge.ProvenAlive ? "fresh" : "none");
+            }
         }
     }
 
@@ -6325,10 +6288,7 @@ public sealed partial class MatterPlugin
             }
 
             if (stamped is null) return;
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} lost its operational address — recording the first-unresolved "
-                + "stamp so 'how long has it been gone' survives a restart of this process or of the adapter.",
-                _instanceId, nodeId);
+            LogOperationalAddressLost(_logger, _instanceId, nodeId);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
@@ -6347,10 +6307,7 @@ public sealed partial class MatterPlugin
                 stored => stored.FirstUnresolvedAtUtc is null ? null : stored with { FirstUnresolvedAtUtc = null },
                 ct: ct).ConfigureAwait(false);
             if (cleared is null) return;
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} has an operational address again — clearing its "
-                + "first-unresolved stamp.",
-                _instanceId, nodeId);
+            LogOperationalAddressRegained(_logger, _instanceId, nodeId);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
@@ -6568,9 +6525,7 @@ public sealed partial class MatterPlugin
 
                 if (reachable.HasValue)
                 {
-                    _logger.LogInformation(
-                        "[MatterPlugin:{InstanceId}] Bridged device {SourceId} Reachable changed to {Online}.",
-                        _instanceId, deviceSourceId, reachable.Value);
+                    LogBridgedReachableChanged(_logger, _instanceId, deviceSourceId, reachable.Value);
                     await _host.DeviceEvents.DeviceAvailabilityChangedAsync(deviceSourceId, reachable.Value, ct);
                 }
                 return;
@@ -6651,18 +6606,14 @@ public sealed partial class MatterPlugin
         var newParts = MatterClusterMapper.ParsePartsListValue(partsListValueJson);
         if (newParts.Count == 0)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] PartsList change for node {NodeId}: new list empty — ignoring.",
-                _instanceId, nodeId);
+            LogPartsListEmpty(_logger, _instanceId, nodeId);
             return;
         }
 
         var storedNode = await _fabricStore.GetCurrentNodeAsync(nodeId, ct);
         if (storedNode is null)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] PartsList change for node {NodeId}: node not in store — ignoring.",
-                _instanceId, nodeId);
+            LogPartsListNodeNotInStore(_logger, _instanceId, nodeId);
             return;
         }
 
@@ -6683,9 +6634,7 @@ public sealed partial class MatterPlugin
         foreach (var epId in vanished)
         {
             var sourceId = DeviceSourceId(nodeId, epId);
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Dynamic PartsList: endpoint {EndpointId} vanished on node {NodeId} — emitting removal.",
-                _instanceId, epId, nodeId);
+            LogPartsListEndpointVanished(_logger, _instanceId, epId, nodeId);
             var stripSurvives = strip.Any(m => !vanished.Contains(m));
             if (!(strip.Contains(epId) && (epId != strip.Min() || stripSurvives)))
                 await _host.DeviceEvents.DeviceRemovedAsync(sourceId, ct);
@@ -6708,9 +6657,7 @@ public sealed partial class MatterPlugin
             && measurementFold.Members.Append(measurementFold.Anchor).Any(ep => !newPartsSet.Contains(ep));
         if (added.Count > 0 || lostChannel || lostFoldPart)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Dynamic PartsList: {Count} new endpoint(s) on node {NodeId} — re-walking.",
-                _instanceId, added.Count, nodeId);
+            LogPartsListEndpointsAdded(_logger, _instanceId, added.Count, nodeId);
             await EmitDiscoveryForNodeAsync(storedNode, FriendlyNameFor(storedNode), ct);
         }
         else if (vanished.Count > 0 || ceilingChanged)
@@ -6746,18 +6693,14 @@ public sealed partial class MatterPlugin
         var reported = MatterClusterMapper.ParseServerListValue(serverListValueJson);
         if (reported.Count == 0)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] ServerList report for node {NodeId} ep {EndpointId}: empty/malformed — ignoring.",
-                _instanceId, nodeId, endpointId);
+            LogServerListReportMalformed(_logger, _instanceId, nodeId, endpointId);
             return;
         }
 
         var storedNode = await _fabricStore.GetNodeAsync(nodeId, ct);
         if (storedNode is null)
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] ServerList report for unknown node {NodeId} — ignoring.",
-                _instanceId, nodeId);
+            LogServerListReportUnknownNode(_logger, _instanceId, nodeId);
             return;
         }
 
@@ -6773,10 +6716,7 @@ public sealed partial class MatterPlugin
         if (endpointId == RootEndpointId ||
             (knownApplicationEndpoints.Count > 0 && !knownApplicationEndpoints.Contains(endpointId)))
         {
-            _logger.LogDebug(
-                "[MatterPlugin:{InstanceId}] ServerList report for node {NodeId} ep {EndpointId} is the root "
-                + "endpoint or not a known application endpoint (no stored baseline) — ignoring (no re-interview).",
-                _instanceId, nodeId, endpointId);
+            LogServerListReportNoBaseline(_logger, _instanceId, nodeId, endpointId);
             return;
         }
 
@@ -6785,16 +6725,11 @@ public sealed partial class MatterPlugin
 
         if (!changed)
         {
-            _logger.LogTrace(
-                "[MatterPlugin:{InstanceId}] ServerList report for node {NodeId} ep {EndpointId} matches stored interview — no re-interview.",
-                _instanceId, nodeId, endpointId);
+            LogServerListReportMatchesStored(_logger, _instanceId, nodeId, endpointId);
             return;
         }
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] ServerList changed for node {NodeId} ep {EndpointId} "
-            + "({Count} clusters advertised) — scheduling full re-interview.",
-            _instanceId, nodeId, endpointId, reported.Count);
+        LogServerListChanged(_logger, _instanceId, nodeId, endpointId, reported.Count);
 
         ScheduleReinterview(nodeId);
     }
@@ -6831,10 +6766,7 @@ public sealed partial class MatterPlugin
 
         if (!IsNodeReadyForReinterview(nodeId))
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] Automatic ServerList re-interview for node {NodeId} deferred — the node "
-                + "is not ready (session down or reconnect snapshot not yet settled). The re-emit pass will re-type it.",
-                _instanceId, nodeId);
+            LogServerListReInterviewDeferred(_logger, _instanceId, nodeId);
             return;
         }
 
@@ -6893,11 +6825,16 @@ public sealed partial class MatterPlugin
             ? LogLevel.Information
             : LogLevel.Debug;
 
-        _logger.Log(level,
-            "[MatterPlugin:{InstanceId}] Cluster event: node {NodeId} endpoint {EndpointId} " +
-            "cluster 0x{ClusterId:X4} event 0x{EventId:X2} #EventNumber={EventNumber} priority={Priority}.",
-            _instanceId, evt.NodeId, evt.EndpointId, evt.ClusterId, evt.EventId,
-            evt.EventNumber, evt.Priority);
+        LogClusterEvent(
+            _logger,
+            level,
+            _instanceId,
+            evt.NodeId,
+            evt.EndpointId,
+            evt.ClusterId,
+            evt.EventId,
+            evt.EventNumber,
+            evt.Priority);
 
         if (applied.SwitchEventIsNew)
             await EmitSwitchClusterEventAsync(evt, ct);
@@ -6931,10 +6868,7 @@ public sealed partial class MatterPlugin
                 if (_switchFeatureMap.TryGetValue(key, out var fmap) &&
                     MatterClusterMapper.SwitchFeatureMapHasMsm(fmap))
                 {
-                    _logger.LogTrace(
-                        "[MatterPlugin:{InstanceId}] Suppressing ShortRelease→singleClick on MSM-capable endpoint "
-                        + "{NodeId}:{EndpointId} (MultiPressComplete is the single-click source).",
-                        _instanceId, evt.NodeId, evt.EndpointId);
+                    LogShortReleaseSuppressed(_logger, _instanceId, evt.NodeId, evt.EndpointId);
                     return;
                 }
                 eventType   = DeviceEventTypeTokens.ButtonSingleClick;
@@ -6958,9 +6892,7 @@ public sealed partial class MatterPlugin
                 break;
 
             default:
-                _logger.LogDebug(
-                    "[MatterPlugin:{InstanceId}] Switch cluster: unknown EventId 0x{EventId:X2} on node {NodeId} endpoint {EndpointId} — ignored.",
-                    _instanceId, evt.EventId, evt.NodeId, evt.EndpointId);
+                LogSwitchUnknownEvent(_logger, _instanceId, evt.EventId, evt.NodeId, evt.EndpointId);
                 return;
         }
 
@@ -7091,7 +7023,7 @@ public sealed partial class MatterPlugin
 
     private async Task HandleNodeDecommissionedAsync(ulong nodeId, CancellationToken ct)
     {
-        _logger.LogInformation("[MatterPlugin:{InstanceId}] Node {NodeId} decommissioned — removing from store.", _instanceId, nodeId);
+        LogNodeDecommissioned(_logger, _instanceId, nodeId);
 
         await RemoveNodeLocallyAsync(nodeId, ct);
 
@@ -7171,17 +7103,11 @@ public sealed partial class MatterPlugin
 
             if (response.Initiated == true && response.Confirmed != true)
             {
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Decommission of node {NodeId}: adapter initiated pending-removal " +
-                    "(device offline or did not ACK RemoveFabric). The adapter will retry on next reconnect. " +
-                    "Local state is being cleared now.",
-                    _instanceId, nodeId);
+                LogDecommissionPendingRemoval(_logger, _instanceId, nodeId);
             }
             else if (response.Confirmed == true)
             {
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Decommission of node {NodeId}: on-device RemoveFabric confirmed by device.",
-                    _instanceId, nodeId);
+                LogDecommissionConfirmed(_logger, _instanceId, nodeId);
             }
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
@@ -7249,8 +7175,7 @@ public sealed partial class MatterPlugin
         if (!_sessionReady) return;
         if (await _fabricStore.GetFabricAsync(ct) is null)
         {
-            _logger.LogInformation(
-                "[MatterPlugin:{InstanceId}] No fabric stored yet — skipping the startup reachability check.", _instanceId);
+            LogNoFabricStored(_logger, _instanceId);
             return;
         }
 
@@ -7280,10 +7205,7 @@ public sealed partial class MatterPlugin
         var correlationId = Guid.NewGuid();
         var request = new MatterOpenCommissioningWindowRequest(correlationId, nodeId, EcmWindowSeconds);
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Sending commissioning/open-window request for node {NodeId} " +
-            "(correlation {CorrelationId}, window {WindowSeconds}s).",
-            _instanceId, nodeId, correlationId, EcmWindowSeconds);
+        LogOpenWindowRequestSent(_logger, _instanceId, nodeId, correlationId, EcmWindowSeconds);
 
         return await SendAdapterOpAsync(
             MatterAdapterSessionFrames.CommandKinds.OpenCommissioningWindow, correlationId, request, Wire.MatterOpenCommissioningWindowRequest, Wire.MatterOpenCommissioningWindowResponse, OpenWindowAwaitTimeout, ct);
@@ -7295,10 +7217,7 @@ public sealed partial class MatterPlugin
         var correlationId = Guid.NewGuid();
         var request = new MatterRevokeCommissioningWindowRequest(correlationId, nodeId);
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Sending commissioning/revoke-window request for node {NodeId} " +
-            "(correlation {CorrelationId}).",
-            _instanceId, nodeId, correlationId);
+        LogRevokeWindowRequestSent(_logger, _instanceId, nodeId, correlationId);
 
         return await SendAdapterOpAsync(
             MatterAdapterSessionFrames.CommandKinds.RevokeCommissioningWindow, correlationId, request, Wire.MatterRevokeCommissioningWindowRequest, Wire.MatterRevokeCommissioningWindowResponse, OpenWindowAwaitTimeout, ct);
@@ -7323,9 +7242,7 @@ public sealed partial class MatterPlugin
                 var response = await ReadClusterResponseAsync(node.NodeId, RootEndpointId, MatterClusterMapper.ClusterBasicInformation, probeCts.Token);
                 if (response is { ErrorCode: MatterClusterReadErrorCodes.NotReady })
                 {
-                    _logger.LogDebug(
-                        "[MatterPlugin:{InstanceId}] The adapter's controller is not ready yet; the fabric verification waits for the next adapter start.",
-                        _instanceId);
+                    LogControllerNotReady(_logger, _instanceId);
                     return;
                 }
 
@@ -7464,9 +7381,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to resolve a device id; using a derived id.",
-                _instanceId, nodeId);
+            LogDeviceIdLoadFailed(_logger, ex, _instanceId, nodeId);
         }
         return DeterministicDeviceId(nodeId);
     }

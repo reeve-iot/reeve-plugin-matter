@@ -211,10 +211,14 @@ public sealed partial class MatterPlugin
         }
         finally
         {
-            _logger.LogInformation("Sharing-code read ended: {Outcome}.", outcome);
+            LogSharingCodeReadEnded(_logger, outcome);
             if (startedAt is { } at)
                 await _sharingCodeMarker.EndAsync(flowId, new MatterSharingCodeReadState(at, outcome, codeSpent), CancellationToken.None)
                     .ConfigureAwait(false);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Sharing-code read ended: {Outcome}.")]
+    private static partial void LogSharingCodeReadEnded(ILogger logger, string outcome);
+
 }

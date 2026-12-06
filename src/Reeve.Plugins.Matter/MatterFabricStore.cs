@@ -95,8 +95,7 @@ public sealed partial class MatterFabricStore
     public async Task SaveFabricAsync(StoredFabric fabric, CancellationToken ct = default)
     {
 
-        _logger.LogInformation("[MatterFabricStore:{InstanceId}] Persisting fabric record {FabricId}.",
-            _instanceId, fabric.Id);
+        LogPersistingFabric(_logger, _instanceId, fabric.Id);
 
         var dto = new FabricDto(
             fabric.Id,
@@ -214,9 +213,7 @@ public sealed partial class MatterFabricStore
 
         if (report is null)
         {
-            _logger.LogInformation(
-                "[MatterFabricStore:{InstanceId}] All {Indexed} indexed node record(s) read again.",
-                _instanceId, indexed);
+            LogAllNodesRead(_logger, _instanceId, indexed);
             return;
         }
 
@@ -383,8 +380,7 @@ public sealed partial class MatterFabricStore
     public async Task SaveNodeAsync(StoredNode node, CancellationToken ct = default)
     {
 
-        _logger.LogInformation("[MatterFabricStore:{InstanceId}] Persisting node record {NodeId}.",
-            _instanceId, node.NodeId);
+        LogPersistingNode(_logger, _instanceId, node.NodeId);
 
         EndpointInterviewDto[]? interviewDtos = null;
         if (node.EndpointInterviews?.Length > 0)
@@ -630,6 +626,15 @@ public sealed partial class MatterFabricStore
     [JsonSerializable(typeof(FabricDto))]
     [JsonSerializable(typeof(NodeDto))]
     private sealed partial class FabricStoreJson : JsonSerializerContext { }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterFabricStore:{InstanceId}] Persisting fabric record {FabricId}.")]
+    private static partial void LogPersistingFabric(ILogger logger, Guid instanceId, Guid fabricId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterFabricStore:{InstanceId}] Persisting node record {NodeId}.")]
+    private static partial void LogPersistingNode(ILogger logger, Guid instanceId, ulong nodeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterFabricStore:{InstanceId}] All {Indexed} indexed node record(s) read again.")]
+    private static partial void LogAllNodesRead(ILogger logger, Guid instanceId, int indexed);
 }
 
 internal static class MatterFabricLabels

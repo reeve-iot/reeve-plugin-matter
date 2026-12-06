@@ -83,23 +83,24 @@ public sealed partial class MatterPlugin : IMatterCameraSignalling, IMatterCamer
     async Task<MatterCameraProvideOfferResponse> IMatterCameraSignalling.ProvideOfferAsync(
         MatterCameraProvideOfferRequest request, CancellationToken cancellationToken)
     {
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Offering a viewer's session to node {NodeId} endpoint {EndpointId} " +
-            "(correlation {CorrelationId}, videoStream {VideoStreamId}, audioStream {AudioStreamId}, " +
-            "relays {Relays}, policy {Policy}).",
-            _instanceId, request.NodeId, request.EndpointId, request.CorrelationId, request.VideoStreamId,
-            request.AudioStreamId, request.IceServers?.Count ?? 0, request.IceTransportPolicy);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            LogOfferingViewerSession(
+                _logger, _instanceId, request.NodeId, request.EndpointId, request.CorrelationId, request.VideoStreamId,
+                request.AudioStreamId, request.IceServers?.Count ?? 0, request.IceTransportPolicy);
+        }
 
         var started = Stopwatch.GetTimestamp();
         var answer = await SendAdapterOpAsync(
             MatterAdapterSessionFrames.CommandKinds.CameraProvideOffer,
             request.CorrelationId, request, Wire.MatterCameraProvideOfferRequest, Wire.MatterCameraProvideOfferResponse, CameraOfferAwaitTimeout, cancellationToken).ConfigureAwait(false);
 
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Node {NodeId} answered the offer after {Elapsed:F1}s "
-            + "(correlation {CorrelationId}, success {Success}, session {SessionId}).",
-            _instanceId, request.NodeId, Stopwatch.GetElapsedTime(started).TotalSeconds,
-            request.CorrelationId, answer.Success, answer.WebRtcSessionId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var elapsed = Stopwatch.GetElapsedTime(started).TotalSeconds;
+            LogOfferAnswered(
+                _logger, _instanceId, request.NodeId, elapsed, request.CorrelationId, answer.Success, answer.WebRtcSessionId);
+        }
 
         return answer;
     }
@@ -113,9 +114,7 @@ public sealed partial class MatterPlugin : IMatterCameraSignalling, IMatterCamer
     async Task IMatterCameraSignalling.EndSessionAsync(
         MatterCameraEndSessionRequest request, CancellationToken cancellationToken)
     {
-        _logger.LogInformation(
-            "[MatterPlugin:{InstanceId}] Ending WebRTC session {SessionId} on node {NodeId} ({Reason}).",
-            _instanceId, request.WebRtcSessionId, request.NodeId, request.Reason);
+        LogEndingWebRtcSession(_logger, _instanceId, request.WebRtcSessionId, request.NodeId, request.Reason);
 
         await SendAdapterOpAsync(
             MatterAdapterSessionFrames.CommandKinds.CameraEndSession,
@@ -141,10 +140,21 @@ public sealed partial class MatterPlugin : IMatterCameraSignalling, IMatterCamer
                     _instanceId, signal.Command, signal.SessionId);
                 return;
             default:
-                _logger.LogInformation(
-                    "[MatterPlugin:{InstanceId}] Node {PeerNodeId} signalled '{Command}' for session {SessionId}, " +
-                    "which nobody here is watching.", _instanceId, signal.PeerNodeId, signal.Command, signal.SessionId);
+                LogUnwatchedSignal(_logger, _instanceId, signal.PeerNodeId, signal.Command, signal.SessionId);
                 return;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Offering a viewer's session to node {NodeId} endpoint {EndpointId} (correlation {CorrelationId}, videoStream {VideoStreamId}, audioStream {AudioStreamId}, relays {Relays}, policy {Policy}).")]
+    private static partial void LogOfferingViewerSession(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId, Guid correlationId, int? videoStreamId, int? audioStreamId, int relays, string? policy);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {NodeId} answered the offer after {Elapsed:F1}s (correlation {CorrelationId}, success {Success}, session {SessionId}).")]
+    private static partial void LogOfferAnswered(ILogger logger, Guid instanceId, ulong nodeId, double elapsed, Guid correlationId, bool success, int? sessionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Ending WebRTC session {SessionId} on node {NodeId} ({Reason}).")]
+    private static partial void LogEndingWebRtcSession(ILogger logger, Guid instanceId, int sessionId, ulong nodeId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {PeerNodeId} signalled '{Command}' for session {SessionId}, which nobody here is watching.")]
+    private static partial void LogUnwatchedSignal(ILogger logger, Guid instanceId, string? peerNodeId, string command, int? sessionId);
+
 }
