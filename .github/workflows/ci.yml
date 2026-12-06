@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -26,14 +27,36 @@ jobs:
     name: Build and test the plugin
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: dotnet tool restore
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: >
+          dotnet sonarscanner begin
+          /k:"reeve-iot_reeve-plugin-matter"
+          /o:"reeve-iot"
+          /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.token="$SONAR_TOKEN"
+          /d:sonar.coverage.exclusions="tests/**,src/Reeve.Adapters.Matter.Node/**"
+          /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
       - run: dotnet build ReeveMatter.slnx -c Release
-      - run: dotnet test tests/Reeve.Matter.Protocol.Tests -c Release --no-build
-      - run: dotnet test tests/Reeve.Plugins.Matter.Tests -c Release --no-build
+      - run: dotnet test tests/Reeve.Matter.Protocol.Tests -c Release --no-build --collect "XPlat Code Coverage;Format=opencover"
+      - run: dotnet test tests/Reeve.Plugins.Matter.Tests -c Release --no-build --collect "XPlat Code Coverage;Format=opencover"
+      - if: ${{ success() && env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
       - name: Test the OS package notices generator
         run: sh tools/third-party-notices/test-os-packages.sh
 
