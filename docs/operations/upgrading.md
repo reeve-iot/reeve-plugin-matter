@@ -5,10 +5,11 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image share one
 
 ## Host floor
 
-Each release states the oldest backend it runs on as `minBackendVersion` in its manifest. The floor equals the version of the
-Reeve contract packages the plugin is built against. A backend older than the floor refuses the release at preflight, and an
-automatic update does not apply. Upgrade the backend first. Release 1.0.0 needs Reeve 1.0.0, and releases 1.1.0 and 2.0.0 need
-Reeve 1.1.0.
+Each release states the lowest Reeve SDK version it runs on as `minSdkVersion` in its manifest. The floor is the version of the
+Reeve SDK packages the plugin is built against. A backend that provides an older SDK, or another major version, refuses the
+release at preflight, and an automatic update does not apply. Upgrade the backend first.
+
+The release is signed with ML-DSA-65, the only signature a Reeve host that supports SDK 1.4.0 verifies.
 
 Automatic updates do not cross a major version. A major release is a manual update that you approve; the subscription then
 follows the new major.

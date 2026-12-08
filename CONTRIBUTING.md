@@ -38,7 +38,7 @@ How the adapter is bundled, and how the third-party notices of the images are ge
 To pack the plugin, install the `Reeve.PluginDev` tool and run it against the manifest:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.3.0 --tool-path .reeve-tools
+dotnet tool install Reeve.PluginDev --version 1.4.0 --tool-path .reeve-tools
 .reeve-tools/reeve-plugindev pack --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
   --manifest reeve-plugin.json --out pack-out --version 0.0.0-dev --unsigned
 ```
@@ -75,13 +75,11 @@ must agree, and so read files other than fixtures; they are listed in [docs/deve
   adapter's tests pin what its serializers emit and what its parsers accept to those files, and the C# tests read the same files
   through the real records and constants. Change a message in `src/Reeve.Matter.Protocol` and in the adapter together, and update
   the fixture. Matter wire types belong in `Reeve.Matter.Protocol`, never in the shared `Reeve.Adapters.Protocol`.
-- `<ReeveContractsVersion>` in `Directory.Build.props` pins `Reeve.Adapters.Protocol`, `Reeve.PluginAbstractions` and
-  `Reeve.Contracts`. `reeve-plugindev pack` derives the manifest floor from the resolved `Reeve.PluginAbstractions`, so when you
-  move the pin, set `minBackendVersion` in `reeve-plugin.json` to the same version. `manifestGuards.test.ts` fails when they
-  drift. `PLUGINDEV_VERSION` in both workflows and the `--version` of `Reeve.PluginDev` in the command above move on their
-  own, with the release of the tool the plugin is packed with.
-- `<ReeveAdapterProtocolVersion>` in `Directory.Build.props` and `@reeve-iot/workload-client` in the adapter's `package.json`
-  must be equal; `versionPin.test.ts` asserts it. The two pins move independently of `<ReeveContractsVersion>`.
+- `<ReeveSdkVersion>` in `Directory.Build.props` pins every `Reeve.*` SDK package the plugin uses. `reeve-plugindev pack` writes
+  each build's `minSdkVersion` as the higher of the committed floor and the resolved `Reeve.PluginAbstractions`, so when you
+  move the pin, set `minSdkVersion` in `reeve-plugin.json` to the same version. `manifestGuards.test.ts` fails when they
+  drift. `PLUGINDEV_VERSION` in both workflows and the `--version` of `Reeve.PluginDev` in the command above move with the SDK.
+- `@reeve-iot/workload-client` in the adapter's `package.json` equals `<ReeveSdkVersion>`; `versionPin.test.ts` asserts it.
 - `@matter/*` is pinned to an exact version, because the adapter relies on behaviour verified against it. Bumping it also
   regenerates the embedded Matter model table, see [docs/development](docs/development/README.md#regenerating-the-model-table).
 - When a deadline on one side of the wire changes, change the one that must outlast it. The pairs are tabled in
@@ -108,7 +106,7 @@ and the major versions of .NET and Node are bumped by hand.
 3. Merge to `main`, wait for its CI run to pass, then push the tag `vX.Y.Z`. The tag sets the version of all three artefacts.
 
 The Release workflow (`.github/workflows/release.yml`) runs CI and, at the same time, checks that the `REEVE_PLUGIN_SIGNING_KEY`
-secret of the GitHub Environment `release` holds the Reeve publisher key, packs and signs the plugin once against a placeholder image digest, builds both images
+secret of the GitHub Environment `release` holds the Reeve publisher ML-DSA-65 key, packs and signs the plugin once against a placeholder image digest, builds both images
 natively for amd64 and arm64 and extracts the release notes. Nothing is pushed until all of those have passed. Then it pushes each architecture's image to ghcr by digest and joins them into a multi-architecture index tagged `X.Y.Z` in
 `ghcr.io/reeve-iot/reeve-plugin-matter/matter-adapter` and `ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy`. It stamps the
 digest of the adapter's index and the tag into the manifest, packs the plugin with `reeve-plugindev pack`, signing it under the

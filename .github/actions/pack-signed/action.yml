@@ -39,13 +39,13 @@ runs:
           --project src/Reeve.Plugins.Matter/Reeve.Plugins.Matter.csproj \
           --manifest "$RUNNER_TEMP/reeve-plugin.json" --out "$RUNNER_TEMP/pack-out" \
           --version "$VERSION" --key "$key" --signed-by reeve
-        jq -e --arg v "$VERSION" --arg d "$DIGEST" --arg min "$(jq -r .minBackendVersion reeve-plugin.json)" '
+        jq -e --arg v "$VERSION" --arg d "$DIGEST" --arg min "$(jq -r .minSdkVersion reeve-plugin.json)" '
           .version == $v and .signedBy == "reeve"
           and .declared.schemaVersion == 1
           and .deployment.workloads[0].image.digest == $d
           and .deployment.workloads[0].image.tag == $v
           and (.deployment.workloads[0].image.platforms | sort) == ["linux/amd64", "linux/arm64"]
-          and (.builds | length > 0 and all(has("signature") and .minBackendVersion == $min))
+          and (.builds | length > 0 and all(has("signature") and .minSdkVersion == $min))
         ' "$RUNNER_TEMP/pack-out/reeve-plugin.json" > /dev/null || {
           echo "the packed manifest is not a signed $VERSION build of image index $DIGEST"
           jq . "$RUNNER_TEMP/pack-out/reeve-plugin.json"

@@ -4,10 +4,17 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-08
+
+Built on Reeve SDK 1.4.0. It needs a Reeve host with SDK 1.4.0 support: an older host refuses it at preflight, so upgrade the
+backend first, and an automatic update does not apply until then.
 
 ### Changed
 
+- Built against the Reeve SDK 1.4.0: `Reeve.PluginAbstractions`, `Reeve.Adapters.Protocol` and `@reeve-iot/workload-client`
+  1.4.0. The manifest names its floor `minSdkVersion`, 1.4.0, in place of `minBackendVersion`.
+- The release is packed and signed with `Reeve.PluginDev` 1.4.0 and a new ML-DSA-65 publisher key. The signature covers the
+  manifest, and a Reeve host that supports SDK 1.4.0 verifies no other kind.
 - **`reeve-ble-proxy` no longer runs as root.** The image runs as the user `node` (uid 1000) and holds `NET_RAW` and `NET_ADMIN` as
   file capabilities on the `node` binary. If you run the image with your own flags, drop `--security-opt no-new-privileges`
   (it disables file capabilities, so the proxy cannot open the HCI socket), and make a mounted TLS key readable by uid 1000.
@@ -132,6 +139,7 @@ First release, built against the Reeve 1.0.0 SDK. It needs Reeve 1.0.0 or later.
 - Camera support: the plugin allocates a video stream on a Matter camera and negotiates WebRTC sessions with it. Vendor packs teach the plugin a manufacturer's own clusters.
 - Third-party notices for the plugin, the adapter image and the proxy image.
 
+[2.1.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v2.1.0
 [2.0.1]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v2.0.1
 [2.0.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/reeve-iot/reeve-plugin-matter/releases/tag/v1.1.0

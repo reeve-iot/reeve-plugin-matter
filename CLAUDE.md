@@ -33,7 +33,7 @@ stay in step and [docs/development](docs/development/README.md) the pins and the
 
 The plugin and the adapter share no assembly. The JSON files under `tests/fixtures/` hold the wire shape both sides are
 tested against, so a message changes in the C# protocol, the adapter and the fixture together. The Reeve SDK pins,
-`minBackendVersion` and the exact `@matter/*` pin all move by hand; which of them move together, and what a `@matter/*`
+`minSdkVersion` and the exact `@matter/*` pin all move by hand; which of them move together, and what a `@matter/*`
 bump regenerates, is in the contributing guide. Keep `<EnableDynamicLoading>true</EnableDynamicLoading>` on the plugin
 project.
 

@@ -24,7 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reeve.Plugins.Matter\Reeve.Plugins.Matter.csproj" />
-    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveContractsVersion)" />
+    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveSdkVersion)" />
   </ItemGroup>
 
   <ItemGroup>

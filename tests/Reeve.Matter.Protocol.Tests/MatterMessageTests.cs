@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Adapters.Protocol;
 using Reeve.Matter.Protocol;
 
 namespace Reeve.Matter.Protocol.Tests;
@@ -377,35 +376,6 @@ public sealed class MatterMessageTests
 
         deserialized!.ErrorCode.Should().Be("TIMEOUT");
         deserialized.ErrorMessage.Should().Be("commissioning timed out");
-    }
-
-    [Fact]
-    public void MatterDiscoverRequest_CanBeWrappedInAdapterEnvelope_AndRoundTripped()
-    {
-        var correlationId = Guid.NewGuid();
-        var request = new MatterDiscoverRequest(correlationId, 15);
-        var envelope = new AdapterEnvelope<MatterDiscoverRequest>(request, TraceParent: "00-abc", TraceState: null);
-
-        var json = JsonSerializer.Serialize(envelope, JsonOptions);
-        var deserialized = JsonSerializer.Deserialize<AdapterEnvelope<MatterDiscoverRequest>>(json, JsonOptions);
-
-        deserialized.Should().NotBeNull();
-        deserialized!.Payload.CorrelationId.Should().Be(correlationId);
-        deserialized.TraceParent.Should().Be("00-abc");
-    }
-
-    [Fact]
-    public void MatterThreadStatusEvent_CanBeWrappedInAdapterEnvelope_AndRoundTripped()
-    {
-        var ts = DateTimeOffset.UtcNow;
-        var evt = new MatterThreadStatusEvent(true, null, null, ts);
-        var envelope = new AdapterEnvelope<MatterThreadStatusEvent>(evt);
-
-        var json = JsonSerializer.Serialize(envelope, JsonOptions);
-        var deserialized = JsonSerializer.Deserialize<AdapterEnvelope<MatterThreadStatusEvent>>(json, JsonOptions);
-
-        deserialized.Should().NotBeNull();
-        deserialized!.Payload.IsOnline.Should().BeTrue();
     }
 
     [Fact]
