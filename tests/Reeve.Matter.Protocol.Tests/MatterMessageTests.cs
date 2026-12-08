@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Adapters.Protocol;
 using Reeve.Matter.Protocol;
 
 namespace Reeve.Matter.Protocol.Tests;

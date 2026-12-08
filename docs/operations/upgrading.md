@@ -6,7 +6,7 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image share one
 ## Host floor
 
 Each release states the lowest Reeve SDK version it runs on as `minSdkVersion` in its manifest. The floor is the version of the
-Reeve SDK packages the plugin is built against, 1.4.0. A backend that provides an older SDK, or another major version, refuses the
+Reeve SDK packages the plugin is built against. A backend that provides an older SDK, or another major version, refuses the
 release at preflight, and an automatic update does not apply. Upgrade the backend first.
 
 The release is signed with ML-DSA-65, the only signature a Reeve host that supports SDK 1.4.0 verifies.
