@@ -8,7 +8,7 @@ A few tests compare two artefacts that must agree, so they read files other than
 
 - `test/versionPin.test.ts` and `test/manifestGuards.test.ts` read `Directory.Build.props`, `package.json`, `reeve-plugin.json`
   and the adapter `Dockerfile` (its `USER` and `ENTRYPOINT` lines, and that it sets no `NODE_OPTIONS`). Do not rename the
-  `<ReeveContractsVersion>` or `<ReeveAdapterProtocolVersion>` elements, and keep those Dockerfile lines in their form.
+  `<ReeveSdkVersion>` element, and keep those Dockerfile lines in their form.
 - `test/bleProxyTls.test.ts` reads every file under `src/` to make sure none switches certificate verification off.
 - `test/e2e/process.e2e.test.ts` reads the module path header that rolldown writes above each module in the bundle it runs, to
   tell matter.js code apart in V8 coverage.
@@ -18,23 +18,21 @@ A few tests compare two artefacts that must agree, so they read files other than
 
 ## Bumping the Reeve SDK
 
-`<ReeveContractsVersion>` in `Directory.Build.props` pins the contract packages (`Reeve.Adapters.Protocol`,
-`Reeve.PluginAbstractions`, `Reeve.Contracts`). The plugin packer derives each build's `minBackendVersion` from the resolved
-`Reeve.PluginAbstractions`, so the pin is also the host floor: a backend older than that refuses the release at preflight. A bump
-is a two-place edit:
+`<ReeveSdkVersion>` in `Directory.Build.props` pins every Reeve SDK package (`Reeve.Adapters.Protocol`,
+`Reeve.PluginAbstractions`). The plugin packer writes each build's `minSdkVersion` as the higher of the committed floor and the
+resolved `Reeve.PluginAbstractions`, so the pin is also the host floor: a backend whose SDK is older, or of another major
+version, refuses the release at preflight. A bump is a three-place edit:
 
-1. `<ReeveContractsVersion>` in `Directory.Build.props`.
-2. `minBackendVersion` in `reeve-plugin.json`. `test/manifestGuards.test.ts` fails when it drifts from the pin.
+1. `<ReeveSdkVersion>` in `Directory.Build.props`.
+2. `minSdkVersion` in `reeve-plugin.json`. `test/manifestGuards.test.ts` fails when it drifts from the pin.
+3. `@reeve-iot/workload-client` in `src/Reeve.Adapters.Matter.Node/package.json` and its lockfile; `test/versionPin.test.ts`
+   asserts that it equals the pin.
 
 `PLUGINDEV_VERSION` in both workflows and the `Reeve.PluginDev` `--version` in
-[CONTRIBUTING](../../CONTRIBUTING.md#building) move on their own, with the `Reeve.PluginDev` release the plugin is packed with:
-its `pack` writes the manifest's `declared` section, which Reeve 1.3.0 and later require.
+[CONTRIBUTING](../../CONTRIBUTING.md#building) move with the SDK: its `pack` writes the manifest's `declared` section and signs
+every build with ML-DSA-65.
 
 Pin to a version the backends you support already run. Add a line to the CHANGELOG when the floor rises.
-
-`<ReeveAdapterProtocolVersion>` is the source of truth for exactly one npm pin: `@reeve-iot/workload-client` in
-`src/Reeve.Adapters.Matter.Node/package.json` must equal it, and `test/versionPin.test.ts` asserts that. No `.csproj` reads it.
-It is independent of `<ReeveContractsVersion>`: move it together with `package.json`, or not at all.
 
 ## Regenerating the model table
 

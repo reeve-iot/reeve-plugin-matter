@@ -8,7 +8,7 @@ import { AUTOMATIC_HEAP_FLAG, decideHeapFlag, LEGACY_NODE_OPTIONS_ENV, MAX_OLD_S
 const MANIFEST = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../reeve-plugin.json', import.meta.url)), 'utf8'),
 ) as {
-  minBackendVersion: string;
+  minSdkVersion: string;
   capabilities: string[];
   permissions: { code: string; required?: boolean }[];
   hosts?: string[];
@@ -47,11 +47,11 @@ const parameterNames = workload.parameters.map(p => p.name);
 const envNames = workload.env.map(e => e.name);
 
 describe('the plugin manifest, guarded where a failure can actually block', () => {
-  it('pins minBackendVersion to the contracts version the plugin is built against', () => {
-    const pin = /<ReeveContractsVersion>([^<]+)<\/ReeveContractsVersion>/.exec(buildProps);
-    expect(pin, 'ReeveContractsVersion not found in Directory.Build.props').toBeTruthy();
+  it('pins minSdkVersion to the SDK version the plugin is built against', () => {
+    const pin = /<ReeveSdkVersion>([^<]+)<\/ReeveSdkVersion>/.exec(buildProps);
+    expect(pin, 'ReeveSdkVersion not found in Directory.Build.props').toBeTruthy();
 
-    expect(MANIFEST.minBackendVersion).toBe(pin![1]!.trim());
+    expect(MANIFEST.minSdkVersion).toBe(pin![1]!.trim());
   });
 
   it('asks for the permissions the plugin actually issues ops through', () => {

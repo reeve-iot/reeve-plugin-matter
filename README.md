@@ -36,7 +36,7 @@ session and the plugin keeps it in Reeve's object storage, so rescheduling or re
 
 ## Requirements
 
-- Reeve 1.1.0 or later (release 1.0.0 of the plugin runs on Reeve 1.0.0).
+- A Reeve host that supports SDK 1.4.0 (Reeve SDK 1.x; release 2.0.1 and older run on older hosts).
 - A workload provider (for example Docker or Kubernetes) that can run a `linux/amd64` or `linux/arm64` container on the host network with multicast and
   IPv6. The adapter needs no capability, device or root: it runs as user 1000 and asks only for `fsGroup: 1000` on its volume.
 - For Thread devices, a Thread border router of your own.
@@ -56,7 +56,7 @@ controller that discovers on every interface. Then pair a device with its QR or 
 The `reeve-ble-proxy` image is `ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy`; see
 [Bluetooth commissioning](docs/operations/bluetooth.md#reeve-ble-proxy-the-radio-stays-where-it-is).
 `deploy/docker-compose.ble-proxy.yml` runs that image at the tag set in the file, which is the release the file belongs to
-(`2.0.1` in the 2.0.1 tree). Take the file from the tag of the release you run.
+(`2.1.0` in the 2.1.0 tree). Take the file from the tag of the release you run.
 
 ## Documentation
 

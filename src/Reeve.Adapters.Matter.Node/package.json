@@ -1,6 +1,6 @@
 {
   "name": "reeve-adapters-matter-node",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "description": "Matter controller adapter built on matter.js. It speaks the Reeve workload-gateway session plane to the Reeve Matter plugin.",
   "type": "module",
@@ -25,7 +25,7 @@
     "@matter/node": "0.18.0",
     "@matter/nodejs": "0.18.0",
     "@matter/nodejs-ble": "0.18.0",
-    "@reeve-iot/workload-client": "1.1.0",
+    "@reeve-iot/workload-client": "1.4.0",
     "ssh2": "^1.17.0",
     "ws": "^8.18.0"
   },

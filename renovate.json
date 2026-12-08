@@ -60,7 +60,7 @@
       "groupName": "container images"
     },
     {
-      "description": "The Reeve SDK packages set the oldest Reeve host that can load the plugin, so they move by hand together with minBackendVersion in reeve-plugin.json.",
+      "description": "The Reeve SDK packages set the oldest Reeve host that can load the plugin, so they move by hand together with minSdkVersion in reeve-plugin.json.",
       "matchPackageNames": [
         "/^Reeve\\./",
         "@reeve-iot/workload-client"

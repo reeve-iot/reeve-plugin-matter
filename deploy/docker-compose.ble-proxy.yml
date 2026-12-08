@@ -1,6 +1,6 @@
 services:
   ble-proxy:
-    image: ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy:2.0.1
+    image: ghcr.io/reeve-iot/reeve-plugin-matter/reeve-ble-proxy:2.1.0
     restart: unless-stopped
 
     network_mode: host

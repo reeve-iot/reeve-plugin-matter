@@ -7,8 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Reeve.PluginAbstractions" Version="$(ReeveContractsVersion)" />
-    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveContractsVersion)" />
+    <PackageReference Include="Reeve.PluginAbstractions" Version="$(ReeveSdkVersion)" />
+    <PackageReference Include="Reeve.Adapters.Protocol" Version="$(ReeveSdkVersion)" />
     <ProjectReference Include="..\Reeve.Matter.Protocol\Reeve.Matter.Protocol.csproj" />
   </ItemGroup>
 

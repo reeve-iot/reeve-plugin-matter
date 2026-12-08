@@ -14,9 +14,9 @@ const buildProps = readFileSync(
 );
 
 describe('protocol version pin', () => {
-  it('pins @reeve-iot/workload-client to ReeveAdapterProtocolVersion exactly', () => {
-    const m = /<ReeveAdapterProtocolVersion>([^<]+)<\/ReeveAdapterProtocolVersion>/.exec(buildProps);
-    expect(m, 'ReeveAdapterProtocolVersion not found in Directory.Build.props').toBeTruthy();
+  it('pins @reeve-iot/workload-client to ReeveSdkVersion exactly', () => {
+    const m = /<ReeveSdkVersion>([^<]+)<\/ReeveSdkVersion>/.exec(buildProps);
+    expect(m, 'ReeveSdkVersion not found in Directory.Build.props').toBeTruthy();
     const csharpVersion = m![1]!.trim();
 
     const pinned = packageJson.dependencies['@reeve-iot/workload-client'];
