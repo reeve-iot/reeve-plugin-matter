@@ -315,10 +315,17 @@ public sealed class MatterVacuumServiceAreaTests
         return harness;
     }
 
+    private static Task<(MatterStateHarness Harness, Exception? Failure)> SendForOutcomeAsync(
+        string? refusalJson, string? operationalStateJson, params DeviceCommandValue[] values) =>
+        SendForOutcomeAsync(null, refusalJson, operationalStateJson, values);
+
     private static async Task<(MatterStateHarness Harness, Exception? Failure)> SendForOutcomeAsync(
+        List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)>? log,
         string? refusalJson, string? operationalStateJson, params DeviceCommandValue[] values)
     {
-        var harness = MatterStateHarness.Create();
+        var harness = log is null
+            ? MatterStateHarness.Create()
+            : MatterStateHarness.CreateWithLogger(new LevelCapturingLogger(log));
         const string deviceSourceId = "42:1";
         MatterPluginTestSeam.SeedAccumulatorCluster(
             harness.Plugin, deviceSourceId, MatterClusterMapper.ClusterRvcRunMode, RunModeJson);
@@ -392,6 +399,36 @@ public sealed class MatterVacuumServiceAreaTests
         MatterCommandTranslator.TranslateInvokes(command, snapshot).Should().ContainSingle();
         MatterCommandTranslator.ValuesWithheldFromTheWire(command, snapshot)
             .Should().Equal(new WithheldValue("vacuum.selectedAreas", WithheldReason.RefusedMidRun));
+    }
+
+    [Fact]
+    public async Task A_setting_withheld_mid_run_is_named_in_a_warning_when_the_verb_is_sent()
+    {
+        var log = new List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)>();
+
+        var (harness, failure) = await SendForOutcomeAsync(log, null, null,
+            Verb(VacuumCommandTokens.Pause), DeviceCommandValue.TokenSet("vacuum.selectedAreas", ["Kitchen"]));
+
+        failure.Should().BeNull();
+        harness.Adapter.InvokeRequests.Should().ContainSingle()
+            .Which.ClusterId.Should().Be(MatterClusterMapper.ClusterRvcOperationalState);
+        log.Should().Contain(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && entry.Message.Contains("withheld vacuum.selectedAreas", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_empty_picker_beside_a_verb_is_noted_and_only_the_verb_is_sent()
+    {
+        var log = new List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)>();
+
+        var (harness, failure) = await SendForOutcomeAsync(log, null, null,
+            Verb(VacuumCommandTokens.Stop), DeviceCommandValue.TokenSet("vacuum.selectedAreas", []));
+
+        failure.Should().BeNull();
+        harness.Adapter.InvokeRequests.Should().ContainSingle()
+            .Which.ClusterId.Should().NotBe(MatterClusterMapper.ClusterServiceArea);
+        log.Should().Contain(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Information
+            && entry.Message.Contains("carried out its verb without vacuum.selectedAreas", StringComparison.Ordinal));
     }
 
     [Fact]

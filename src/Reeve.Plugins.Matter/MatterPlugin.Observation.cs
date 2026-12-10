@@ -134,7 +134,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
 
         ForgetObservationCurrency();
 
-        Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+        _statePoller.ResetBootRaceReEmitAttempts();
         _logger.LogWarning(
             "[MatterPlugin:{InstanceId}] Observation gap on workload instance {WorkloadInstanceId}: {Reason}. This "
             + "replica's Matter state is incomplete until a checkpoint restores it or a state sweep re-interviews "

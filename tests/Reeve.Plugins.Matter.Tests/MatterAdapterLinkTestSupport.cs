@@ -204,14 +204,14 @@ internal static class MatterPluginTestSeam
 
     private static readonly ConditionalWeakTable<MatterPlugin, ResponseRouter> Routers = new();
 
-    private static readonly MethodInfo StateForCommandMethod =
-        typeof(MatterPlugin).GetMethod("StateForCommandAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly FieldInfo TypedCommandsField =
+        typeof(MatterPlugin).GetField("_typedCommands", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     public static Task<IReadOnlyDictionary<uint, string>> StateForCommandAsync(
         MatterPlugin plugin, string deviceSourceId, ulong nodeId, ushort endpointId,
         Reeve.Contracts.Devices.Canonical.DeviceCommand command) =>
-        (Task<IReadOnlyDictionary<uint, string>>)StateForCommandMethod.Invoke(
-            plugin, [deviceSourceId, nodeId, endpointId, command, CancellationToken.None])!;
+        ((MatterTypedCommandSender)TypedCommandsField.GetValue(plugin)!).StateForCommandAsync(
+            deviceSourceId, nodeId, endpointId, command, CancellationToken.None);
 
     private static readonly MethodInfo PublishDiscoveredMethod =
         typeof(MatterPlugin).GetMethod("PublishDiscoveredAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -432,11 +432,14 @@ internal static class MatterPluginTestSeam
         return next;
     }
 
+    private static readonly FieldInfo SessionEstablishedReEmitField =
+        typeof(MatterPlugin).GetField("_sessionEstablishedReEmit", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
     private static readonly FieldInfo SessionReEmitBackoffField =
-        typeof(MatterPlugin).GetField("_sessionReEmitBackoffForTests", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        typeof(MatterSessionEstablishedReEmit).GetField("_backoffForTests", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     public static void SetSessionReEmitBackoff(MatterPlugin plugin, Func<int, CancellationToken, Task> backoff) =>
-        SessionReEmitBackoffField.SetValue(plugin, backoff);
+        SessionReEmitBackoffField.SetValue(SessionEstablishedReEmitField.GetValue(plugin), backoff);
 
     private static readonly MethodInfo RunSessionReEmitMethod =
         typeof(MatterPlugin).GetMethod("RunSessionEstablishedReEmitAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;

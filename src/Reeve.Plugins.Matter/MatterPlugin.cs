@@ -23,7 +23,9 @@ namespace Reeve.Plugins.Matter;
 public sealed partial class MatterPlugin
     : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IPluginDiagnosticsView, IDeviceSourceRemovalHandler,
       IInstanceActionFlowProvider, IPluginViewProvider, IPluginNavigationProvider,
-      IDeviceOnboardingProvider, IAdapterDataFrameIngestor, ICameraWebRtcSource, ICameraPlaneIngestSource
+      IDeviceOnboardingProvider, IAdapterDataFrameIngestor, ICameraWebRtcSource, ICameraPlaneIngestSource,
+      IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers, IMatterSessionReEmitHost,
+      IMatterStatePollHost
 {
     private const string AuditEntityType = "PluginInstance";
 
@@ -70,8 +72,6 @@ public sealed partial class MatterPlugin
     internal const uint AttrValveTargetState = 0x0001;
     internal const uint ValveCommandOpen = 0x00;
     internal const uint ValveCommandClose = 0x01;
-
-    private const string EmptyCommandPayload = "{}";
 
     internal const string RawAttributeCommandPrefix = "cluster/";
 
@@ -121,6 +121,16 @@ public sealed partial class MatterPlugin
     private readonly ConcurrentDictionary<ulong, byte> _removedNodeIds = new();
 
     private readonly MatterDeviceStateAccumulator _stateAccumulator = new();
+
+    private readonly MatterTypedCommandSender _typedCommands;
+
+    private readonly MatterAdapterFrameRouter _frameRouter;
+
+    private readonly MatterReconnectReEmitIssue _reconnectReEmitIssue;
+
+    private readonly MatterSessionEstablishedReEmit _sessionEstablishedReEmit;
+
+    private readonly MatterStatePoller _statePoller;
 
     private readonly CheckpointMap<string, string> _deviceFriendlyNames;
 
@@ -355,19 +365,6 @@ public sealed partial class MatterPlugin
 
     private static readonly TimeSpan SessionHealthTtl = TimeSpan.FromMinutes(10);
 
-    private static readonly TimeSpan WarningRepeatInterval = TimeSpan.FromMinutes(1);
-
-    private void WarnOccasionally(ref long lastAtTicks, DateTimeOffset now, string template, params object?[] args)
-    {
-        var previous = Volatile.Read(ref lastAtTicks);
-        if (previous != 0 && now.UtcTicks - previous < WarningRepeatInterval.Ticks) return;
-        if (Interlocked.CompareExchange(ref lastAtTicks, now.UtcTicks, previous) != previous) return;
-
-#pragma warning disable CA2254
-        _logger.LogWarning(template, args);
-#pragma warning restore CA2254
-    }
-
     private void MarkSessionHealthDirty() => _healthDirty = true;
 
     private void SetHealth(PluginHealthStatus status, string? message)
@@ -407,7 +404,6 @@ public sealed partial class MatterPlugin
         var derived = TimeSpan.FromSeconds(seconds) * GrantedIntervalGraceMultiplier;
         return derived > PushFreshnessWindow ? derived : PushFreshnessWindow;
     }
-    private const int DoorLockTimedInvokeTimeoutMs = 10_000;
     private static readonly TimeSpan WriteResponseTimeout = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan ResubscribeThrottle = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckinResubscribeThrottle = TimeSpan.FromSeconds(60);
@@ -491,25 +487,10 @@ public sealed partial class MatterPlugin
     private readonly SemaphoreSlim _startLock = new(1, 1);
 
     private volatile bool _storedNodesInterviewed;
-    private volatile bool _reconnectReEmitIssueRaised = true;
-
-    private int _bootRaceReEmitAttempts;
-    private const int MaxBootRaceReEmitRetries = 20;
-
-    internal const int MaxSessionEstablishedReEmitAttempts = 6;
-    private static readonly TimeSpan SessionEstablishedReEmitBaseDelay = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan SessionEstablishedReEmitMaxDelay = TimeSpan.FromSeconds(8);
-
-    private static readonly EventId ReconnectReEmitUnsettledEvent = new(3401, "MatterReconnectReEmitUnsettled");
-    private const string ReconnectReEmitUnsettledIssueCode = "matter_reconnect_reemit_unsettled";
 
     private int _sessionEpoch;
 
     internal Task? LastSessionEstablishedReEmit { get; private set; }
-
-#pragma warning disable CS0649
-    private Func<int, CancellationToken, Task>? _sessionReEmitBackoffForTests;
-#pragma warning restore CS0649
 
     private enum ReEmitOutcome { Settled, Retry, Unreachable }
 
@@ -572,6 +553,12 @@ public sealed partial class MatterPlugin
         _host = host;
         _logger = host.Logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _typedCommands = new MatterTypedCommandSender(this, this, _timeProvider, _logger, instanceId);
+        _frameRouter = new MatterAdapterFrameRouter(this);
+        _reconnectReEmitIssue = new MatterReconnectReEmitIssue(host, () => _lifetimeCts.Token, _logger, instanceId);
+        _sessionEstablishedReEmit = new MatterSessionEstablishedReEmit(
+            this, _reconnectReEmitIssue, _timeProvider, _logger, instanceId);
+        _statePoller = new MatterStatePoller(this, _reconnectReEmitIssue, StatePollInterval, _logger, instanceId);
         _commissioningRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         SharingCodeRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         ThreadRepairRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
@@ -631,7 +618,7 @@ public sealed partial class MatterPlugin
         ResetIssueLatchesOnSessionBind();
         Interlocked.Increment(ref _sessionEpoch);
         ForgetLoadedVendorSchema();
-        Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+        _statePoller.ResetBootRaceReEmitAttempts();
     }
 
     private async Task<TResponse> SendAdapterOpAsync<TRequest, TResponse>(
@@ -777,7 +764,7 @@ public sealed partial class MatterPlugin
             _sessionReady = true;
             await ReconcileNoDeviceIssuesAsync(cancellationToken).ConfigureAwait(false);
             ResetIssueLatchesOnSessionBind();
-            Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+            _statePoller.ResetBootRaceReEmitAttempts();
             var sessionEpoch = Interlocked.Increment(ref _sessionEpoch);
 
             ResetReinterviewReadiness();
@@ -807,7 +794,7 @@ public sealed partial class MatterPlugin
             if (_pollingTask is null)
             {
                 _pollingCts = new CancellationTokenSource();
-                _pollingTask = Task.Run(() => RunStatePollingLoopAsync(_pollingCts.Token), CancellationToken.None);
+                _pollingTask = Task.Run(() => _statePoller.RunAsync(_pollingCts.Token), CancellationToken.None);
                 _healthPublishTask = Task.Run(
                     () => RunSessionHealthPublishLoopAsync(_pollingCts.Token), CancellationToken.None);
                 _vendorPackTask = Task.Run(() => RunVendorPackLoopAsync(_pollingCts.Token), CancellationToken.None);
@@ -988,127 +975,31 @@ public sealed partial class MatterPlugin
         LogDrivingFleetSweep(_logger, _instanceId, WorkloadId, ownership);
     }
 
-    private async Task RunSessionEstablishedReEmitAsync(int epoch, CancellationToken ct)
+    private Task RunSessionEstablishedReEmitAsync(int epoch, CancellationToken ct) =>
+        _sessionEstablishedReEmit.RunAsync(epoch, ct);
+
+    bool IMatterStoredNodeReEmitter.SessionReady => _sessionReady;
+
+    int IMatterStoredNodeReEmitter.SessionEpoch => Volatile.Read(ref _sessionEpoch);
+
+    bool IMatterStoredNodeReEmitter.StoredNodesInterviewed => _storedNodesInterviewed;
+
+    Task<int> IMatterStoredNodeReEmitter.ReEmitDiscoveryForStoredNodesAsync(int epoch, CancellationToken ct, ReEmitScope scope) =>
+        ReEmitDiscoveryForStoredNodesAsync(epoch, ct, scope);
+
+    bool IMatterSessionReEmitHost.NodesAwaitingFastRetry => _nodesAwaitingFastRetry;
+
+    Task<bool> IMatterSessionReEmitHost.ShouldDriveFleetSweepAsync(CancellationToken ct) => ShouldDriveFleetSweepAsync(ct);
+
+    void IMatterSessionReEmitHost.ResumePendingReconnectReEmit(int epoch, CancellationToken ct)
     {
-        try
+        if (!ct.IsCancellationRequested
+            && _sessionReady
+            && Volatile.Read(ref _sessionEpoch) == epoch
+            && Interlocked.Exchange(ref _pendingReconnectReEmit, 0) == 1)
         {
-            for (var attempt = 0; attempt < MaxSessionEstablishedReEmitAttempts; attempt++)
-            {
-                if (ct.IsCancellationRequested || !_sessionReady || Volatile.Read(ref _sessionEpoch) != epoch)
-                    return;
-
-                if (!await ShouldDriveFleetSweepAsync(ct).ConfigureAwait(false))
-                    return;
-
-                try
-                {
-                    await ReEmitDiscoveryForStoredNodesAsync(
-                        epoch, ct, attempt == 0 ? ReEmitScope.All : ReEmitScope.Retryable).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (MatterAdapterNotConnectedException ex)
-                {
-                    LogReEmitAttemptNotConnected(_logger, ex, _instanceId, attempt + 1);
-                }
-                catch (Exception ex)
-                {
-                    LogReEmitAttemptFailed(_logger, ex, _instanceId, attempt + 1);
-                }
-
-                if (_storedNodesInterviewed) return;
-
-                if (!_nodesAwaitingFastRetry)
-                {
-                    LogReEmitSettledEveryReachableNode(_logger, _instanceId);
-                    return;
-                }
-
-                if (attempt + 1 >= MaxSessionEstablishedReEmitAttempts)
-                    break;
-                try
-                {
-                    var backoff = _sessionReEmitBackoffForTests;
-                    if (backoff is not null)
-                        await backoff(attempt, ct).ConfigureAwait(false);
-                    else
-                        await Task.Delay(SessionEstablishedReEmitDelay(attempt), _timeProvider, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-            }
-
-            _logger.LogWarning(ReconnectReEmitUnsettledEvent,
-                "[MatterPlugin:{InstanceId}] Session-established discovery re-emit did not durably settle every stored "
-                + "node after {Attempts} attempts; the state-poll loop keeps retrying at its slower cadence for a limited number of passes.",
-                _instanceId, MaxSessionEstablishedReEmitAttempts);
-
-            if (!ct.IsCancellationRequested && _sessionReady && !_storedNodesInterviewed)
-            {
-                await SafeRaiseReconnectReEmitUnsettledIssueAsync(ct).ConfigureAwait(false);
-                if (_storedNodesInterviewed) await SafeClearReconnectReEmitUnsettledIssueAsync().ConfigureAwait(false);
-            }
+            OnCommandPlaneReachabilityRegainedFromOp();
         }
-        finally
-        {
-            if (!ct.IsCancellationRequested
-                && _sessionReady
-                && Volatile.Read(ref _sessionEpoch) == epoch
-                && Interlocked.Exchange(ref _pendingReconnectReEmit, 0) == 1)
-            {
-                OnCommandPlaneReachabilityRegainedFromOp();
-            }
-        }
-    }
-
-    private async Task SafeRaiseReconnectReEmitUnsettledIssueAsync(CancellationToken ct)
-    {
-        _reconnectReEmitIssueRaised = true;
-        try
-        {
-            await _host.IssueRegistry.RaiseIssueAsync(
-                ReconnectReEmitUnsettledIssueCode,
-                Reeve.PluginAbstractions.Repairs.IssueSeverity.Warning,
-                "The Matter adapter session was re-established, but discovery could not be re-emitted for every "
-                + "commissioned device (some devices did not respond). Live state for those devices may be stale "
-                + "until they respond.",
-                fixHint: "Check that the affected devices are powered on, and for Thread devices that your Thread border router "
-                    + "is online and a Thread source is configured (threadSource). "
-                    + "The state poll retries for about 15 minutes; if the issue is still raised after that, run "
-                    + "\"Restart Matter Adapter\" for the restart steps or re-interview the affected node.",
-                repairFlowId: "matter_restart_adapter",
-                cancellationToken: ct).ConfigureAwait(false);
-            _reconnectReEmitIssueRaised = true;
-        }
-        catch (Exception ex)
-        {
-            LogStuckReconnectIssueNotRaised(_logger, ex, _instanceId);
-        }
-    }
-
-    private async Task SafeClearReconnectReEmitUnsettledIssueAsync()
-    {
-        if (!_reconnectReEmitIssueRaised) return;
-        try
-        {
-            await _host.IssueRegistry.ClearIssueAsync(ReconnectReEmitUnsettledIssueCode, _lifetimeCts.Token)
-                .ConfigureAwait(false);
-            _reconnectReEmitIssueRaised = false;
-        }
-        catch (Exception ex)
-        {
-            LogStuckReconnectIssueNotCleared(_logger, ex, _instanceId);
-        }
-    }
-
-    private static TimeSpan SessionEstablishedReEmitDelay(int attempt)
-    {
-        var scaled = TimeSpan.FromTicks(SessionEstablishedReEmitBaseDelay.Ticks * (1L << Math.Min(attempt, 20)));
-        return scaled < SessionEstablishedReEmitMaxDelay ? scaled : SessionEstablishedReEmitMaxDelay;
     }
 
     internal void CheckAdapterWatchdog(bool peerOwnsSession = false)
@@ -1389,7 +1280,7 @@ public sealed partial class MatterPlugin
         var epoch = Interlocked.Increment(ref _sessionEpoch);
         ResetIssueLatchesOnSessionBind();
         ResetReinterviewReadiness();
-        Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+        _statePoller.ResetBootRaceReEmitAttempts();
         LogAdapterReachableAgain(_logger, _instanceId, trigger);
         var flow = ExecutionContext.SuppressFlow();
         try
@@ -1586,257 +1477,38 @@ public sealed partial class MatterPlugin
             }
         }
 
-        var deviceSnapshot = await StateForCommandAsync(
-            deviceSourceId, nodeId, endpointId, command, cancellationToken);
-        var writes = MatterCommandTranslator.Translate(command, deviceSnapshot);
-        var invokes = MatterCommandTranslator.TranslateInvokes(command, deviceSnapshot);
-
-        var withheld = MatterCommandTranslator.ValuesWithheldFromTheWire(command, deviceSnapshot);
-        var withheldKeys = withheld.Select(value => value.Key).ToHashSet(StringComparer.Ordinal);
-
-        var unserved = command.Values
-            .Where(value => !withheldKeys.Contains(value.Key)
-                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot))
-            .Select(value => value.Key)
-            .ToArray();
-
-        if ((writes.Count == 0 && invokes.Count == 0) || unserved.Length > 0)
-        {
-            var missing = unserved.Length == 0 ? "(the whole command)" : string.Join(", ", unserved);
-            _logger.LogWarning(
-                "[MatterPlugin:{InstanceId}] Typed command for {SourceId} ({DeviceType}) did not reach the wire — " +
-                "unserved capabilities: {Unserved}. Accumulated clusters for the device: {ClusterCount}.",
-                _instanceId, deviceSourceId, command.DeviceType, missing, deviceSnapshot.Count);
-            throw new MatterCommandNotTranslatableException(
-                $"Typed command for {deviceSourceId} ({command.DeviceType}) produced no Matter write for {missing}. "
-                + (deviceSnapshot.Count == 0
-                    ? "This plugin instance holds no accumulated state for the device, so a value that converts "
-                      + "against the device's own range cannot be translated."
-                    : $"The device's accumulated state covers {deviceSnapshot.Count} cluster(s)."));
-        }
-
-        var refusedMidRun = Withheld(withheld, WithheldReason.RefusedMidRun);
-        if (refusedMidRun.Length > 0)
-        {
-            _logger.LogWarning(
-                "[MatterPlugin:{InstanceId}] Typed command for {SourceId} ({DeviceType}) carried out its verb but "
-                + "withheld {Withheld}: the device cannot take that setting in the state the verb leaves it in, so "
-                + "it never reached the wire and has to be set again once the run ends.",
-                _instanceId, deviceSourceId, command.DeviceType, string.Join(", ", refusedMidRun));
-        }
-
-        var nothingSelected = Withheld(withheld, WithheldReason.NothingSelected);
-        if (nothingSelected.Length > 0 && _logger.IsEnabled(LogLevel.Information))
-        {
-            var withheldNames = string.Join(", ", nothingSelected);
-            LogTypedCommandWithoutSelection(_logger, _instanceId, deviceSourceId, command.DeviceType, withheldNames);
-        }
-
-        var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
-
-        var hueWrite = writes.FirstOrDefault(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == AttrColorControlCurrentHue);
-        var satWrite = writes.FirstOrDefault(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == AttrColorControlCurrentSaturation);
-        if (!colorIsCTOnly &&
-            hueWrite.ValueJson is not null && satWrite.ValueJson is not null &&
-            TryParseUintValue(hueWrite.ValueJson, out var zclHue) && TryParseUintValue(satWrite.ValueJson, out var zclSat))
-        {
-            var hsPayload = $"{{\"0\":{zclHue},\"1\":{zclSat},\"2\":0,\"3\":{ColorControlOptionExecuteIfOff},\"4\":{ColorControlOptionExecuteIfOff}}}";
-            await InvokeCommandAsync(nodeId, endpointId, MatterClusterMapper.ClusterColorControl, ColorControlCommandMoveToHueAndSaturation, hsPayload, cancellationToken);
-            writes = writes.Where(w => !(w.ClusterId == MatterClusterMapper.ClusterColorControl &&
-                (w.AttributeId == AttrColorControlCurrentHue || w.AttributeId == AttrColorControlCurrentSaturation))).ToList();
-        }
-        else if (colorIsCTOnly && (hueWrite.ValueJson is not null || satWrite.ValueJson is not null))
-        {
-            _logger.LogWarning(
-                "[MatterPlugin:{InstanceId}] ColorControl colour command skipped for {SourceId} — " +
-                "device FeatureMap indicates CT-only (no HS or XY capability); " +
-                "sending MoveToHueAndSaturation/MoveToColor to a CT-only device results in UNSUPPORTED_COMMAND.",
-                _instanceId, deviceSourceId);
-            writes = writes.Where(w => !(w.ClusterId == MatterClusterMapper.ClusterColorControl &&
-                (w.AttributeId == AttrColorControlCurrentHue || w.AttributeId == AttrColorControlCurrentSaturation))).ToList();
-        }
-
-        var xWrite = writes.FirstOrDefault(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == AttrColorControlCurrentX);
-        var yWrite = writes.FirstOrDefault(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == AttrColorControlCurrentY);
-        if (!colorIsCTOnly &&
-            xWrite.ValueJson is not null && yWrite.ValueJson is not null &&
-            TryParseUintValue(xWrite.ValueJson, out var colorX) && TryParseUintValue(yWrite.ValueJson, out var colorY))
-        {
-            var payload = $"{{\"0\":{colorX},\"1\":{colorY},\"2\":0,\"3\":{ColorControlOptionExecuteIfOff},\"4\":{ColorControlOptionExecuteIfOff}}}";
-            await InvokeCommandAsync(nodeId, endpointId, MatterClusterMapper.ClusterColorControl, ColorControlCommandMoveToColor, payload, cancellationToken);
-            writes = writes.Where(w => !(w.ClusterId == MatterClusterMapper.ClusterColorControl &&
-                (w.AttributeId == AttrColorControlCurrentX || w.AttributeId == AttrColorControlCurrentY))).ToList();
-        }
-        else if (colorIsCTOnly && (xWrite.ValueJson is not null || yWrite.ValueJson is not null))
-        {
-            if (hueWrite.ValueJson is null && satWrite.ValueJson is null)
-            {
-                _logger.LogWarning(
-                    "[MatterPlugin:{InstanceId}] ColorControl XY colour command skipped for {SourceId} — " +
-                    "device FeatureMap indicates CT-only (no XY capability).",
-                    _instanceId, deviceSourceId);
-            }
-            writes = writes.Where(w => !(w.ClusterId == MatterClusterMapper.ClusterColorControl &&
-                (w.AttributeId == AttrColorControlCurrentX || w.AttributeId == AttrColorControlCurrentY))).ToList();
-        }
-
-        if (colorIsCTOnly &&
-            command.Values.Any(v => v.Kind == Reeve.Contracts.Devices.Canonical.CapabilityKind.Color))
-        {
-            throw new MatterCommandNotTranslatableException(
-                $"Typed command for {deviceSourceId} ({command.DeviceType}) produced no Matter write for its "
-                + "colour value: the device's ColorControl FeatureMap reports colour temperature only, so "
-                + "hue/saturation and X/Y have nowhere to go.");
-        }
-
-        foreach (var write in writes)
-        {
-            if (write.ClusterId != MatterClusterMapper.ClusterOnOff &&
-                TryMapWriteToCommand(write.ClusterId, write.AttributeId, write.ValueJson, out var cmdId, out var cmdJson))
-            {
-                var timedMs = write.ClusterId == MatterClusterMapper.ClusterDoorLock
-                    ? (int?)DoorLockTimedInvokeTimeoutMs : null;
-                await InvokeCommandAsync(nodeId, endpointId, write.ClusterId, cmdId, cmdJson, cancellationToken, timedMs);
-                continue;
-            }
-
-            await WriteClusterAttributeAsync(nodeId, endpointId, write.ClusterId, write.AttributeId, write.ValueJson, cancellationToken);
-        }
-
-        try
-        {
-            foreach (var invoke in invokes)
-            {
-                var responseJson = await InvokeCommandForResponseAsync(
-                    nodeId, endpointId, invoke.ClusterId, invoke.CommandId, invoke.CommandJson, cancellationToken);
-
-                if (DescribeRvcRefusal(invoke.ClusterId, invoke.CommandId, responseJson) is { } refusal)
-                {
-                    throw new MatterCommandFailedException($"Node {nodeId} refused the command: {refusal}");
-                }
-            }
-        }
-        finally
-        {
-            await ReadBackAndEmitAsync(nodeId, cancellationToken);
-        }
-    }
-
-    private static readonly TimeSpan OwnershipBudgetForCommand = TimeSpan.FromSeconds(2);
-
-    private long _lastOwnershipBudgetWarningTicks;
-
-    private async Task<WorkloadSessionOwnership> ResolveSessionOwnershipForCommandAsync(CancellationToken ct)
-    {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(OwnershipBudgetForCommand);
-        try
-        {
-            return await ResolveSessionOwnershipAsync(budget.Token);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            WarnOccasionally(ref _lastOwnershipBudgetWarningTicks, _timeProvider.GetUtcNow(),
-                "[MatterPlugin:{InstanceId}] The host is not answering who owns the adapter session within "
-                + "{BudgetSeconds}s; commands are translated as if this replica could not be placed.",
-                _instanceId, (long)OwnershipBudgetForCommand.TotalSeconds);
-            return WorkloadSessionOwnership.Unknown;
-        }
-    }
-
-    private IReadOnlyCollection<uint> ClustersConsultedBy(
-        DeviceCommand command, IReadOnlyDictionary<uint, string> state)
-    {
-        try
-        {
-            return MatterCommandTranslator.ClustersConsultedBy(command, state);
-        }
-        catch (NotSupportedException ex)
-        {
-            _logger.LogWarning(ex,
-                "[MatterPlugin:{InstanceId}] A {DeviceType} translation reaches the device snapshot in a way the "
-                + "derivation cannot record, so no cluster was read for it.", _instanceId, command.DeviceType);
-            return [];
-        }
-    }
-
-    private static string[] Withheld(IReadOnlyList<WithheldValue> withheld, WithheldReason reason) =>
-        withheld.Where(value => value.Reason == reason).Select(value => value.Key).ToArray();
-
-    private const int ReadRoundsPerCommand = 3;
-
-    private async Task<IReadOnlyDictionary<uint, string>> StateForCommandAsync(
-        string deviceSourceId, ulong nodeId, ushort endpointId, DeviceCommand command, CancellationToken ct)
-    {
-        IReadOnlyDictionary<uint, string> state = _stateAccumulator.Snapshot(deviceSourceId);
-
-        if (ClustersConsultedBy(command, state).Count == 0) return state;
-
-        var ownership = await ResolveSessionOwnershipForCommandAsync(ct);
-
-        var replicated = ownership == WorkloadSessionOwnership.Remote && await ObservationIsCurrentAsync(ct);
-
-        var holed = _observationIncomplete;
-
-        var vouchesForItsOwnState = !((ownership == WorkloadSessionOwnership.Remote && !replicated) || holed);
-
-        var asked = new HashSet<uint>();
-        var rounds = 0;
-
-        while (true)
-        {
-            var toRead = new List<uint>();
-            foreach (var clusterId in ClustersConsultedBy(command, state))
-            {
-                var canVouch = vouchesForItsOwnState && state.ContainsKey(clusterId);
-                if (!canVouch && asked.Add(clusterId)) toRead.Add(clusterId);
-            }
-
-            if (toRead.Count == 0) break;
-
-            if (rounds++ == ReadRoundsPerCommand)
-            {
-                _logger.LogWarning(
-                    "[MatterPlugin:{InstanceId}] Command for {SourceId}: the read budget ran out with {Count} "
-                    + "cluster(s) still unread, so it is translated against less than it asked for.",
-                    _instanceId, deviceSourceId, toRead.Count);
-                break;
-            }
-
-            LogReadingClustersForCommand(_logger, _instanceId, deviceSourceId, toRead.Count);
-
-            var overlay = new Dictionary<uint, string>(state);
-            foreach (var clusterId in toRead)
-            {
-                var json = await ReadOneForCommandAsync(nodeId, endpointId, clusterId, ct);
-
-                if (!MatterClusterMapper.HasAnyAttribute(json)) continue;
-
-                overlay[clusterId] = json!;
-            }
-
-            state = overlay;
-        }
-
-        return state;
-    }
-
-    private async Task<string?> ReadOneForCommandAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct)
-    {
-        try
-        {
-            return await ReadClusterAsync(nodeId, endpointId, clusterId, ct);
-        }
-        catch (Exception ex) when (ex is MatterAdapterNotConnectedException or MatterCommandFailedException)
-        {
-            _logger.LogWarning(
-                "[MatterPlugin:{InstanceId}] Could not read cluster {ClusterId} for a command on node {NodeId}.",
-                _instanceId, clusterId, nodeId);
-            return null;
-        }
+        await _typedCommands.SendAsync(deviceSourceId, nodeId, endpointId, command, cancellationToken);
     }
 
     public bool SupportsTypedCommands => true;
+
+    IReadOnlyDictionary<uint, string> IMatterCommandStateView.AccumulatedState(string deviceSourceId) =>
+        _stateAccumulator.Snapshot(deviceSourceId);
+
+    Task<WorkloadSessionOwnership> IMatterCommandStateView.ResolveSessionOwnershipAsync(CancellationToken ct) =>
+        ResolveSessionOwnershipAsync(ct);
+
+    Task<bool> IMatterCommandStateView.ObservationIsCurrentAsync(CancellationToken ct) => ObservationIsCurrentAsync(ct);
+
+    bool IMatterCommandStateView.ObservationIncomplete => _observationIncomplete;
+
+    Task IMatterCommandStateView.ReadBackAndEmitAsync(ulong nodeId, CancellationToken ct) => ReadBackAndEmitAsync(nodeId, ct);
+
+    Task<string?> IMatterClusterOperations.ReadClusterAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct) =>
+        ReadClusterAsync(nodeId, endpointId, clusterId, ct);
+
+    Task IMatterClusterOperations.WriteClusterAttributeAsync(
+        ulong nodeId, ushort endpointId, uint clusterId, uint attributeId, string valueJson, CancellationToken ct) =>
+        WriteClusterAttributeAsync(nodeId, endpointId, clusterId, attributeId, valueJson, ct);
+
+    Task IMatterClusterOperations.InvokeCommandAsync(
+        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct,
+        int? timedInvokeTimeoutMs) =>
+        InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct, timedInvokeTimeoutMs);
+
+    Task<string?> IMatterClusterOperations.InvokeCommandForResponseAsync(
+        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct) =>
+        InvokeCommandForResponseAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct);
 
     private async Task ReadBackAndEmitAsync(ulong nodeId, CancellationToken ct)
     {
@@ -1863,9 +1535,9 @@ public sealed partial class MatterPlugin
         CancellationToken cancellationToken)
     {
         if (clusterId == MatterClusterMapper.ClusterOnOff &&
-            TryMapOnOffWriteToCommand(valueJson, out var commandId))
+            MatterWriteCommandMapping.TryMapOnOff(valueJson, out var commandId))
         {
-            await InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, EmptyCommandPayload, cancellationToken);
+            await InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, MatterWriteCommandMapping.EmptyCommandPayload, cancellationToken);
             return;
         }
 
@@ -1909,132 +1581,6 @@ public sealed partial class MatterPlugin
         {
             Metrics?.CommandLatency("write", ok, stopwatch.Elapsed.TotalMilliseconds);
         }
-    }
-
-    internal static bool TryMapOnOffWriteToCommand(string valueJson, out uint commandId)
-    {
-        commandId = 0;
-        if (string.IsNullOrWhiteSpace(valueJson)) return false;
-        var trimmed = valueJson.Trim();
-        if (trimmed.Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            commandId = OnOffCommandOn;
-            return true;
-        }
-        if (trimmed.Equals("false", StringComparison.OrdinalIgnoreCase))
-        {
-            commandId = OnOffCommandOff;
-            return true;
-        }
-        return false;
-    }
-
-    internal static bool TryMapWriteToCommand(uint clusterId, uint attributeId, string valueJson, out uint commandId, out string commandJson)
-    {
-        commandId = 0;
-        commandJson = EmptyCommandPayload;
-
-        if (clusterId == MatterClusterMapper.ClusterOnOff && TryMapOnOffWriteToCommand(valueJson, out commandId))
-        {
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterLevelControl &&
-            attributeId == AttrLevelControlCurrentLevel &&
-            TryParseUintValue(valueJson, out var level))
-        {
-            commandId = LevelControlCommandMoveToLevelWithOnOff;
-            commandJson = $"{{\"0\":{level},\"1\":0,\"2\":0,\"3\":0}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterColorControl &&
-            attributeId == AttrColorControlColorTemperatureMireds &&
-            TryParseUintValue(valueJson, out var mireds))
-        {
-            commandId = ColorControlCommandMoveToColorTemperature;
-            commandJson = $"{{\"0\":{mireds},\"1\":0,\"2\":{ColorControlOptionExecuteIfOff},\"3\":{ColorControlOptionExecuteIfOff}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement &&
-            attributeId == MatterCommandTranslator.AttrPtzMptzPosition)
-        {
-            commandId = PtzCommandMptzSetPosition;
-            commandJson = valueJson;
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement &&
-            attributeId == MatterCommandTranslator.AttrPtzMptzPresets &&
-            TryParseUintValue(valueJson, out var presetId))
-        {
-            commandId = PtzCommandMptzMoveToPreset;
-            commandJson = $"{{\"0\":{presetId}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterDoorLock &&
-            attributeId == AttrDoorLockTargetState &&
-            TryParseUintValue(valueJson, out var lockTarget))
-        {
-            commandId = lockTarget switch
-            {
-                MatterCommandTranslator.LockTargetLockDoor => DoorLockCommandLockDoor,
-                MatterCommandTranslator.LockTargetUnboltDoor => DoorLockCommandUnboltDoor,
-                _ => DoorLockCommandUnlockDoor,
-            };
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterWindowCovering &&
-            attributeId == AttrWindowCoveringMotion &&
-            TryParseUintValue(valueJson, out var motion))
-        {
-            commandId = motion switch
-            {
-                0 => WindowCoveringCommandUpOrOpen,
-                1 => WindowCoveringCommandDownOrClose,
-                _ => WindowCoveringCommandStopMotion,
-            };
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterWindowCovering &&
-            attributeId == AttrWindowCoveringTargetLiftPercent100ths &&
-            TryParseUintValue(valueJson, out var lift))
-        {
-            commandId = WindowCoveringCommandGoToLiftPercentage;
-            commandJson = $"{{\"0\":{lift}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterWindowCovering &&
-            attributeId == AttrWindowCoveringTargetTiltPercent100ths &&
-            TryParseUintValue(valueJson, out var tilt))
-        {
-            commandId = WindowCoveringCommandGoToTiltPercentage;
-            commandJson = $"{{\"0\":{tilt}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterValveConfigurationAndControl &&
-            attributeId == AttrValveTargetState &&
-            TryParseUintValue(valueJson, out var valveTarget))
-        {
-            commandId = valveTarget == 0 ? ValveCommandClose : ValveCommandOpen;
-            return true;
-        }
-
-        return false;
-    }
-
-    internal static bool TryParseUintValue(string valueJson, out long value)
-    {
-        value = 0;
-        if (string.IsNullOrWhiteSpace(valueJson)) return false;
-        return long.TryParse(valueJson.Trim(), System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out value) && value >= 0;
     }
 
     internal async Task<StoredNode> ResolveIdentityAndDedupeAsync(StoredNode node, CancellationToken ct)
@@ -2316,20 +1862,6 @@ public sealed partial class MatterPlugin
             gate.Release();
         }
     }
-
-    private static string? DescribeRvcRefusal(uint clusterId, uint commandId, string? responseJson) => clusterId switch
-    {
-        MatterClusterMapper.ClusterServiceArea => MatterServiceAreas.ReadSelectAreasFailure(responseJson),
-        MatterClusterMapper.ClusterRvcRunMode or MatterClusterMapper.ClusterRvcCleanMode
-            => MatterRvcResponses.ReadModeChangeFailure(responseJson),
-        MatterClusterMapper.ClusterRvcOperationalState
-            when (commandId is MatterCommandTranslator.CommandOperationalPause
-                    or MatterCommandTranslator.CommandOperationalGoHome)
-                && MatterRvcResponses.IsAlreadyInThatState(responseJson) => null,
-        MatterClusterMapper.ClusterRvcOperationalState
-            => MatterRvcResponses.ReadOperationalFailure(responseJson),
-        _ => null,
-    };
 
     internal async Task InvokeCommandAsync(
         ulong nodeId,
@@ -3893,7 +3425,7 @@ public sealed partial class MatterPlugin
             _storedNodesInterviewed = allNodesDurablySettled;
             _nodesAwaitingFastRetry = anyNodeAwaitingFastRetry;
             if (allNodesDurablySettled)
-                await SafeClearReconnectReEmitUnsettledIssueAsync().ConfigureAwait(false);
+                await _reconnectReEmitIssue.ClearAsync().ConfigureAwait(false);
 
             if (allNodesDurablySettled && nodes.Count > 0 && scope == ReEmitScope.All)
                 CloseObservationGapAfterFullReInterview(observationEpoch, observationRevision);
@@ -4116,126 +3648,43 @@ public sealed partial class MatterPlugin
         }
     }
 
-    private async Task RunStatePollingLoopAsync(CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(StatePollInterval);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-                await PollOnceAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+    internal Task PollOnceAsync(CancellationToken ct) => _statePoller.PollOnceAsync(ct);
 
-    private void RefundBootRaceReEmitAttempt()
-    {
-        int seen;
-        do
-        {
-            seen = Volatile.Read(ref _bootRaceReEmitAttempts);
-            if (seen <= 0) return;
-        }
-        while (Interlocked.CompareExchange(ref _bootRaceReEmitAttempts, seen - 1, seen) != seen);
-    }
-
-    internal async Task PollOnceAsync(CancellationToken ct)
+    async Task<WorkloadSessionOwnership> IMatterStatePollHost.ObserveSessionOwnershipAsync(CancellationToken ct)
     {
         var ownership = await ResolveSessionOwnershipAsync(ct).ConfigureAwait(false);
         ObserveSessionAbsence(ownership);
 
         CheckAdapterWatchdog(peerOwnsSession: ownership == WorkloadSessionOwnership.Remote);
-
-        if (!_sessionReady)
-            return;
-
-        if (ownership == WorkloadSessionOwnership.Remote)
-            await AdoptSessionOwnerHealthAsync(ct).ConfigureAwait(false);
-
-        if (!ShouldDriveFleetSweep(ownership))
-            return;
-
-        if ((!_storedNodesInterviewed || _observationIncomplete)
-            && Volatile.Read(ref _bootRaceReEmitAttempts) < MaxBootRaceReEmitRetries)
-        {
-            Interlocked.Increment(ref _bootRaceReEmitAttempts);
-            try
-            {
-                var walked = await ReEmitDiscoveryForStoredNodesAsync(
-                    Volatile.Read(ref _sessionEpoch), ct, ReEmitScope.Unsettled);
-
-                if (walked == 0)
-                    RefundBootRaceReEmitAttempt();
-                DrainPendingReconnectReEmit(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogStatePollReEmitRetryFailed(_logger, ex, _instanceId);
-            }
-        }
-
-        if (_storedNodesInterviewed && _reconnectReEmitIssueRaised)
-            await SafeClearReconnectReEmitUnsettledIssueAsync().ConfigureAwait(false);
-
-        IReadOnlyList<StoredNode> nodes;
-        try
-        {
-            nodes = await _fabricStore.GetNodesAsync(ct, revalidate: true);
-            var indexReadable = _fabricStore.LastNodeIndexWasReadable;
-            RememberSweptNodes(nodes, allowEmpty: indexReadable);
-            await ForgetNodeStateOfAbsentNodesAsync(nodes, ct, allowEmpty: indexReadable).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            nodes = LastSweptNodes();
-            _logger.LogWarning(ex,
-                "[MatterPlugin:{InstanceId}] State poll: could not load the stored nodes; sweeping the "
-                + "{NodeCount} node(s) the last successful read returned instead.",
-                _instanceId, nodes.Count);
-            if (nodes.Count == 0) return;
-        }
-
-        foreach (var node in nodes)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                await RefreshNodeStateAsync(node, ct, skipIfFresh: true,
-                    memoryMayVouch: ownership != WorkloadSessionOwnership.Unknown);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogStatePollRefreshFailed(_logger, ex, _instanceId, node.NodeId);
-            }
-
-        }
-
-        var backfillTarget = nodes.FirstOrDefault(IsIdentityBackfillDue);
-        if (backfillTarget is not null)
-        {
-            try
-            {
-                await BackfillIdentityIfUnresolvedAsync(backfillTarget, ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogStatePollBackfillFailed(_logger, ex, _instanceId, backfillTarget.NodeId);
-            }
-        }
+        return ownership;
     }
+
+    Task IMatterStatePollHost.AdoptSessionOwnerHealthAsync(CancellationToken ct) => AdoptSessionOwnerHealthAsync(ct);
+
+    bool IMatterStatePollHost.ShouldDriveFleetSweep(WorkloadSessionOwnership ownership) => ShouldDriveFleetSweep(ownership);
+
+    bool IMatterStatePollHost.ObservationIncomplete => _observationIncomplete;
+
+    void IMatterStatePollHost.DrainPendingReconnectReEmit(CancellationToken ct) => DrainPendingReconnectReEmit(ct);
+
+    async Task<IReadOnlyList<StoredNode>> IMatterStatePollHost.SweepStoredNodesAsync(CancellationToken ct)
+    {
+        var nodes = await _fabricStore.GetNodesAsync(ct, revalidate: true);
+        var indexReadable = _fabricStore.LastNodeIndexWasReadable;
+        RememberSweptNodes(nodes, allowEmpty: indexReadable);
+        await ForgetNodeStateOfAbsentNodesAsync(nodes, ct, allowEmpty: indexReadable).ConfigureAwait(false);
+        return nodes;
+    }
+
+    IReadOnlyList<StoredNode> IMatterStatePollHost.LastSweptNodes() => LastSweptNodes();
+
+    Task IMatterStatePollHost.RefreshNodeStateAsync(StoredNode node, bool memoryMayVouch, CancellationToken ct) =>
+        RefreshNodeStateAsync(node, ct, skipIfFresh: true, memoryMayVouch: memoryMayVouch);
+
+    bool IMatterStatePollHost.IsIdentityBackfillDue(StoredNode node) => IsIdentityBackfillDue(node);
+
+    Task IMatterStatePollHost.BackfillIdentityIfUnresolvedAsync(StoredNode node, CancellationToken ct) =>
+        BackfillIdentityIfUnresolvedAsync(node, ct);
 
     public async Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
     {
@@ -4619,7 +4068,10 @@ public sealed partial class MatterPlugin
     public Task IngestAdapterDataFrameAsync(string dataKind, string payloadJson, CancellationToken cancellationToken = default)
         => HandleAdapterDataFrameAsync(dataKind, payloadJson);
 
-    internal async Task HandleAdapterDataFrameAsync(string dataKind, string payloadJson)
+    internal Task HandleAdapterDataFrameAsync(string dataKind, string payloadJson) =>
+        _frameRouter.RouteAsync(dataKind, payloadJson);
+
+    DateTimeOffset IMatterAdapterFrameHandlers.NoteAdapterFrameReceived()
     {
         var receivedAt = _timeProvider.GetUtcNow();
         _lastEventAt = DateTimeOffset.UtcNow;
@@ -4627,105 +4079,90 @@ public sealed partial class MatterPlugin
         _lastAdapterMessageAt = receivedAt;
         Interlocked.Exchange(ref _lastAdapterMessageTicks, _lastAdapterMessageAt.UtcTicks);
         _adapterMessageEverReceived = true;
+        return receivedAt;
+    }
 
-        if (dataKind == MatterAdapterSessionFrames.DataKinds.AdapterHealth)
-        {
-            HandleAdapterHealthAsync(payloadJson);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.ClusterSubscribeEvent)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterClusterSubscribeEvent) is { } evt)
-            {
-                MarkSubscriptionAlive(evt.NodeId, receivedAt);
-                await HandleClusterEventAsync(evt, receivedAt, CancellationToken.None);
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.SubscriptionKeepAlive)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterSubscriptionKeepAliveEvent) is { } keepAlive)
-                MarkSubscriptionAlive(keepAlive.NodeId, receivedAt);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.SubscriptionEstablished)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterSubscriptionEstablishedEvent) is { } established)
-            {
-                RecordGrantedMaxInterval(established.NodeId, established.GrantedMaxIntervalSeconds);
-                MarkSubscriptionAlive(established.NodeId, receivedAt);
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.ClusterEvent)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterClusterEventReceived) is { } clusterEvt)
-                await HandleMatterClusterEventReceivedAsync(clusterEvt, receivedAt);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.CameraSignal)
-        {
-            await RouteCameraSignalAsync(payloadJson);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.NodeReachability)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterNodeReachabilityEvent) is { Nodes: { } reported })
-                await RecordNodeReachabilityAsync(
-                    reported.Where(report => report is not null).ToList(), receivedAt, CancellationToken.None);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.ThreadStatus)
-        {
-            var status = WithoutNullBorderRouters(DeserializeAdapterPayload(payloadJson, Wire.MatterThreadStatusEvent));
-            if (status is not null && string.IsNullOrWhiteSpace(status.Source))
-            {
-                _logger.LogWarning(
-                    "[MatterPlugin:{InstanceId}] Dropped a Thread status that names no source.", _instanceId);
-            }
-            else if (status is not null)
-            {
-                await RunThreadStatusEffectsAsync(status, ApplyThreadStatus(status, receivedAt), receivedAt);
-                NameRoutesMissingForWarnedNodes(status);
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.IcdCheckin)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterIcdCheckinEvent) is { } checkin)
-            {
-                ApplyIcdCheckin(checkin, receivedAt);
+    void IMatterAdapterFrameHandlers.OnAdapterHealth(string payloadJson) => HandleAdapterHealthAsync(payloadJson);
 
-                try
-                {
-                    await ResubscribeIfSubscriptionUnprovenAsync(
-                        checkin.NodeId, "ICD check-in", CancellationToken.None, ResubscribeTrigger.IcdCheckin);
-                }
-                catch (Exception ex)
-                {
-                    LogCheckInResubscribeFailed(_logger, ex, _instanceId, checkin.NodeId);
-                }
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.BleProxyLinkStatus)
+    async Task IMatterAdapterFrameHandlers.OnClusterReportAsync(MatterClusterSubscribeEvent report, DateTimeOffset receivedAt)
+    {
+        MarkSubscriptionAlive(report.NodeId, receivedAt);
+        await HandleClusterEventAsync(report, receivedAt, CancellationToken.None);
+    }
+
+    void IMatterAdapterFrameHandlers.OnSubscriptionKeepAlive(MatterSubscriptionKeepAliveEvent keepAlive, DateTimeOffset receivedAt) =>
+        MarkSubscriptionAlive(keepAlive.NodeId, receivedAt);
+
+    void IMatterAdapterFrameHandlers.OnSubscriptionEstablished(
+        MatterSubscriptionEstablishedEvent established, DateTimeOffset receivedAt)
+    {
+        RecordGrantedMaxInterval(established.NodeId, established.GrantedMaxIntervalSeconds);
+        MarkSubscriptionAlive(established.NodeId, receivedAt);
+    }
+
+    Task IMatterAdapterFrameHandlers.OnClusterEventAsync(MatterClusterEventReceived clusterEvent, DateTimeOffset receivedAt) =>
+        HandleMatterClusterEventReceivedAsync(clusterEvent, receivedAt);
+
+    Task IMatterAdapterFrameHandlers.OnCameraSignalAsync(string payloadJson) => RouteCameraSignalAsync(payloadJson);
+
+    Task IMatterAdapterFrameHandlers.OnNodeReachabilityAsync(MatterNodeReachabilityEvent reachability, DateTimeOffset receivedAt) =>
+        reachability.Nodes is { } reported
+            ? RecordNodeReachabilityAsync(
+                reported.Where(report => report is not null).ToList(), receivedAt, CancellationToken.None)
+            : Task.CompletedTask;
+
+    async Task IMatterAdapterFrameHandlers.OnThreadStatusAsync(MatterThreadStatusEvent status, DateTimeOffset receivedAt)
+    {
+        var withRouters = WithoutNullBorderRouters(status)!;
+        if (string.IsNullOrWhiteSpace(withRouters.Source))
         {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterBleProxyLinkStatusEvent) is { } status)
-            {
-                _bleCertificateIssue.Want(!status.IsConnected
-                    && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.CertificateUntrusted);
-                await ReconcileIssueAsync(
-                    _bleCertificateIssue, "BLE proxy certificate not trusted", CertificateFixHint).ConfigureAwait(false);
-                _blePlaintextIssue.Want(!status.IsConnected
-                    && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.PlainTransportRefused);
-                await ReconcileIssueAsync(
-                    _blePlaintextIssue, "BLE proxy refused: TLS is required and the address is plain ws://",
-                    PlaintextBleProxyFixHint).ConfigureAwait(false);
-            }
+            _logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Dropped a Thread status that names no source.", _instanceId);
+            return;
         }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.KvRequest)
+
+        await RunThreadStatusEffectsAsync(withRouters, ApplyThreadStatus(withRouters, receivedAt), receivedAt);
+        NameRoutesMissingForWarnedNodes(withRouters);
+    }
+
+    async Task IMatterAdapterFrameHandlers.OnIcdCheckinAsync(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
+    {
+        ApplyIcdCheckin(checkin, receivedAt);
+
+        try
         {
-            await HandleKvRequestAsync(payloadJson).ConfigureAwait(false);
+            await ResubscribeIfSubscriptionUnprovenAsync(
+                checkin.NodeId, "ICD check-in", CancellationToken.None, ResubscribeTrigger.IcdCheckin);
         }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.AdapterStarted)
+        catch (Exception ex)
         {
-            var firstAnnouncement = Interlocked.Exchange(ref _awaitingSessionAnnouncement, 0) == 1;
-            var newProcess = DeserializeAdapterPayload(payloadJson, Wire.MatterAdapterStartedEvent) is { } started
-                && !string.IsNullOrEmpty(started.ProcessId)
-                && OnAdapterStarted(started);
-            if (firstAnnouncement || newProcess) RequestFabricVerification();
+            LogCheckInResubscribeFailed(_logger, ex, _instanceId, checkin.NodeId);
         }
+    }
+
+    async Task IMatterAdapterFrameHandlers.OnBleProxyLinkStatusAsync(MatterBleProxyLinkStatusEvent status)
+    {
+        _bleCertificateIssue.Want(!status.IsConnected
+            && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.CertificateUntrusted);
+        await ReconcileIssueAsync(
+            _bleCertificateIssue, "BLE proxy certificate not trusted", CertificateFixHint).ConfigureAwait(false);
+        _blePlaintextIssue.Want(!status.IsConnected
+            && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.PlainTransportRefused);
+        await ReconcileIssueAsync(
+            _blePlaintextIssue, "BLE proxy refused: TLS is required and the address is plain ws://",
+            PlaintextBleProxyFixHint).ConfigureAwait(false);
+    }
+
+    async Task IMatterAdapterFrameHandlers.OnKvRequestAsync(string payloadJson) =>
+        await HandleKvRequestAsync(payloadJson).ConfigureAwait(false);
+
+    void IMatterAdapterFrameHandlers.OnAdapterStarted(string payloadJson)
+    {
+        var firstAnnouncement = Interlocked.Exchange(ref _awaitingSessionAnnouncement, 0) == 1;
+        var newProcess = DeserializeAdapterPayload(payloadJson, Wire.MatterAdapterStartedEvent) is { } started
+            && !string.IsNullOrEmpty(started.ProcessId)
+            && OnAdapterStarted(started);
+        if (firstAnnouncement || newProcess) RequestFabricVerification();
     }
 
     private enum ThreadStatusTransition { None, WentOffline, CameOnline }

@@ -2,7 +2,7 @@
   "pluginTypeId": "matter",
   "displayName": "Matter",
   "description": "Add Matter devices over Wi-Fi, Ethernet or Thread to Reeve and control them locally.",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "dllAssetName": "Reeve.Plugins.Matter.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input", "output", "onboarding" ],

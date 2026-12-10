@@ -30,21 +30,6 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] This replica now drives the fleet-wide sweep for workload {WorkloadId} (ownership: {Ownership}). It publishes session health for the others to render only while it is the replica the adapter's frames arrive at.")]
     private static partial void LogDrivingFleetSweep(ILogger logger, Guid instanceId, string workloadId, WorkloadSessionOwnership ownership);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Session-established re-emit attempt {Attempt} hit a not-connected adapter; backing off.")]
-    private static partial void LogReEmitAttemptNotConnected(ILogger logger, Exception exception, Guid instanceId, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Session-established re-emit attempt {Attempt} failed; backing off.")]
-    private static partial void LogReEmitAttemptFailed(ILogger logger, Exception exception, Guid instanceId, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Session-established discovery re-emit settled every reachable node; the rest are unreachable and are retried by the state poll on its unreachable backoff.")]
-    private static partial void LogReEmitSettledEveryReachableNode(ILogger logger, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Failed to raise the stuck-reconnect issue (best-effort).")]
-    private static partial void LogStuckReconnectIssueNotRaised(ILogger logger, Exception exception, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Failed to clear the stuck-reconnect issue (best-effort).")]
-    private static partial void LogStuckReconnectIssueNotCleared(ILogger logger, Exception exception, Guid instanceId);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Watchdog cleared — adapter messages resumed.")]
     private static partial void LogWatchdogCleared(ILogger logger, Guid instanceId);
 
@@ -68,12 +53,6 @@ public sealed partial class MatterPlugin
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Resync triggered — re-issued cluster subscriptions and re-emitted discovery.")]
     private static partial void LogResyncTriggered(ILogger logger, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Command for {SourceId}: reading {Count} cluster(s) it is translated against and this replica cannot vouch for.")]
-    private static partial void LogReadingClustersForCommand(ILogger logger, Guid instanceId, string sourceId, int count);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Typed command for {SourceId} ({DeviceType}) carried out its verb without {Withheld}: the picker held no selection, which beside a verb is the interface echoing reported state rather than a resident choosing, so the device keeps what it already had.")]
-    private static partial void LogTypedCommandWithoutSelection(ILogger logger, Guid instanceId, string sourceId, DeviceType deviceType, string withheld);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Post-command state read-back failed for node {NodeId}.")]
     private static partial void LogPostCommandReadBackFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
@@ -176,15 +155,6 @@ public sealed partial class MatterPlugin
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect (stored interview): self-healed the battery association for node {NodeId} from the power source on endpoint {SourceEndpointId} onto {TargetCount} app endpoint(s).")]
     private static partial void LogBatteryAssociationSelfHealed(ILogger logger, Guid instanceId, ulong nodeId, ushort sourceEndpointId, int targetCount);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: the retry of the discovery re-emit failed.")]
-    private static partial void LogStatePollReEmitRetryFailed(ILogger logger, Exception exception, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: refresh failed for node {NodeId}.")]
-    private static partial void LogStatePollRefreshFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: identity backfill failed for node {NodeId}.")]
-    private static partial void LogStatePollBackfillFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not publish session health for the other replicas; the diagnostics view falls back to reporting that it cannot observe this.")]
     private static partial void LogSessionHealthNotPublished(ILogger logger, Exception exception, Guid instanceId);

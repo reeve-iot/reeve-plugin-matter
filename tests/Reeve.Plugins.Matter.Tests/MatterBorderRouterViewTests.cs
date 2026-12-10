@@ -286,6 +286,20 @@ public sealed class MatterBorderRouterViewTests
     }
 
     [Fact]
+    public async Task A_thread_status_that_names_no_source_is_dropped_with_a_warning()
+    {
+        var log = new List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)>();
+        var harness = MatterStateHarness.CreateWithLogger(new LevelCapturingLogger(log));
+
+        await harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.ThreadStatus,
+            """{"isOnline":true,"source":" ","timestamp":"2026-09-30T09:00:00Z"}""");
+
+        harness.Plugin.LastThreadStatus.Should().BeNull();
+        log.Should().Contain(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && entry.Message.Contains("Dropped a Thread status that names no source.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_reachability_frame_with_a_null_node_reaches_the_plugin_without_throwing()
     {
         var harness = MatterStateHarness.Create();

@@ -4,7 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
-## [Unreleased]
+## [2.1.3] - 2026-12-10
+
+It needs the same Reeve host as 2.1.0.
+
+### Changed
+
+- Internal restructuring of the plugin, with no change in behaviour: sending a typed command, mapping an attribute write to
+  a command, routing the adapter's data frames, the re-emit after a session is established and the periodic state poll each
+  run in their own component.
 
 ### Fixed
 
