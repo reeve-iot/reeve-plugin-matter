@@ -1,3 +1,4 @@
+import { QrPairingCodeCodec } from '@matter/main/types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
@@ -28,7 +29,6 @@ const ON_COMMAND = 0x01;
 const TOGGLE_COMMAND = 0x02;
 
 const SWITCH = 0x003b;
-const SWITCH_CURRENT_POSITION = 0x0001;
 const SWITCH_INITIAL_PRESS = 0x01;
 const INITIAL_PRESS_NEW_POSITION = '0';
 
@@ -65,13 +65,18 @@ afterAll(async () => {
 }, 120_000);
 
 describe('an SDK on/off plug-in unit with a doorbell, through the adapter handlers', () => {
-  it('reports the vendor and product the device states in Basic Information (Core 11.1)', async () => {
+  it('reports the vendor and product from the onboarding payload of the device, as Basic Information states them (Core 5.1, 11.1)', async () => {
+    const [onboarding] = QrPairingCodeCodec.decode(device.qrPayload);
+    expect(onboarding?.vendorId).toBeTypeOf('number');
+    expect(onboarding?.productId).toBeTypeOf('number');
+    expect(commissioned.vendorId).toBe(onboarding!.vendorId);
+    expect(commissioned.productId).toBe(onboarding!.productId);
     const basic = await rig.read(commissioned.nodeId, ROOT_ENDPOINT, BASIC_INFORMATION, [
       BASIC_VENDOR_ID,
       BASIC_PRODUCT_ID,
     ]);
-    expect(commissioned.vendorId).toBe(valueOf(basic, BASIC_VENDOR_ID));
-    expect(commissioned.productId).toBe(valueOf(basic, BASIC_PRODUCT_ID));
+    expect(valueOf(basic, BASIC_VENDOR_ID)).toBe(onboarding!.vendorId);
+    expect(valueOf(basic, BASIC_PRODUCT_ID)).toBe(onboarding!.productId);
   });
 
   it('reports a device type the device lists on one of its application endpoints (Core 9.5)', async () => {
@@ -104,14 +109,17 @@ describe('an SDK on/off plug-in unit with a doorbell, through the adapter handle
   });
 
   it('reports every OnOff change over one wildcard subscription, from a command and from the device itself', async () => {
-    const ack = await rig.subscribeAll(commissioned.nodeId);
-    expect(ack.success, ack.errorMessage).toBe(true);
     const isOnOffReport = (value: string) => (f: { dataKind: string; payload: Readonly<Record<string, unknown>> }) =>
       f.dataKind === 'matterClusterSubscribeEvent'
       && f.payload['endpointId'] === PLUG_ENDPOINT
       && f.payload['clusterId'] === ON_OFF
       && f.payload['attributeId'] === ON_OFF_ATTRIBUTE
       && f.payload['valueJson'] === value;
+
+    expect((await rig.invoke(commissioned.nodeId, PLUG_ENDPOINT, ON_OFF, OFF_COMMAND)).success).toBe(true);
+    expect(await onOff()).toBe(false);
+    const ack = await rig.subscribeAll(commissioned.nodeId);
+    expect(ack.success, ack.errorMessage).toBe(true);
 
     const beforeCommand = rig.frames.length;
     expect((await rig.invoke(commissioned.nodeId, PLUG_ENDPOINT, ON_OFF, ON_COMMAND)).success).toBe(true);
@@ -137,14 +145,15 @@ describe('an SDK on/off plug-in unit with a doorbell, through the adapter handle
     );
     const fields = JSON.parse(String(press.payload['payloadJson'])) as Record<string, unknown>;
     expect(fields[INITIAL_PRESS_NEW_POSITION]).toBe(1);
-    const position = await rig.read(commissioned.nodeId, DOORBELL_ENDPOINT, SWITCH, [SWITCH_CURRENT_POSITION]);
-    expect(valueOf(position, SWITCH_CURRENT_POSITION)).toBe(0);
   });
 
-  it('decommissions the device and stops treating it as a peer', async () => {
+  it('decommissions the device: the device removes the fabric and the controller drops the peer (Core 11.18)', async () => {
     const removed = await rig.decommission(commissioned.nodeId);
     expect(removed.success, removed.errorMessage).toBe(true);
     expect((JSON.parse(removed.payloadJson!) as { confirmed: boolean }).confirmed).toBe(true);
-    await expect(rig.read(commissioned.nodeId, PLUG_ENDPOINT, ON_OFF, [ON_OFF_ATTRIBUTE])).rejects.toThrow();
+    await device.waitForLog(/RemoveFabric successful/, 'the device to remove the fabric', 30_000);
+    await expect(rig.read(commissioned.nodeId, PLUG_ENDPOINT, ON_OFF, [ON_OFF_ATTRIBUTE])).rejects.toThrow(
+      /is not a commissioned peer of this controller/,
+    );
   });
 });

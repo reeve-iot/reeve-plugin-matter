@@ -1,7 +1,10 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
-import { CHIP_IMAGE_ENV, CHIP_IMAGE_PLATFORM, chipImage } from './chipImage.js';
+import type { TestProject } from 'vitest/node';
+
+import { CHIP_CONTAINER_LABEL, CHIP_IMAGE_ENV, CHIP_IMAGE_PLATFORM, CHIP_RUN_ID, chipImage } from './chipImage.js';
 
 const run = promisify(execFile);
 
@@ -17,7 +20,13 @@ function outputOf(error: unknown): string {
   return [stderr, stdout, message].filter(Boolean).join('\n');
 }
 
-export default async function setup(): Promise<void> {
+async function removeContainersOf(runId: string): Promise<void> {
+  const { stdout } = await run('docker', ['ps', '--all', '--quiet', '--filter', `label=${CHIP_CONTAINER_LABEL}=${runId}`]);
+  const ids = stdout.split(/\s+/).filter(Boolean);
+  if (ids.length > 0) await run('docker', ['rm', '--force', ...ids]);
+}
+
+export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const image = chipImage();
   try {
     await run('docker', ['version', '--format', '{{.Server.Version}}']);
@@ -42,4 +51,7 @@ export default async function setup(): Promise<void> {
       `could not start ${image} (set ${CHIP_IMAGE_ENV} to use another image): ${output}`,
     );
   }
+  const runId = randomUUID().slice(0, 8);
+  project.provide(CHIP_RUN_ID, runId);
+  return () => removeContainersOf(runId);
 }

@@ -8,6 +8,14 @@ export const CHIP_IMAGE_PLATFORM = 'linux/arm64';
 
 export const CHIP_CONTAINER_LABEL = 'dev.reeve.matter.chip-harness';
 
+export const CHIP_RUN_ID = 'chipRunId';
+
+declare module 'vitest' {
+  export interface ProvidedContext {
+    chipRunId: string;
+  }
+}
+
 export function chipImage(env: NodeJS.ProcessEnv = process.env): string {
   const override = env[CHIP_IMAGE_ENV];
   return override === undefined || override === '' ? PINNED_CHIP_IMAGE : override;

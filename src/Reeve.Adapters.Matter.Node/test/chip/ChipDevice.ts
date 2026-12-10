@@ -1,8 +1,11 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createSocket } from 'node:dgram';
+import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 
-import { CHIP_CONTAINER_LABEL, CHIP_IMAGE_PLATFORM, chipImage } from './chipImage.js';
+import { inject } from 'vitest';
+
+import { CHIP_CONTAINER_LABEL, CHIP_IMAGE_PLATFORM, CHIP_RUN_ID, chipImage } from './chipImage.js';
 
 const run = promisify(execFile);
 
@@ -30,13 +33,24 @@ function nextDiscriminator(): number {
   return discriminator;
 }
 
-async function freeUdpPort(): Promise<number> {
-  const socket = createSocket({ type: 'udp6' });
+async function freeTcpAndUdpPort(): Promise<number> {
+  const server = createServer();
   await new Promise<void>((resolve, reject) => {
-    socket.once('error', reject);
-    socket.bind(0, '::', () => resolve());
+    server.once('error', reject);
+    server.listen(0, '::', () => resolve());
   });
-  const { port } = socket.address();
+  const { port } = server.address() as { port: number };
+  const socket = createSocket({ type: 'udp6' });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.once('error', reject);
+      socket.bind(port, '::', () => resolve());
+    });
+  } catch (error) {
+    throw new Error(`port ${port} is free for TCP but taken for UDP; run the suite again: ${String(error)}`);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
   await new Promise<void>(resolve => socket.close(() => resolve()));
   return port;
 }
@@ -61,20 +75,26 @@ export class ChipDevice {
     };
     this.#follower.stdout!.on('data', append);
     this.#follower.stderr!.on('data', append);
-    this.#follower.once('exit', () => {
+    this.#follower.once('error', error => {
+      this.#output += `\n[harness] could not follow the container log: ${String(error)}\n`;
+      this.#exited = true;
+      this.#notify();
+    });
+    this.#follower.once('close', () => {
       this.#exited = true;
       this.#notify();
     });
   }
 
   static async start(spec: ChipDeviceSpec): Promise<ChipDevice> {
+    const runId = inject(CHIP_RUN_ID);
     const discriminator = nextDiscriminator();
-    const port = await freeUdpPort();
-    const container = `reeve-chip-${process.pid}-${allocated}`;
+    const port = await freeTcpAndUdpPort();
+    const container = `reeve-chip-${runId}-${process.pid}-${allocated}`;
     const hasPipe = spec.pipe ?? false;
-    await run('docker', [
+    const runArgs = [
       'run', '--detach', '--name', container,
-      '--label', CHIP_CONTAINER_LABEL,
+      '--label', `${CHIP_CONTAINER_LABEL}=${runId}`,
       '--platform', CHIP_IMAGE_PLATFORM,
       '--network', 'host',
       '--entrypoint', `/root/apps/${spec.app}`,
@@ -85,7 +105,13 @@ export class ChipDevice {
       '--secured-device-port', String(port),
       '--KVS', KVS_PATH,
       ...(hasPipe ? ['--app-pipe', PIPE_PATH] : []),
-    ]);
+    ];
+    try {
+      await run('docker', runArgs);
+    } catch (error) {
+      await run('docker', ['rm', '--force', container]).catch(() => undefined);
+      throw error;
+    }
     const device = new ChipDevice(container, discriminator, DEFAULT_PASSCODE, port, hasPipe);
     try {
       await device.waitForLog(QR_LINE, 'the device to print its setup payload', READY_TIMEOUT_MS);
