@@ -516,7 +516,7 @@ public sealed class VendorBindingPlanTests
             Node(accepted: [AcmePack.StartEffect, AcmePack.SetSpeed, AcmePack.StopEffect]),
             Snapshot(AcmePack.WithClear()), DateTimeOffset.UnixEpoch);
 
-        EffectField(plan).Tokens.Should().Equal("none", "rainbow", "fire", "twinkle");
+        EffectField(plan).GetTokens().Should().Equal("none", "rainbow", "fire", "twinkle");
     }
 
     [Fact]
@@ -526,7 +526,7 @@ public sealed class VendorBindingPlanTests
 
         var effect = EffectField(plan);
         effect.Clear.Should().BeNull();
-        effect.Tokens.Should().Equal("rainbow", "fire", "twinkle");
+        effect.GetTokens().Should().Equal("rainbow", "fire", "twinkle");
         plan.Issues.Should().ContainSingle(i => i.Level == VendorPackIssueLevel.Binding
             && i.Message.Contains("does not accept StopEffect"));
     }

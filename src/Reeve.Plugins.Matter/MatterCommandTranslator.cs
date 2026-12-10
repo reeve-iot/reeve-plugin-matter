@@ -156,7 +156,7 @@ public static class MatterCommandTranslator
         Translate(command, probe);
         TranslateInvokes(command, probe);
         ColorIsTemperatureOnly(command, probe);
-        return probe.Consulted;
+        return probe.GetConsulted();
     }
 
     public static bool ColorIsTemperatureOnly(
@@ -566,12 +566,10 @@ public static class MatterCommandTranslator
         bool supportsHeat = (featureMap & ThermostatFeatureMapHeat) != 0;
         bool supportsCool = (featureMap & ThermostatFeatureMapCool) != 0;
 
-        if (supportsHeat && !supportsCool)
-            return AttrOccupiedHeatingSetpoint;
-        if (supportsCool && !supportsHeat)
-            return AttrOccupiedCoolingSetpoint;
+        if (supportsHeat != supportsCool)
+            return supportsHeat ? AttrOccupiedHeatingSetpoint : AttrOccupiedCoolingSetpoint;
 
-        if (supportsHeat && supportsCool &&
+        if (supportsHeat &&
             root.TryGetProperty("28", out var modeEl) && modeEl.TryGetInt32(out var modeOrdinal))
         {
             return (modeOrdinal == 3 || modeOrdinal == 6)

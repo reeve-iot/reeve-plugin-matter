@@ -28,7 +28,8 @@ async function handle(command: AdapterCommand, log: LogFn): Promise<AdapterComma
     return invalidPayload(command, error, 'vendor-schema.load', startedAt);
   }
 
-  const { loadVendorClusters } = await (vendorModel ??= import('../../matter/vendorModel.js'));
+  vendorModel ??= import('../../matter/vendorModel.js');
+  const { loadVendorClusters } = await vendorModel;
   const { statuses: clusters, rebuilt } = loadVendorClusters(request.schemaHash, request.clusters);
   if (rebuilt) {
     logLoad(request.schemaHash, clusters, log);

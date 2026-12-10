@@ -249,11 +249,8 @@ export class MockGateway {
       if (predicate()) return;
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    throw new Error(
-      `timed out waiting for ${description}. Frames seen: ${this.frames
-        .map(f => `${f.type}${f.dataKind ? `(${f.dataKind})` : ''}`)
-        .join(', ')}`,
-    );
+    const seen = this.frames.map(f => f.type + (f.dataKind ? `(${f.dataKind})` : '')).join(', ');
+    throw new Error(`timed out waiting for ${description}. Frames seen: ${seen}`);
   }
 
   async stop(): Promise<void> {

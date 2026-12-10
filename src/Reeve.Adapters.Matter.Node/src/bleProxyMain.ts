@@ -16,7 +16,7 @@ const DEFAULT_PORT = 8460;
 const DEFAULT_RADIO_TIMEOUT_MS = 10_000;
 
 const log: LogSink = (level, message, fields) => {
-  const line = { at: new Date().toISOString(), level, message, ...(fields ?? {}) };
+  const line = { at: new Date().toISOString(), level, message, ...fields };
   process.stdout.write(`${JSON.stringify(line)}\n`);
 };
 
@@ -143,11 +143,13 @@ process.on('uncaughtException', (error: unknown) => {
   process.exit(1);
 });
 
-main().catch((error: unknown) => {
+try {
+  await main();
+} catch (error) {
   log('error', 'the BLE proxy could not start', {
     error: error instanceof Error ? error.message : String(error),
     ...(error instanceof Error && error.stack !== undefined ? { stack: error.stack } : {}),
     ...(describePermissionFailure(error) === undefined ? {} : { cause: describePermissionFailure(error) }),
   });
   process.exit(1);
-});
+}

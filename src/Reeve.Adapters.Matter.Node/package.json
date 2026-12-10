@@ -1,6 +1,6 @@
 {
   "name": "reeve-adapters-matter-node",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Matter controller adapter built on matter.js. It speaks the Reeve workload-gateway session plane to the Reeve Matter plugin.",
   "type": "module",

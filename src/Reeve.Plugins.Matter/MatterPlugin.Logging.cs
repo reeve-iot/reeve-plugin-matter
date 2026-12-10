@@ -269,4 +269,13 @@ public sealed partial class MatterPlugin
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to resolve a device id; using a derived id.")]
     private static partial void LogDeviceIdLoadFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] The humidity read for node {NodeId} failed; the poll goes on without it.")]
+    private static partial void LogHumidityPollReadFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] The fabric probe of node {NodeId} failed; the next node is tried.")]
+    private static partial void LogFabricProbeFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Sending the Thread network failed; the caller goes on.")]
+    private static partial void LogThreadNetworkSendFailed(ILogger logger, Exception exception, Guid instanceId);
 }

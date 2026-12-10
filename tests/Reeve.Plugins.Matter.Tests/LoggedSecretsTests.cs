@@ -27,7 +27,10 @@ public sealed class LoggedSecretsTests
     {
         var logger = NullLogger.Instance;
 
-        var act = () => logger.LogInformation("saved {Blob} for {Fabric}", secret, 7);
+        var act = () =>
+        {
+            if (logger.IsEnabled(LogLevel.Information)) logger.LogInformation("saved {Blob} for {Fabric}", secret, 7);
+        };
 
         act.Should().Throw<Xunit.Sdk.XunitException>($"{shape} is key material");
         LoggedSecrets.Drain();
@@ -38,10 +41,14 @@ public sealed class LoggedSecretsTests
     {
         var logger = NullLogger.Instance;
 
-        logger.LogInformation("saved {Length} bytes for {Fabric} node {Node} at {Address} as {Id}",
-            Blob.Length, Guid.NewGuid(), 4660UL, "fd11:2233:4455:6677::1", Guid.NewGuid().ToString());
-        logger.LogInformation("renamed to {Label}", "Kitchen lights were reset 2A");
-        logger.LogWarning(new InvalidOperationException("boom"), "ThreadNetworkDiagnostics could not be read from {Endpoint}", "0102030405060708");
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("saved {Length} bytes for {Fabric} node {Node} at {Address} as {Id}",
+                Blob.Length, Guid.NewGuid(), 4660UL, "fd11:2233:4455:6677::1", Guid.NewGuid().ToString());
+            logger.LogInformation("renamed to {Label}", "Kitchen lights were reset 2A");
+        }
+        if (logger.IsEnabled(LogLevel.Warning))
+            logger.LogWarning(new InvalidOperationException("boom"), "ThreadNetworkDiagnostics could not be read from {Endpoint}", "0102030405060708");
 
         LoggedSecrets.Drain().Should().BeEmpty();
     }
@@ -50,7 +57,7 @@ public sealed class LoggedSecretsTests
     public void A_finding_the_plugin_swallowed_still_fails_the_test_that_logged_it()
     {
         LoggedSecrets.BeginTest();
-        try { NullLogger.Instance.LogInformation("saved {Blob}", Blob); }
+        try { if (NullLogger.Instance.IsEnabled(LogLevel.Information)) NullLogger.Instance.LogInformation("saved {Blob}", Blob); }
         catch (Xunit.Sdk.XunitException) { }
 
         var act = () => new FailOnLoggedSecretAttribute().After(typeof(LoggedSecretsTests).GetMethods()[0], null!);

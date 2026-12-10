@@ -6,7 +6,7 @@ FROM ${NODE_IMAGE} AS builder
 WORKDIR /build
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ \
+ && apt-get install -y --no-install-recommends g++ make python3 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
@@ -28,7 +28,7 @@ RUN node scripts/third-party-notices.ts matter-adapter /runtime/THIRD-PARTY-NOTI
 FROM ${NODE_IMAGE} AS epskc-builder
 WORKDIR /native
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ python3 \
+ && apt-get install -y --no-install-recommends ca-certificates cmake g++ git ninja-build python3 \
  && rm -rf /var/lib/apt/lists/*
 COPY native/reeve-epskc ./reeve-epskc
 RUN cmake -S reeve-epskc -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
@@ -53,7 +53,11 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=builder /runtime/ ./
 COPY --chmod=0755 entrypoint.sh ./entrypoint.sh
-RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+RUN printf '\n## Operating system packages\n\n%s %s %s\n' \
+      'The operating system packages of this image, with their licences' \
+      'and the written offer for their source code,' \
+      'are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.' \
+      >> /app/THIRD-PARTY-NOTICES.md
 RUN node main.mjs; result=$?; test "$result" -eq 78 && echo "bundle refuses an empty config"
 RUN NODE_OPTIONS=--require=/nonexistent MATTER_LEGACY_NODE_OPTIONS=--require=/nonexistent ./entrypoint.sh; \
     result=$?; test "$result" -eq 78 && echo "the entrypoint passes no Node options from the environment"
@@ -62,7 +66,10 @@ RUN test "$(MATTER_MAX_OLD_SPACE_MB=256 node node-flags.mjs)" = "--max-old-space
  && echo "the bundled launcher builds the heap flag from maxOldSpaceMb alone"
 RUN out="$(MATTER_MAX_OLD_SPACE_MB=64 ./entrypoint.sh 2>&1)"; result=$?; test "$result" -eq 78 \
  && printf '%s\n' "$out" | grep -q 'maxOldSpaceMb' && echo "the entrypoint refuses an old space below the minimum"
-RUN node --input-type=module -e "import { createRequire } from 'node:module'; const ssh2 = createRequire('file:///app/main.mjs')('ssh2'); ssh2.utils.parseKey; new ssh2.Client().end()" \
+RUN node --input-type=module \
+      -e "import { createRequire } from 'node:module'; \
+          const ssh2 = createRequire('file:///app/main.mjs')('ssh2'); \
+          ssh2.utils.parseKey; new ssh2.Client().end()" \
  && echo "ssh2 resolves beside the bundle"
 
 RUN mkdir -p /var/lib/reeve-matter-ota \

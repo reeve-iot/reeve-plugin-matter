@@ -93,7 +93,7 @@ function reachableHost(addresses: readonly string[], scope: SharingScope): strin
       ranked.push({ host: `${address}%${scope.interfaceName}`, rank: 2 });
     }
   }
-  return ranked.sort((a, b) => a.rank - b.rank)[0]?.host;
+  return ranked.toSorted((a, b) => a.rank - b.rank)[0]?.host;
 }
 
 export function outcomeOfExit(exit: number | null): SharingCodeOutcome {

@@ -56,7 +56,7 @@ function harness(eventMarks?: EventMarkStore) {
   });
 
   const subscribe = async (sink: (event: ClusterEventReport) => EventDelivery): Promise<bigint> => {
-    await controller.subscribeCluster(NODE_ID, ENDPOINT, BOOLEAN_STATE, undefined, 1, 60, () => undefined, sink);
+    await controller.subscribeCluster(NODE_ID, ENDPOINT, BOOLEAN_STATE, undefined, 1, 60, { onReport: () => undefined, onEvent: sink });
     return requests[requests.length - 1]!.eventFilters![0]!.eventMin;
   };
 

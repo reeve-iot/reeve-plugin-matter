@@ -178,7 +178,7 @@ export class MatterKvRpc implements InboundInterceptor {
   }
 
   failAllInFlight(reason: string): void {
-    for (const [requestId, waiter] of [...this.pending]) {
+    for (const [requestId, waiter] of this.pending) {
       this.pending.delete(requestId);
       waiter({
         requestId,

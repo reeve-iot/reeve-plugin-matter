@@ -1,6 +1,6 @@
 import type { AddressInfo, Socket } from 'node:net';
 
-import { Server, utils } from 'ssh2';
+import { Server, utils, type AcceptConnection, type ExecInfo, type RejectConnection, type ServerChannel } from 'ssh2';
 
 import { generateKeyPair, type TestKeyPair } from './sshKeys.js';
 
@@ -75,30 +75,7 @@ export class FakeOtCtlServer {
       });
       client.on('ready', () => client.on('session', accept => {
         const session = accept();
-        session.on('exec', (acceptExec, rejectExec, info) => {
-          this.commands.push({ command: info.command, connection: id });
-          const reply = this.answer(info.command, id);
-          if (reply.refuse) { rejectExec(); return; }
-          const stream = acceptExec();
-          let over = false;
-          const mine = { connection: id, cutOff: (): void => { over = true; stream.exit(0); stream.end(); } };
-          if (this.session !== undefined) {
-            this.overlaps++;
-            this.session.cutOff();
-          }
-          this.session = mine;
-          stream.on('close', () => { if (this.session === mine) this.session = undefined; });
-          const respond = (): void => {
-            if (over || reply.hang) return;
-            if (reply.stderr !== undefined) stream.stderr.write(reply.stderr);
-            if (reply.stdout !== undefined) stream.write(reply.stdout);
-            if (!reply.noExitStatus) stream.exit(reply.exitCode ?? 0);
-            stream.end();
-            if (this.session === mine) this.session = undefined;
-          };
-          if (reply.after === undefined) respond();
-          else void reply.after.then(respond);
-        });
+        session.on('exec', (acceptExec, rejectExec, info) => this.serveExec(id, acceptExec, rejectExec, info));
       }));
       client.on('close', () => {
         this.closed.push(id);
@@ -106,6 +83,31 @@ export class FakeOtCtlServer {
       });
       client.on('error', () => undefined);
     });
+  }
+
+  private serveExec(id: number, acceptExec: AcceptConnection<ServerChannel>, rejectExec: RejectConnection, info: ExecInfo): void {
+    this.commands.push({ command: info.command, connection: id });
+    const reply = this.answer(info.command, id);
+    if (reply.refuse) { rejectExec(); return; }
+    const stream = acceptExec();
+    let over = false;
+    const mine = { connection: id, cutOff: (): void => { over = true; stream.exit(0); stream.end(); } };
+    if (this.session !== undefined) {
+      this.overlaps++;
+      this.session.cutOff();
+    }
+    this.session = mine;
+    stream.on('close', () => { if (this.session === mine) this.session = undefined; });
+    const respond = (): void => {
+      if (over || reply.hang) return;
+      if (reply.stderr !== undefined) stream.stderr.write(reply.stderr);
+      if (reply.stdout !== undefined) stream.write(reply.stdout);
+      if (!reply.noExitStatus) stream.exit(reply.exitCode ?? 0);
+      stream.end();
+      if (this.session === mine) this.session = undefined;
+    };
+    if (reply.after === undefined) respond();
+    else void reply.after.then(respond);
   }
 
   async listen(): Promise<this> {

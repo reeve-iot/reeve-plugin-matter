@@ -73,7 +73,7 @@ export async function bleOnlyFault(
     `This device can only be commissioned over Bluetooth, but the Bluetooth radio on the proxy host is ${state}, not powered on: ${radioFaultHint(state)}.`;
   for (;;) {
     const snapshot = read();
-    if (snapshot === undefined || snapshot.transport !== 'hci' || !snapshot.connected) return undefined;
+    if (snapshot?.transport !== 'hci' || !snapshot.connected) return undefined;
     switch (snapshot.state) {
       case 'unauthorized':
       case 'unsupported':
@@ -94,8 +94,9 @@ export function describePermissionFailure(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   if (code !== 'EPERM' && code !== 'EACCES') return undefined;
   const syscall = (error as { syscall?: unknown }).syscall;
+  const origin = typeof syscall === 'string' ? ` from ${syscall}` : '';
   return (
-    `${String(code)}${typeof syscall === 'string' ? ` from ${syscall}` : ''}: the process is not allowed to ` +
+    `${String(code)}${origin}: the process is not allowed to ` +
     'open the Bluetooth HCI socket — run it as root, or grant CAP_NET_RAW and CAP_NET_ADMIN'
   );
 }

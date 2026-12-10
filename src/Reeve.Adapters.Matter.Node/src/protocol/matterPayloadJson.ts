@@ -207,4 +207,4 @@ export function readOptionalUintArray(
 }
 
 export const UINT16_MAX = 0xffff;
-export const UINT32_MAX = 0xffff_ffff;
+export const UINT32_MAX = 0xffffffff;

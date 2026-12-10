@@ -58,7 +58,7 @@ function harness(options: PeerOptions = {}) {
   });
 
   const subscribe = async () => {
-    await controller.subscribeCluster(NODE_ID, 1, 0x003b, undefined, 0, 300, () => undefined);
+    await controller.subscribeCluster(NODE_ID, 1, 0x003b, undefined, 0, 300, { onReport: () => undefined });
     await new Promise(resolve => setImmediate(resolve));
   };
 

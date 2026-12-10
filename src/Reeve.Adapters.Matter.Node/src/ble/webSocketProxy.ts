@@ -106,7 +106,8 @@ function webSocketAsProxySocket(socket: WebSocket, log: LogSink): ProxySocket {
     },
     onClose(listener) {
       socket.once('close', (code, reason) => {
-        listener(`the BLE proxy socket closed (${code}${reason.length > 0 ? `: ${reason.toString()}` : ''})`);
+        const detail = reason.length > 0 ? `: ${reason.toString()}` : '';
+        listener(`the BLE proxy socket closed (${code}${detail})`);
       });
       socket.once('error', error => listener(`the BLE proxy socket failed: ${String(error)}`));
     },

@@ -1460,8 +1460,7 @@ public sealed partial class MatterPlugin
     private static async Task SettleBackgroundTaskAsync(Task? task)
     {
         if (task is null) return;
-        try { await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false); }
-        catch { }
+        await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
     }
 
     private async Task StopPollingAsync()
@@ -4446,7 +4445,7 @@ public sealed partial class MatterPlugin
         if (superseded is not null)
         {
             LogReEmitSuperseded(_logger, _instanceId, epoch);
-            try { superseded.Cancel(); }
+            try { await superseded.CancelAsync().ConfigureAwait(false); }
             catch (ObjectDisposedException) { }
         }
 
@@ -5097,7 +5096,7 @@ public sealed partial class MatterPlugin
                         }
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                    catch { }
+                    catch (Exception ex) { LogHumidityPollReadFailed(_logger, ex, _instanceId, node.NodeId); }
                 }
 
                 var reportsOffline = epAnyRead || ((!node.IsIcd || NodeHasNoKnownAddress(node.NodeId)) && clustersToRead.Count > 0);
@@ -6812,7 +6811,7 @@ public sealed partial class MatterPlugin
     {
         var key = (evt.NodeId, evt.EndpointId);
 
-        string? eventType = null;
+        string eventType;
         int? clickCount = null;
 
         switch (evt.EventId)
@@ -6856,8 +6855,6 @@ public sealed partial class MatterPlugin
                 LogSwitchUnknownEvent(_logger, _instanceId, evt.EventId, evt.NodeId, evt.EndpointId);
                 return;
         }
-
-        if (eventType is null) return;
 
         var newPosition = ParseSwitchPosition(evt.PayloadJson, field: "0");
 
@@ -7217,8 +7214,9 @@ public sealed partial class MatterPlugin
             {
                 throw;
             }
-            catch
+            catch (Exception ex)
             {
+                LogFabricProbeFailed(_logger, ex, _instanceId, node.NodeId);
             }
         }
 

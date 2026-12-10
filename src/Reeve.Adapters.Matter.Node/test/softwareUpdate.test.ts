@@ -68,7 +68,7 @@ describe('the update-check gate', () => {
       .spyOn(SoftwareUpdateManager.prototype, 'checkForUpdates')
       .mockResolvedValue(undefined as never);
     const manager = Object.create(ReeveSoftwareUpdateManager.prototype) as ReeveSoftwareUpdateManager;
-    ReeveSoftwareUpdateManager.checkPolicy = 'automatic';
+    ReeveSoftwareUpdateManager.settings.checkPolicy = 'automatic';
 
     await manager.checkForUpdates();
 
@@ -87,14 +87,14 @@ describe('the update-check gate', () => {
     Object.assign(manager, {
       otaPeers: () => [fakePeer(1n, { vendorId: 0xfff1, productId: 0x8000, softwareVersion: 5 })],
     });
-    ReeveSoftwareUpdateManager.checkPolicy = 'off';
+    ReeveSoftwareUpdateManager.settings.checkPolicy = 'off';
 
     await manager.checkForUpdates();
 
     expect(stock).not.toHaveBeenCalled();
     expect(store.deleted).toEqual(['fff1.8000.prod.2']);
     stock.mockRestore();
-    ReeveSoftwareUpdateManager.checkPolicy = 'automatic';
+    ReeveSoftwareUpdateManager.settings.checkPolicy = 'automatic';
   });
 });
 
@@ -359,7 +359,7 @@ describe('watching an update move', () => {
         bdxDataLength: 4096,
       },
     ]);
-    ReeveSoftwareUpdateManager.observeProgress = (_address, progress) => seen.push(progress);
+    ReeveSoftwareUpdateManager.settings.observeProgress = (_address, progress) => seen.push(progress);
     const stock = vi
       .spyOn(SoftwareUpdateManager.prototype, 'onOtaStatusChange')
       .mockReturnValue(undefined as never);
@@ -371,7 +371,7 @@ describe('watching an update move', () => {
     ]);
     expect(stock, 'the stock handling still has to run').toHaveBeenCalledOnce();
     stock.mockRestore();
-    delete ReeveSoftwareUpdateManager.observeProgress;
+    ReeveSoftwareUpdateManager.settings.observeProgress = undefined;
   });
 
   it('reports the phase an update ENDED in, which the terminal status itself does not carry', async () => {
@@ -382,7 +382,7 @@ describe('watching an update move', () => {
         lastProgressStatus: OtaUpdateStatus.Applying,
       },
     ]);
-    ReeveSoftwareUpdateManager.observeProgress = (_address, progress) => seen.push(progress);
+    ReeveSoftwareUpdateManager.settings.observeProgress = (_address, progress) => seen.push(progress);
     const stock = vi
       .spyOn(SoftwareUpdateManager.prototype, 'onOtaStatusChange')
       .mockReturnValue(undefined as never);
@@ -391,7 +391,7 @@ describe('watching an update move', () => {
 
     expect(seen[0]?.phase).toBe(OtaUpdateStatus.Applying);
     stock.mockRestore();
-    delete ReeveSoftwareUpdateManager.observeProgress;
+    ReeveSoftwareUpdateManager.settings.observeProgress = undefined;
   });
 });
 
@@ -785,7 +785,7 @@ describe('installing the provider', () => {
 
     await installOtaProvider({ node, checkPolicy: 'off', log: () => {} });
 
-    expect(ReeveSoftwareUpdateManager.checkPolicy).toBe('off');
-    ReeveSoftwareUpdateManager.checkPolicy = 'automatic';
+    expect(ReeveSoftwareUpdateManager.settings.checkPolicy).toBe('off');
+    ReeveSoftwareUpdateManager.settings.checkPolicy = 'automatic';
   });
 });

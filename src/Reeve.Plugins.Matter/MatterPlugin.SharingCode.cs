@@ -160,7 +160,7 @@ public sealed partial class MatterPlugin
     internal async Task<ConfigFlowResult> RunSharingCodeAsync(string flowId, MatterSharingCodeRunInputs inputs,
         Guid? actorUserId, bool replacing, CancellationToken ct)
     {
-        var outcome = "unknown";
+        string? outcome = null;
         var codeSpent = false;
         DateTimeOffset? startedAt = null;
         try
@@ -212,9 +212,9 @@ public sealed partial class MatterPlugin
         }
         finally
         {
-            LogSharingCodeReadEnded(_logger, outcome);
+            LogSharingCodeReadEnded(_logger, outcome ?? "unknown");
             if (startedAt is { } at)
-                await _sharingCodeMarker.EndAsync(flowId, new MatterSharingCodeReadState(at, outcome, codeSpent), CancellationToken.None)
+                await _sharingCodeMarker.EndAsync(flowId, new MatterSharingCodeReadState(at, outcome ?? "unknown", codeSpent), CancellationToken.None)
                     .ConfigureAwait(false);
         }
     }

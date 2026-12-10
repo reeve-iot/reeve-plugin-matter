@@ -97,6 +97,6 @@ describe('attributeElement and eventElement memo', () => {
       elements.eventElement(0xfff1_0000 + id, id);
     }
     expect([clusters, attributes, events].map(spy => spy.mock.calls.length)).toEqual(warm);
-    expect(children.mock.calls.length).toBe(walked);
+    expect(children.mock.calls).toHaveLength(walked);
   });
 });

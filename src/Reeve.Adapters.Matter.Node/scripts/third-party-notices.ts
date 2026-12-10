@@ -164,7 +164,7 @@ function normalise(content: string): string {
 }
 
 function cell(value: string): string {
-  return value.replaceAll('|', '\\|').replace(/\s+/g, ' ').trim();
+  return value.replaceAll('|', String.raw`\|`).replace(/\s+/g, ' ').trim();
 }
 
 function longestRun(content: string, character: string): number {

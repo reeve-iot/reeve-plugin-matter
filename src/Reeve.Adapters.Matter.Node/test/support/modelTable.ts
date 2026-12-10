@@ -31,14 +31,14 @@ export interface ModelTable {
 
 export const EXCLUDED_CLUSTERS: readonly number[] = [0x001f, 0x003f];
 
-const META_ATTRIBUTES: readonly number[] = [0xfff8, 0xfff9, 0xfffa, 0xfffb];
+const META_ATTRIBUTES: ReadonlySet<number> = new Set([0xfff8, 0xfff9, 0xfffa, 0xfffb]);
 const FEATURE_MAP = 0xfffc;
 
 type Unit = Pick<TableAttribute, 'unit' | 'div' | 'format'>;
 
 function modelDiv(value: FieldValue, typeName: string): number {
   const scaled = FieldValue.numericValue(value, typeName);
-  if (typeof scaled !== 'number' || !(scaled > 0)) {
+  if (typeof scaled !== 'number' || Number.isNaN(scaled) || scaled <= 0) {
     throw new Error(`The pinned @matter/model has no scale for ${typeName}`);
   }
   return scaled;
@@ -231,7 +231,7 @@ export function buildModelTable(): ModelTable {
     }
     const attributes: [number, Element, Found][] = [];
     for (const attribute of cluster.attributes as unknown as Element[]) {
-      if (attribute.id === undefined || META_ATTRIBUTES.includes(attribute.id) || !isDisplayable(attribute)) {
+      if (attribute.id === undefined || META_ATTRIBUTES.has(attribute.id) || !isDisplayable(attribute)) {
         continue;
       }
       const shape: Found | undefined = attribute.id === FEATURE_MAP ? { kind: 'featureMap' } : attributeShape(attribute, cluster as unknown as Element);
@@ -370,10 +370,12 @@ export function serializeModelTable(table: ModelTable): string {
       return '{}';
     }
     if (entries.length <= 6 && entries.every(([, item]) => isPlain(item))) {
-      return `{ ${entries.map(([key, item]) => `${JSON.stringify(key)}: ${JSON.stringify(item)}`).join(', ')} }`;
+      const fields = entries.map(([key, item]) => [JSON.stringify(key), JSON.stringify(item)].join(': '));
+      return `{ ${fields.join(', ')} }`;
     }
     const inner = `${indent}  `;
-    return `{\n${entries.map(([key, item]) => `${inner}${JSON.stringify(key)}: ${lines(item, inner)}`).join(',\n')}\n${indent}}`;
+    const fields = entries.map(([key, item]) => inner + JSON.stringify(key) + ': ' + lines(item, inner));
+    return `{\n${fields.join(',\n')}\n${indent}}`;
   };
   return `${lines(table, '')}\n`;
 }

@@ -6,6 +6,8 @@ base="$(mktemp -d)"
 trap 'rm -rf "$base"' EXIT
 failures=0
 cases=0
+glibc_copyright='glibc copyright'
+bash_copyright='bash copyright'
 
 check() {
     cases=$((cases + 1))
@@ -82,9 +84,9 @@ DB
 dpkg_happy_path() {
     root="$(new_root happy)"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" bash 5.2-1 bash 'bash copyright' 5.2-1
-    add_dpkg_package "$root" libc6 2.40-1 glibc 'glibc copyright' 2.40-1
-    add_dpkg_package "$root" libc-bin 2.40-1 glibc 'glibc copyright' 2.40-1
+    add_dpkg_package "$root" bash 5.2-1 bash "$bash_copyright" 5.2-1
+    add_dpkg_package "$root" libc6 2.40-1 glibc "$glibc_copyright" 2.40-1
+    add_dpkg_package "$root" libc-bin 2.40-1 glibc "$glibc_copyright" 2.40-1
     add_dpkg_package "$root" tzdata 1:2025b-1 tzdata 'tz copyright' 1:2025b-1
     out="$root/out/OS-PACKAGES.md"
     run_dpkg "$root" &&
@@ -95,7 +97,7 @@ dpkg_happy_path() {
         contains "$out" 'Ask by opening an issue at https://github.com/reeve-iot/reeve/issues.' &&
         contains "$out" 'https://launchpad.net/ubuntu/+source/glibc/2.40-1' &&
         contains "$out" 'https://launchpad.net/ubuntu/+source/tzdata/1:2025b-1' &&
-        contains "$out" 'glibc copyright' &&
+        contains "$out" "$glibc_copyright" &&
         contains "$out" 'GPL text' &&
         lacks "$out" 'also published next to this image version'
 }
@@ -104,7 +106,7 @@ dpkg_debian_links_to_snapshot() {
     root="$(new_root debian)"
     printf 'ID=debian\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n' > "$root/etc/os-release"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" bash 5.2-1 bash 'bash copyright' 5.2-1
+    add_dpkg_package "$root" bash 5.2-1 bash "$bash_copyright" 5.2-1
     add_dpkg_package "$root" libattr1 1:2.5.2-3 attr 'attr copyright' 1:2.5.2-3
     out="$root/out/OS-PACKAGES.md"
     run_dpkg "$root" &&
@@ -118,24 +120,24 @@ dpkg_other_distribution_fails() {
     root="$(new_root other)"
     printf 'ID=mint\n' > "$root/etc/os-release"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" bash 5.2-1 bash 'bash copyright' 5.2-1
+    add_dpkg_package "$root" bash 5.2-1 bash "$bash_copyright" 5.2-1
     ! run_dpkg "$root" && contains "$root/stderr" mint && [ ! -e "$root/out/OS-PACKAGES.md" ]
 }
 
 dpkg_prints_each_copyright_once() {
     root="$(new_root once)"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" libc6 2.40-1 glibc 'glibc copyright' 2.40-1
-    add_dpkg_package "$root" libc-bin 2.40-1 glibc 'glibc copyright' 2.40-1
+    add_dpkg_package "$root" libc6 2.40-1 glibc "$glibc_copyright" 2.40-1
+    add_dpkg_package "$root" libc-bin 2.40-1 glibc "$glibc_copyright" 2.40-1
     run_dpkg "$root" &&
-        [ "$(grep -cF 'glibc copyright' "$root/out/OS-PACKAGES.md")" = 1 ] &&
+        [ "$(grep -cF "$glibc_copyright" "$root/out/OS-PACKAGES.md")" = 1 ] &&
         contains "$root/out/OS-PACKAGES.md" 'Applies to: libc-bin, libc6'
 }
 
 dpkg_names_the_sources_reference() {
     root="$(new_root reference)"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" bash 5.2-1 bash 'bash copyright' 5.2-1
+    add_dpkg_package "$root" bash 5.2-1 bash "$bash_copyright" 5.2-1
     OS_PACKAGES_SOURCES_REFERENCE=registry.example/product/image-sources:1.2.3 run_dpkg "$root" &&
         contains "$root/out/OS-PACKAGES.md" 'also published next to this image version as registry.example/product/image-sources:1.2.3;'
 }
@@ -143,7 +145,7 @@ dpkg_names_the_sources_reference() {
 dpkg_missing_copyright_fails() {
     root="$(new_root nocopyright)"
     install_dpkg_shim "$root"
-    add_dpkg_package "$root" bash 5.2-1 bash 'bash copyright' 5.2-1
+    add_dpkg_package "$root" bash 5.2-1 bash "$bash_copyright" 5.2-1
     add_dpkg_package "$root" ghost 1.0 ghost 'x' 1.0
     rm "$root/usr/share/doc/ghost/copyright"
     ! run_dpkg "$root" && contains "$root/stderr" ghost && [ ! -e "$root/out/OS-PACKAGES.md" ]

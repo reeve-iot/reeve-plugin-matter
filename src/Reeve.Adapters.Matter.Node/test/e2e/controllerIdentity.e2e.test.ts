@@ -191,7 +191,7 @@ describe('controller identity, over a real commissioning', () => {
       controller.commissionByAddress('127.0.0.1', 55555, PASSCODE, undefined, 5),
     ).rejects.toThrow();
 
-    expect([...node.peers].length).toBe(0);
+    expect([...node.peers]).toHaveLength(0);
     expect(controller.peerCount()).toBe(0);
   }, 60_000);
 });

@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
+## [2.1.1] - 2026-12-10
+
+No change in behaviour. It needs the same Reeve host as 2.1.0.
+
+### Changed
+
+- Internal clean-up of the plugin and the adapter that the code analysis raised: the adapter takes the subscription callbacks as one
+  object, the BLE proxy reconnect loop starts through an explicit call, and best-effort failures in the plugin are logged at debug
+  level instead of being dropped silently.
+
 ## [2.1.0] - 2026-12-08
 
 Built on Reeve SDK 1.4.0. It needs a Reeve host with SDK 1.4.0 support: an older host refuses it at preflight, so upgrade the

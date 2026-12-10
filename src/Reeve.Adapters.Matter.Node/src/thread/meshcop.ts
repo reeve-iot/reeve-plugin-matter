@@ -43,7 +43,7 @@ const textOf = (bytes: Uint8Array | undefined): string | undefined =>
   bytes === undefined ? undefined : clean(new TextDecoder().decode(bytes));
 
 function roleOf(sb: Uint8Array | undefined): string | undefined {
-  if (sb === undefined || sb.length !== 4) return undefined;
+  if (sb?.length !== 4) return undefined;
   const value = ((sb[0]! << 24) | (sb[1]! << 16) | (sb[2]! << 8) | sb[3]!) >>> 0;
   return ROLES[(value >>> 9) & 0b11];
 }
@@ -108,7 +108,7 @@ export function parseMeshcopService(service: MeshcopService): BorderRouterPayloa
 
 export function boundBorderRouters(entries: readonly BorderRouterPayload[], configuredExtendedPanId?: string): BorderRouterPayload[] {
   const configured = (entry: BorderRouterPayload): number =>
-    configuredExtendedPanId !== undefined && entry.extendedPanId === configuredExtendedPanId.toLowerCase() ? 0 : 1;
+    entry.extendedPanId === configuredExtendedPanId?.toLowerCase() ? 0 : 1;
   const ordered = [...entries].sort(
     (a, b) =>
       configured(a) - configured(b) ||

@@ -237,14 +237,14 @@ export function withheldCommandLine(message: { facility?: string; values?: unkno
   if (COMMAND_LINE.test(first)) {
     return `${facility} ${first} (its paths and fields are withheld from the log: they may carry credentials)`;
   }
-  if (WRITTEN_VALUE_LINE.test(first)) {
+  if (first.startsWith(WRITTEN_VALUE_PREFIX)) {
     return `${facility} Writing attribute (its path and value are withheld from the log: they may carry credentials)`;
   }
   return undefined;
 }
 
 /** The value written to an attribute of the controller's own node, which matter.js logs at debug. */
-const WRITTEN_VALUE_LINE = /^Writing attribute /;
+const WRITTEN_VALUE_PREFIX = 'Writing attribute ';
 
 /**
  * matter.js also logs lazily, passing a function that returns the line's values, so the first value is read from what
