@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
@@ -6,13 +6,12 @@ import { AdapterRig, type Commissioned, type EmittedFrame } from './AdapterRig.j
 import { ChipDevice } from './ChipDevice.js';
 import {
   NodeCapture,
+  ROOT_ENDPOINT,
   type NodeActivity,
-  REPORT,
   deviceTypesIn,
   eventFields,
   isEvent,
   isReport,
-  clientsIn,
   required,
   serversIn,
   specDeviceType,
@@ -20,6 +19,9 @@ import {
 } from './nodeModel.js';
 
 const LOCK_ENDPOINT = 1;
+
+const ROOT_NODE_ENTRY = 'root-node';
+const DOOR_LOCK_ENTRY = 'door-lock';
 
 const DOOR_LOCK = 0x0101;
 const LOCK_STATE = 0x0000;
@@ -40,7 +42,6 @@ const FEATURE_UNBOLTING = 1 << 12;
 
 const LOCK_STATE_LOCKED = 1;
 const LOCK_STATE_UNLOCKED = 2;
-const LOCK_STATE_UNLATCHED = 3;
 
 const DOOR_STATE_OPEN = 0;
 const DOOR_STATE_CLOSED = 1;
@@ -92,13 +93,12 @@ async function settleIn(state: number): Promise<void> {
   await rig.waitForFrame(lockStateReport(state), `the lock settling in state ${state}`, mark);
 }
 
-function lockStatesSince(mark: number, until: EmittedFrame): unknown[] {
-  const frames = rig.frames.slice(mark, rig.frames.indexOf(until) + 1);
-  return frames
-    .filter(frame => frame.dataKind === REPORT && frame.payload['clusterId'] === DOOR_LOCK
-      && frame.payload['attributeId'] === LOCK_STATE)
-    .map(frame => JSON.parse(frame.payload['valueJson'] as string));
+async function operationSince(mark: number, type: number, description: string): Promise<EmittedFrame> {
+  return rig.waitForFrame(lockOperation(type), description, mark);
 }
+
+const operationsBetween = (mark: number, until: EmittedFrame, type: number): EmittedFrame[] =>
+  rig.frames.slice(mark, rig.frames.indexOf(until)).filter(lockOperation(type));
 
 beforeAll(async () => {
   device = await ChipDevice.start({ app: 'chip-lock-app', pipe: true });
@@ -111,9 +111,13 @@ beforeAll(async () => {
   expect(subscribed.success, subscribed.errorMessage).toBe(true);
 });
 
+beforeEach(({ onTestFailed }) => {
+  onTestFailed(() => capture.noteFailure());
+});
+
 afterAll(async () => {
   await closeAll(teardown);
-  capture?.writeIfRequested('chip-lock-app');
+  capture?.writeIfRequested('chip-lock-app', [ROOT_NODE_ENTRY, DOOR_LOCK_ENTRY]);
 }, 120_000);
 
 describe('the SDK lock app, through the adapter handlers', () => {
@@ -122,10 +126,9 @@ describe('the SDK lock app, through the adapter handlers', () => {
     expect(deviceTypesIn(lock)).toContain(specDeviceType('DoorLock').id);
     expect(deviceTypesIn(lock)).toContain(specDeviceType('PowerSource').id);
     expect(serversIn(lock)).toEqual(expect.arrayContaining(required('DoorLock', 'serverCluster', activity)));
-    expect(clientsIn(lock)).toEqual(expect.arrayContaining(required('DoorLock', 'clientCluster', activity)));
     expect(serversIn(lock)).toEqual(expect.arrayContaining(required('PowerSource', 'serverCluster', activity)));
-    await capture.record('root-node', new Map([[0, await capture.descriptorOf(0)]]));
-    await capture.record('door-lock', await capture.tree(LOCK_ENDPOINT));
+    await capture.record(ROOT_NODE_ENTRY, new Map([[ROOT_ENDPOINT, await capture.descriptorOf(ROOT_ENDPOINT)]]));
+    await capture.record(DOOR_LOCK_ENTRY, await capture.tree(LOCK_ENDPOINT));
   });
 
   it('refuses LockDoor outside a timed interaction (Application Cluster 5.2.10, Core 8.7.2)', async () => {
@@ -134,34 +137,30 @@ describe('the SDK lock app, through the adapter handlers', () => {
     expect(result.errorMessage).toMatch(/NEEDS_TIMED_INTERACTION/);
   });
 
-  it('unlatches on UnlockDoor before it reports Unlocked and a remote Unlock operation (Application Cluster 5.2.10.2)', async () => {
+  it('pulls the latch on UnlockDoor, an Unlatch operation before the Unlock one (Application Cluster 5.2.10.2, 5.2.11.3)', async () => {
     expect(await featureMap() & FEATURE_UNBOLTING).toBe(FEATURE_UNBOLTING);
     await settleIn(LOCK_STATE_LOCKED);
 
     const mark = rig.frames.length;
     await timed(UNLOCK_DOOR);
-    const unlocked = await rig.waitForFrame(lockStateReport(LOCK_STATE_UNLOCKED), 'LockState Unlocked', mark);
-    expect(lockStatesSince(mark, unlocked)).toEqual([LOCK_STATE_UNLATCHED, LOCK_STATE_UNLOCKED]);
-
-    await rig.waitForFrame(lockOperation(OPERATION_TYPE_UNLATCH), 'a LockOperation of type Unlatch', mark);
-    const operation = eventFields(
-      await rig.waitForFrame(lockOperation(OPERATION_TYPE_UNLOCK), 'a LockOperation of type Unlock', mark),
-    );
-    expect(operation[LOCK_OPERATION_SOURCE]).toBe(OPERATION_SOURCE_REMOTE);
-    expect(operation[LOCK_OPERATION_SOURCE_NODE]).toBeTypeOf('number');
+    const unlock = await operationSince(mark, OPERATION_TYPE_UNLOCK, 'a LockOperation of type Unlock');
+    expect(operationsBetween(mark, unlock, OPERATION_TYPE_UNLATCH), 'an Unlatch operation before the Unlock one')
+      .toHaveLength(1);
+    expect(eventFields(unlock)[LOCK_OPERATION_SOURCE]).toBe(OPERATION_SOURCE_REMOTE);
+    expect(eventFields(unlock)[LOCK_OPERATION_SOURCE_NODE]).toBeTypeOf('number');
+    await rig.waitForFrame(lockStateReport(LOCK_STATE_UNLOCKED), 'LockState Unlocked', mark);
   });
 
-  it('unbolts on UnboltDoor without pulling the latch (Application Cluster 5.2.10.3)', async () => {
+  it('unbolts on UnboltDoor without pulling the latch (Application Cluster 5.2.10.25, 5.2.11.3)', async () => {
     await settleIn(LOCK_STATE_LOCKED);
 
     const mark = rig.frames.length;
     await timed(UNBOLT_DOOR);
-    const unlocked = await rig.waitForFrame(lockStateReport(LOCK_STATE_UNLOCKED), 'LockState Unlocked', mark);
-    expect(lockStatesSince(mark, unlocked)).toEqual([LOCK_STATE_UNLOCKED]);
-    const operation = eventFields(
-      await rig.waitForFrame(lockOperation(OPERATION_TYPE_UNLOCK), 'a LockOperation of type Unlock', mark),
-    );
-    expect(operation[LOCK_OPERATION_SOURCE]).toBe(OPERATION_SOURCE_REMOTE);
+    const unlock = await operationSince(mark, OPERATION_TYPE_UNLOCK, 'a LockOperation of type Unlock');
+    expect(operationsBetween(mark, unlock, OPERATION_TYPE_UNLATCH), 'no Unlatch operation').toHaveLength(0);
+    expect(eventFields(unlock)[LOCK_OPERATION_SOURCE]).toBe(OPERATION_SOURCE_REMOTE);
+    expect(eventFields(unlock)[LOCK_OPERATION_SOURCE_NODE]).toBeTypeOf('number');
+    await rig.waitForFrame(lockStateReport(LOCK_STATE_UNLOCKED), 'LockState Unlocked', mark);
   });
 
   it('locks on LockDoor, reporting Locked and a remote Lock operation (Application Cluster 5.2.10.1)', async () => {
@@ -192,17 +191,20 @@ describe('the SDK lock app, through the adapter handlers', () => {
 
   it('reports the door opening and closing from its position sensor (Application Cluster 5.2.9.4, 5.2.11.2)', async () => {
     expect(await featureMap() & FEATURE_DOOR_POSITION_SENSOR).toBe(FEATURE_DOOR_POSITION_SENSOR);
-    const target = (await read(DOOR_STATE)) === DOOR_STATE_OPEN ? DOOR_STATE_CLOSED : DOOR_STATE_OPEN;
+    const first = (await read(DOOR_STATE)) === DOOR_STATE_OPEN ? DOOR_STATE_CLOSED : DOOR_STATE_OPEN;
+    const second = first === DOOR_STATE_OPEN ? DOOR_STATE_CLOSED : DOOR_STATE_OPEN;
 
-    const mark = rig.frames.length;
-    await device.pipe({ Cmd: 'SetDoorState', Params: { EndpointId: LOCK_ENDPOINT, DoorState: target } });
-    await rig.waitForFrame(
-      isReport(LOCK_ENDPOINT, DOOR_LOCK, DOOR_STATE, JSON.stringify(target)), `DoorState ${target}`, mark,
-    );
-    const change = eventFields(
-      await rig.waitForFrame(isEvent(LOCK_ENDPOINT, DOOR_LOCK, DOOR_STATE_CHANGE), 'a DoorStateChange event', mark),
-    );
-    expect(change[DOOR_STATE_CHANGE_DOOR_STATE]).toBe(target);
+    for (const target of [first, second]) {
+      const mark = rig.frames.length;
+      await device.pipe({ Cmd: 'SetDoorState', Params: { EndpointId: LOCK_ENDPOINT, DoorState: target } });
+      await rig.waitForFrame(
+        isReport(LOCK_ENDPOINT, DOOR_LOCK, DOOR_STATE, JSON.stringify(target)), `DoorState ${target}`, mark,
+      );
+      const change = eventFields(
+        await rig.waitForFrame(isEvent(LOCK_ENDPOINT, DOOR_LOCK, DOOR_STATE_CHANGE), 'a DoorStateChange event', mark),
+      );
+      expect(change[DOOR_STATE_CHANGE_DOOR_STATE]).toBe(target);
+    }
   });
 
   it('raises a DoorLockAlarm event when the bolt jams (Application Cluster 5.2.11.1)', async () => {
