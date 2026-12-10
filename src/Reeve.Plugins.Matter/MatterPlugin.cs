@@ -24,7 +24,8 @@ public sealed partial class MatterPlugin
     : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IPluginDiagnosticsView, IDeviceSourceRemovalHandler,
       IInstanceActionFlowProvider, IPluginViewProvider, IPluginNavigationProvider,
       IDeviceOnboardingProvider, IAdapterDataFrameIngestor, ICameraWebRtcSource, ICameraPlaneIngestSource,
-      IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers, IMatterSessionReEmitHost
+      IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers, IMatterSessionReEmitHost,
+      IMatterStatePollHost
 {
     private const string AuditEntityType = "PluginInstance";
 
@@ -128,6 +129,8 @@ public sealed partial class MatterPlugin
     private readonly MatterReconnectReEmitIssue _reconnectReEmitIssue;
 
     private readonly MatterSessionEstablishedReEmit _sessionEstablishedReEmit;
+
+    private readonly MatterStatePoller _statePoller;
 
     private readonly CheckpointMap<string, string> _deviceFriendlyNames;
 
@@ -485,9 +488,6 @@ public sealed partial class MatterPlugin
 
     private volatile bool _storedNodesInterviewed;
 
-    private int _bootRaceReEmitAttempts;
-    private const int MaxBootRaceReEmitRetries = 20;
-
     private int _sessionEpoch;
 
     internal Task? LastSessionEstablishedReEmit { get; private set; }
@@ -558,6 +558,7 @@ public sealed partial class MatterPlugin
         _reconnectReEmitIssue = new MatterReconnectReEmitIssue(host, () => _lifetimeCts.Token, _logger, instanceId);
         _sessionEstablishedReEmit = new MatterSessionEstablishedReEmit(
             this, _reconnectReEmitIssue, _timeProvider, _logger, instanceId);
+        _statePoller = new MatterStatePoller(this, _reconnectReEmitIssue, StatePollInterval, _logger, instanceId);
         _commissioningRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         SharingCodeRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         ThreadRepairRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
@@ -617,7 +618,7 @@ public sealed partial class MatterPlugin
         ResetIssueLatchesOnSessionBind();
         Interlocked.Increment(ref _sessionEpoch);
         ForgetLoadedVendorSchema();
-        Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+        _statePoller.ResetBootRaceReEmitAttempts();
     }
 
     private async Task<TResponse> SendAdapterOpAsync<TRequest, TResponse>(
@@ -763,7 +764,7 @@ public sealed partial class MatterPlugin
             _sessionReady = true;
             await ReconcileNoDeviceIssuesAsync(cancellationToken).ConfigureAwait(false);
             ResetIssueLatchesOnSessionBind();
-            Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+            _statePoller.ResetBootRaceReEmitAttempts();
             var sessionEpoch = Interlocked.Increment(ref _sessionEpoch);
 
             ResetReinterviewReadiness();
@@ -793,7 +794,7 @@ public sealed partial class MatterPlugin
             if (_pollingTask is null)
             {
                 _pollingCts = new CancellationTokenSource();
-                _pollingTask = Task.Run(() => RunStatePollingLoopAsync(_pollingCts.Token), CancellationToken.None);
+                _pollingTask = Task.Run(() => _statePoller.RunAsync(_pollingCts.Token), CancellationToken.None);
                 _healthPublishTask = Task.Run(
                     () => RunSessionHealthPublishLoopAsync(_pollingCts.Token), CancellationToken.None);
                 _vendorPackTask = Task.Run(() => RunVendorPackLoopAsync(_pollingCts.Token), CancellationToken.None);
@@ -1279,7 +1280,7 @@ public sealed partial class MatterPlugin
         var epoch = Interlocked.Increment(ref _sessionEpoch);
         ResetIssueLatchesOnSessionBind();
         ResetReinterviewReadiness();
-        Interlocked.Exchange(ref _bootRaceReEmitAttempts, 0);
+        _statePoller.ResetBootRaceReEmitAttempts();
         LogAdapterReachableAgain(_logger, _instanceId, trigger);
         var flow = ExecutionContext.SuppressFlow();
         try
@@ -3647,126 +3648,43 @@ public sealed partial class MatterPlugin
         }
     }
 
-    private async Task RunStatePollingLoopAsync(CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(StatePollInterval);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-                await PollOnceAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+    internal Task PollOnceAsync(CancellationToken ct) => _statePoller.PollOnceAsync(ct);
 
-    private void RefundBootRaceReEmitAttempt()
-    {
-        int seen;
-        do
-        {
-            seen = Volatile.Read(ref _bootRaceReEmitAttempts);
-            if (seen <= 0) return;
-        }
-        while (Interlocked.CompareExchange(ref _bootRaceReEmitAttempts, seen - 1, seen) != seen);
-    }
-
-    internal async Task PollOnceAsync(CancellationToken ct)
+    async Task<WorkloadSessionOwnership> IMatterStatePollHost.ObserveSessionOwnershipAsync(CancellationToken ct)
     {
         var ownership = await ResolveSessionOwnershipAsync(ct).ConfigureAwait(false);
         ObserveSessionAbsence(ownership);
 
         CheckAdapterWatchdog(peerOwnsSession: ownership == WorkloadSessionOwnership.Remote);
-
-        if (!_sessionReady)
-            return;
-
-        if (ownership == WorkloadSessionOwnership.Remote)
-            await AdoptSessionOwnerHealthAsync(ct).ConfigureAwait(false);
-
-        if (!ShouldDriveFleetSweep(ownership))
-            return;
-
-        if ((!_storedNodesInterviewed || _observationIncomplete)
-            && Volatile.Read(ref _bootRaceReEmitAttempts) < MaxBootRaceReEmitRetries)
-        {
-            Interlocked.Increment(ref _bootRaceReEmitAttempts);
-            try
-            {
-                var walked = await ReEmitDiscoveryForStoredNodesAsync(
-                    Volatile.Read(ref _sessionEpoch), ct, ReEmitScope.Unsettled);
-
-                if (walked == 0)
-                    RefundBootRaceReEmitAttempt();
-                DrainPendingReconnectReEmit(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogStatePollReEmitRetryFailed(_logger, ex, _instanceId);
-            }
-        }
-
-        if (_storedNodesInterviewed && _reconnectReEmitIssue.IsRaised)
-            await _reconnectReEmitIssue.ClearAsync().ConfigureAwait(false);
-
-        IReadOnlyList<StoredNode> nodes;
-        try
-        {
-            nodes = await _fabricStore.GetNodesAsync(ct, revalidate: true);
-            var indexReadable = _fabricStore.LastNodeIndexWasReadable;
-            RememberSweptNodes(nodes, allowEmpty: indexReadable);
-            await ForgetNodeStateOfAbsentNodesAsync(nodes, ct, allowEmpty: indexReadable).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            nodes = LastSweptNodes();
-            _logger.LogWarning(ex,
-                "[MatterPlugin:{InstanceId}] State poll: could not load the stored nodes; sweeping the "
-                + "{NodeCount} node(s) the last successful read returned instead.",
-                _instanceId, nodes.Count);
-            if (nodes.Count == 0) return;
-        }
-
-        foreach (var node in nodes)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                await RefreshNodeStateAsync(node, ct, skipIfFresh: true,
-                    memoryMayVouch: ownership != WorkloadSessionOwnership.Unknown);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogStatePollRefreshFailed(_logger, ex, _instanceId, node.NodeId);
-            }
-
-        }
-
-        var backfillTarget = nodes.FirstOrDefault(IsIdentityBackfillDue);
-        if (backfillTarget is not null)
-        {
-            try
-            {
-                await BackfillIdentityIfUnresolvedAsync(backfillTarget, ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogStatePollBackfillFailed(_logger, ex, _instanceId, backfillTarget.NodeId);
-            }
-        }
+        return ownership;
     }
+
+    Task IMatterStatePollHost.AdoptSessionOwnerHealthAsync(CancellationToken ct) => AdoptSessionOwnerHealthAsync(ct);
+
+    bool IMatterStatePollHost.ShouldDriveFleetSweep(WorkloadSessionOwnership ownership) => ShouldDriveFleetSweep(ownership);
+
+    bool IMatterStatePollHost.ObservationIncomplete => _observationIncomplete;
+
+    void IMatterStatePollHost.DrainPendingReconnectReEmit(CancellationToken ct) => DrainPendingReconnectReEmit(ct);
+
+    async Task<IReadOnlyList<StoredNode>> IMatterStatePollHost.SweepStoredNodesAsync(CancellationToken ct)
+    {
+        var nodes = await _fabricStore.GetNodesAsync(ct, revalidate: true);
+        var indexReadable = _fabricStore.LastNodeIndexWasReadable;
+        RememberSweptNodes(nodes, allowEmpty: indexReadable);
+        await ForgetNodeStateOfAbsentNodesAsync(nodes, ct, allowEmpty: indexReadable).ConfigureAwait(false);
+        return nodes;
+    }
+
+    IReadOnlyList<StoredNode> IMatterStatePollHost.LastSweptNodes() => LastSweptNodes();
+
+    Task IMatterStatePollHost.RefreshNodeStateAsync(StoredNode node, bool memoryMayVouch, CancellationToken ct) =>
+        RefreshNodeStateAsync(node, ct, skipIfFresh: true, memoryMayVouch: memoryMayVouch);
+
+    bool IMatterStatePollHost.IsIdentityBackfillDue(StoredNode node) => IsIdentityBackfillDue(node);
+
+    Task IMatterStatePollHost.BackfillIdentityIfUnresolvedAsync(StoredNode node, CancellationToken ct) =>
+        BackfillIdentityIfUnresolvedAsync(node, ct);
 
     public async Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
     {

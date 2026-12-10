@@ -156,15 +156,6 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect (stored interview): self-healed the battery association for node {NodeId} from the power source on endpoint {SourceEndpointId} onto {TargetCount} app endpoint(s).")]
     private static partial void LogBatteryAssociationSelfHealed(ILogger logger, Guid instanceId, ulong nodeId, ushort sourceEndpointId, int targetCount);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: the retry of the discovery re-emit failed.")]
-    private static partial void LogStatePollReEmitRetryFailed(ILogger logger, Exception exception, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: refresh failed for node {NodeId}.")]
-    private static partial void LogStatePollRefreshFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: identity backfill failed for node {NodeId}.")]
-    private static partial void LogStatePollBackfillFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
-
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not publish session health for the other replicas; the diagnostics view falls back to reporting that it cannot observe this.")]
     private static partial void LogSessionHealthNotPublished(ILogger logger, Exception exception, Guid instanceId);
 
