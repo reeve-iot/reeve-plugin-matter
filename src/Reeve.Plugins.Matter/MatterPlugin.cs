@@ -71,8 +71,6 @@ public sealed partial class MatterPlugin
     internal const uint ValveCommandOpen = 0x00;
     internal const uint ValveCommandClose = 0x01;
 
-    private const string EmptyCommandPayload = "{}";
-
     internal const string RawAttributeCommandPrefix = "cluster/";
 
     private static MatterProtocolJson Wire => MatterProtocolJson.Default;
@@ -1638,7 +1636,7 @@ public sealed partial class MatterPlugin
         var satWrite = writes.FirstOrDefault(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == AttrColorControlCurrentSaturation);
         if (!colorIsCTOnly &&
             hueWrite.ValueJson is not null && satWrite.ValueJson is not null &&
-            TryParseUintValue(hueWrite.ValueJson, out var zclHue) && TryParseUintValue(satWrite.ValueJson, out var zclSat))
+            MatterWriteCommandMapping.TryParseUintValue(hueWrite.ValueJson, out var zclHue) && MatterWriteCommandMapping.TryParseUintValue(satWrite.ValueJson, out var zclSat))
         {
             var hsPayload = $"{{\"0\":{zclHue},\"1\":{zclSat},\"2\":0,\"3\":{ColorControlOptionExecuteIfOff},\"4\":{ColorControlOptionExecuteIfOff}}}";
             await InvokeCommandAsync(nodeId, endpointId, MatterClusterMapper.ClusterColorControl, ColorControlCommandMoveToHueAndSaturation, hsPayload, cancellationToken);
@@ -1660,7 +1658,7 @@ public sealed partial class MatterPlugin
         var yWrite = writes.FirstOrDefault(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == AttrColorControlCurrentY);
         if (!colorIsCTOnly &&
             xWrite.ValueJson is not null && yWrite.ValueJson is not null &&
-            TryParseUintValue(xWrite.ValueJson, out var colorX) && TryParseUintValue(yWrite.ValueJson, out var colorY))
+            MatterWriteCommandMapping.TryParseUintValue(xWrite.ValueJson, out var colorX) && MatterWriteCommandMapping.TryParseUintValue(yWrite.ValueJson, out var colorY))
         {
             var payload = $"{{\"0\":{colorX},\"1\":{colorY},\"2\":0,\"3\":{ColorControlOptionExecuteIfOff},\"4\":{ColorControlOptionExecuteIfOff}}}";
             await InvokeCommandAsync(nodeId, endpointId, MatterClusterMapper.ClusterColorControl, ColorControlCommandMoveToColor, payload, cancellationToken);
@@ -1692,7 +1690,7 @@ public sealed partial class MatterPlugin
         foreach (var write in writes)
         {
             if (write.ClusterId != MatterClusterMapper.ClusterOnOff &&
-                TryMapWriteToCommand(write.ClusterId, write.AttributeId, write.ValueJson, out var cmdId, out var cmdJson))
+                MatterWriteCommandMapping.TryMap(write.ClusterId, write.AttributeId, write.ValueJson, out var cmdId, out var cmdJson))
             {
                 var timedMs = write.ClusterId == MatterClusterMapper.ClusterDoorLock
                     ? (int?)DoorLockTimedInvokeTimeoutMs : null;
@@ -1863,9 +1861,9 @@ public sealed partial class MatterPlugin
         CancellationToken cancellationToken)
     {
         if (clusterId == MatterClusterMapper.ClusterOnOff &&
-            TryMapOnOffWriteToCommand(valueJson, out var commandId))
+            MatterWriteCommandMapping.TryMapOnOff(valueJson, out var commandId))
         {
-            await InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, EmptyCommandPayload, cancellationToken);
+            await InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, MatterWriteCommandMapping.EmptyCommandPayload, cancellationToken);
             return;
         }
 
@@ -1909,132 +1907,6 @@ public sealed partial class MatterPlugin
         {
             Metrics?.CommandLatency("write", ok, stopwatch.Elapsed.TotalMilliseconds);
         }
-    }
-
-    internal static bool TryMapOnOffWriteToCommand(string valueJson, out uint commandId)
-    {
-        commandId = 0;
-        if (string.IsNullOrWhiteSpace(valueJson)) return false;
-        var trimmed = valueJson.Trim();
-        if (trimmed.Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            commandId = OnOffCommandOn;
-            return true;
-        }
-        if (trimmed.Equals("false", StringComparison.OrdinalIgnoreCase))
-        {
-            commandId = OnOffCommandOff;
-            return true;
-        }
-        return false;
-    }
-
-    internal static bool TryMapWriteToCommand(uint clusterId, uint attributeId, string valueJson, out uint commandId, out string commandJson)
-    {
-        commandId = 0;
-        commandJson = EmptyCommandPayload;
-
-        if (clusterId == MatterClusterMapper.ClusterOnOff && TryMapOnOffWriteToCommand(valueJson, out commandId))
-        {
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterLevelControl &&
-            attributeId == AttrLevelControlCurrentLevel &&
-            TryParseUintValue(valueJson, out var level))
-        {
-            commandId = LevelControlCommandMoveToLevelWithOnOff;
-            commandJson = $"{{\"0\":{level},\"1\":0,\"2\":0,\"3\":0}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterColorControl &&
-            attributeId == AttrColorControlColorTemperatureMireds &&
-            TryParseUintValue(valueJson, out var mireds))
-        {
-            commandId = ColorControlCommandMoveToColorTemperature;
-            commandJson = $"{{\"0\":{mireds},\"1\":0,\"2\":{ColorControlOptionExecuteIfOff},\"3\":{ColorControlOptionExecuteIfOff}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement &&
-            attributeId == MatterCommandTranslator.AttrPtzMptzPosition)
-        {
-            commandId = PtzCommandMptzSetPosition;
-            commandJson = valueJson;
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement &&
-            attributeId == MatterCommandTranslator.AttrPtzMptzPresets &&
-            TryParseUintValue(valueJson, out var presetId))
-        {
-            commandId = PtzCommandMptzMoveToPreset;
-            commandJson = $"{{\"0\":{presetId}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterDoorLock &&
-            attributeId == AttrDoorLockTargetState &&
-            TryParseUintValue(valueJson, out var lockTarget))
-        {
-            commandId = lockTarget switch
-            {
-                MatterCommandTranslator.LockTargetLockDoor => DoorLockCommandLockDoor,
-                MatterCommandTranslator.LockTargetUnboltDoor => DoorLockCommandUnboltDoor,
-                _ => DoorLockCommandUnlockDoor,
-            };
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterWindowCovering &&
-            attributeId == AttrWindowCoveringMotion &&
-            TryParseUintValue(valueJson, out var motion))
-        {
-            commandId = motion switch
-            {
-                0 => WindowCoveringCommandUpOrOpen,
-                1 => WindowCoveringCommandDownOrClose,
-                _ => WindowCoveringCommandStopMotion,
-            };
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterWindowCovering &&
-            attributeId == AttrWindowCoveringTargetLiftPercent100ths &&
-            TryParseUintValue(valueJson, out var lift))
-        {
-            commandId = WindowCoveringCommandGoToLiftPercentage;
-            commandJson = $"{{\"0\":{lift}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterWindowCovering &&
-            attributeId == AttrWindowCoveringTargetTiltPercent100ths &&
-            TryParseUintValue(valueJson, out var tilt))
-        {
-            commandId = WindowCoveringCommandGoToTiltPercentage;
-            commandJson = $"{{\"0\":{tilt}}}";
-            return true;
-        }
-
-        if (clusterId == MatterClusterMapper.ClusterValveConfigurationAndControl &&
-            attributeId == AttrValveTargetState &&
-            TryParseUintValue(valueJson, out var valveTarget))
-        {
-            commandId = valveTarget == 0 ? ValveCommandClose : ValveCommandOpen;
-            return true;
-        }
-
-        return false;
-    }
-
-    internal static bool TryParseUintValue(string valueJson, out long value)
-    {
-        value = 0;
-        if (string.IsNullOrWhiteSpace(valueJson)) return false;
-        return long.TryParse(valueJson.Trim(), System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out value) && value >= 0;
     }
 
     internal async Task<StoredNode> ResolveIdentityAndDedupeAsync(StoredNode node, CancellationToken ct)
