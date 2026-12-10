@@ -4153,7 +4153,8 @@ public sealed partial class MatterPlugin
             PlaintextBleProxyFixHint).ConfigureAwait(false);
     }
 
-    Task IMatterAdapterFrameHandlers.OnKvRequestAsync(string payloadJson) => HandleKvRequestAsync(payloadJson);
+    async Task IMatterAdapterFrameHandlers.OnKvRequestAsync(string payloadJson) =>
+        await HandleKvRequestAsync(payloadJson).ConfigureAwait(false);
 
     void IMatterAdapterFrameHandlers.OnAdapterStarted(string payloadJson)
     {

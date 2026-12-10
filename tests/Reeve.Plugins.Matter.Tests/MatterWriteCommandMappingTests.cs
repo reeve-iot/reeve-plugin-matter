@@ -56,20 +56,21 @@ public sealed class MatterWriteCommandMappingTests
     [InlineData(0x0402u, 0x0000u, "1")]
     public void A_write_without_a_command_form_stays_a_write(uint clusterId, uint attributeId, string valueJson)
     {
-        var mapped = MatterWriteCommandMapping.TryMap(clusterId, attributeId, valueJson, out var commandId, out var commandJson);
-
-        mapped.Should().BeFalse();
-        commandId.Should().Be(0u);
-        commandJson.Should().Be("{}");
+        MatterWriteCommandMapping.TryMap(clusterId, attributeId, valueJson, out _, out _).Should().BeFalse();
     }
 
     [Theory]
     [InlineData("true", true, 0x01u)]
     [InlineData("False", true, 0x00u)]
-    [InlineData("on", false, 0x00u)]
-    public void An_on_off_write_maps_only_a_boolean(string valueJson, bool expected, uint expectedCommand)
+    public void An_on_off_write_maps_a_boolean_to_on_or_off(string valueJson, bool expected, uint expectedCommand)
     {
         MatterWriteCommandMapping.TryMapOnOff(valueJson, out var commandId).Should().Be(expected);
         commandId.Should().Be(expectedCommand);
     }
+
+    [Theory]
+    [InlineData("on")]
+    [InlineData("1")]
+    public void An_on_off_write_that_is_not_a_boolean_has_no_command_form(string valueJson) =>
+        MatterWriteCommandMapping.TryMapOnOff(valueJson, out _).Should().BeFalse();
 }

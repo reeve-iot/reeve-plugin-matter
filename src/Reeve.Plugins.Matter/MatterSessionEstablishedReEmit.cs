@@ -45,7 +45,7 @@ internal sealed partial class MatterSessionEstablishedReEmit(
     {
         try
         {
-            if (await StoppedBeforeTheBudgetRanOutAsync(epoch, ct)) return;
+            if (await StoppedBeforeTheBudgetRanOutAsync(epoch, ct).ConfigureAwait(false)) return;
 
             logger.LogWarning(UnsettledEvent,
                 "[MatterPlugin:{InstanceId}] Session-established discovery re-emit did not durably settle every stored "
@@ -71,7 +71,7 @@ internal sealed partial class MatterSessionEstablishedReEmit(
             if (!await StillDrivingAsync(epoch, ct).ConfigureAwait(false))
                 return true;
 
-            if (!await TryReEmitAsync(epoch, attempt, ct))
+            if (!await TryReEmitAsync(epoch, attempt, ct).ConfigureAwait(false))
                 return true;
 
             if (host.StoredNodesInterviewed) return true;
@@ -85,7 +85,7 @@ internal sealed partial class MatterSessionEstablishedReEmit(
             if (attempt + 1 >= MaxAttempts)
                 break;
 
-            if (!await TryBackOffAsync(attempt, ct))
+            if (!await TryBackOffAsync(attempt, ct).ConfigureAwait(false))
                 return true;
         }
 
