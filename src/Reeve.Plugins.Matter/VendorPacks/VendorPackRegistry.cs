@@ -44,7 +44,7 @@ public sealed class VendorPackRegistry
 
     private readonly Func<string, string, VendorPackBundle, VendorPackCompileResult> _compile;
     private readonly Dictionary<string, VendorPackCompileResult> _compiled = new(StringComparer.Ordinal);
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private VendorPackSnapshot _current = VendorPackSnapshot.Empty;
     private string _acceptedSignature = "";
     private string? _inputSignature;

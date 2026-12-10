@@ -92,7 +92,7 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
 
             return new VendorPackFetchResult.Fetched(new VendorPackBundle(manifest, zap), manifestDownload.ETag, warnings);
         }
-        catch (FetchFault fault)
+        catch (FetchFaultException fault)
         {
             ct.ThrowIfCancellationRequested();
             return Fail(url, fault.Locator, fault.Message, fault.Level);
@@ -159,7 +159,7 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
 
     private sealed record Download(byte[] Body, string? ETag);
 
-    private sealed class FetchFault(string locator, string message, VendorPackIssueLevel level = VendorPackIssueLevel.Fetch)
+    private sealed class FetchFaultException(string locator, string message, VendorPackIssueLevel level = VendorPackIssueLevel.Fetch)
         : Exception(message)
     {
         public string Locator { get; } = locator;
@@ -185,13 +185,13 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, perRequest.Token)
                 .ConfigureAwait(false);
             if (conditional is not null && response.StatusCode == HttpStatusCode.NotModified) return null;
-            if (!response.IsSuccessStatusCode) throw new FetchFault(locator, $"{locator} answered {(int)response.StatusCode}");
+            if (!response.IsSuccessStatusCode) throw new FetchFaultException(locator, $"{locator} answered {(int)response.StatusCode}");
             if (response.RequestMessage?.RequestUri is { } landed && Origin(landed) != Origin(uri))
             {
                 // An https source says the operator wants the pack as its server sent it. Plain http after a redirect can be
                 // rewritten by anyone on the path, and a pack decides which commands a canonical control sends.
                 if (uri.Scheme == Uri.UriSchemeHttps && landed.Scheme != Uri.UriSchemeHttps)
-                    throw new FetchFault(locator, Clean(
+                    throw new FetchFaultException(locator, Clean(
                         $"{locator} was redirected from https to plain http ({SafeUrl(landed.AbsoluteUri)}); "
                         + "the pack is refused because plain http can be altered in transit"));
                 warnings.Add(Clean($"{locator} was served from another origin: {SafeUrl(landed.AbsoluteUri)}"));
@@ -202,7 +202,7 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
         }
         catch (OperationCanceledException) when (perRequest.IsCancellationRequested && !budget.IsCancellationRequested)
         {
-            throw new FetchFault(locator, $"{locator} did not answer in time");
+            throw new FetchFaultException(locator, $"{locator} did not answer in time");
         }
     }
 
@@ -213,7 +213,7 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
             ? $"the pack is larger than {MaxPackBytes} bytes; {locator} does not fit"
             : $"{locator} is larger than {MaxFileBytes} bytes";
 
-        if (response.Content.Headers.ContentLength > cap) throw new FetchFault(locator, TooLarge());
+        if (response.Content.Headers.ContentLength > cap) throw new FetchFaultException(locator, TooLarge());
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var body = new MemoryStream();
         var chunk = ArrayPool<byte>.Shared.Rent(81920);
@@ -224,7 +224,7 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
                        .ConfigureAwait(false)) > 0)
             {
                 body.Write(chunk, 0, read);
-                if (body.Length > cap) throw new FetchFault(locator, TooLarge());
+                if (body.Length > cap) throw new FetchFaultException(locator, TooLarge());
             }
         }
         finally
@@ -244,7 +244,7 @@ public sealed partial class VendorPackFetcher(HttpClient http, TimeSpan? request
         }
         catch (DecoderFallbackException)
         {
-            throw new FetchFault(locator, $"{locator} is not valid UTF-8 text", level);
+            throw new FetchFaultException(locator, $"{locator} is not valid UTF-8 text", level);
         }
     }
 

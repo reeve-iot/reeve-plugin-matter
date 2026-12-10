@@ -44,7 +44,7 @@ public sealed class MatterOtaActionFlow : IInstanceActionFlow
     public MatterOtaActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
+        _logger = plugin.Logger;
     }
 
     public string ActionId => "ota-update";

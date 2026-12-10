@@ -302,7 +302,10 @@ public static partial class MatterEndpointView
 
         int longest = 0, run = 0;
         foreach (var c in shown)
-            longest = Math.Max(longest, run = c == '`' ? run + 1 : 0);
+        {
+            run = c == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
         var fence = new string('`', longest + 1);
         var pad = shown[0] is '`' or ' ' || shown[^1] is '`' or ' ' ? " " : string.Empty;
         return $"{fence}{pad}{shown}{pad}{fence}";

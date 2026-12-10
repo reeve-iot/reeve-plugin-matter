@@ -33,7 +33,7 @@ public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
     public MatterCommissionActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
+        _logger = plugin.Logger;
     }
 
     public string ActionId => "commission";
@@ -60,7 +60,7 @@ public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
         {
             StepIntro => Task.FromResult<ConfigFlowResult>(HandleIntro()),
             StepForm => Task.FromResult(HandleForm(answers)),
-            StepRun => HandleRunAsync(context, cancellationToken),
+            StepRun => HandleRunAsync(context),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
         };
     }
@@ -143,7 +143,7 @@ public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
                              "has to join a network first. Do not power off the device."));
     }
 
-    private Task<ConfigFlowResult> HandleRunAsync(InstanceActionContext context, CancellationToken ct)
+    private Task<ConfigFlowResult> HandleRunAsync(InstanceActionContext context)
     {
         var validation = ValidateRunInputs(context, out var inputs);
         if (validation is not null) return Task.FromResult<ConfigFlowResult>(validation);

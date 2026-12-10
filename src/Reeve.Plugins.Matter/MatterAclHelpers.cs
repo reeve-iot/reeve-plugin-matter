@@ -90,18 +90,15 @@ internal static class MatterAclHelpers
                 uint fabricIndex = TryField(entry, "fabricIndex", "254", out var fiEl) ? fiEl.GetUInt32() : 0;
 
                 IReadOnlyList<ulong>? subjects = null;
-                if (TryField(entry, "subjects", "3", out var subjectsEl))
+                if (TryField(entry, "subjects", "3", out var subjectsEl) && subjectsEl.ValueKind == JsonValueKind.Array)
                 {
-                    if (subjectsEl.ValueKind == JsonValueKind.Array)
+                    var subList = new List<ulong>();
+                    foreach (var s in subjectsEl.EnumerateArray())
                     {
-                        var subList = new List<ulong>();
-                        foreach (var s in subjectsEl.EnumerateArray())
-                        {
-                            if (s.ValueKind == JsonValueKind.Number)
-                                subList.Add(s.GetUInt64());
-                        }
-                        subjects = subList;
+                        if (s.ValueKind == JsonValueKind.Number)
+                            subList.Add(s.GetUInt64());
                     }
+                    subjects = subList;
                 }
 
                 list.Add(new MatterAclEntry(fabricIndex, privilege, authMode, subjects));

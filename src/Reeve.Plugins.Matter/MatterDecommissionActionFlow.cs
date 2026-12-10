@@ -20,12 +20,10 @@ public sealed class MatterDecommissionActionFlow : IInstanceActionFlow
     internal const string FieldUnlistedNodeId = "UnlistedNodeId";
 
     private readonly MatterPlugin _plugin;
-    private readonly ILogger _logger;
 
     public MatterDecommissionActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
     }
 
     public string ActionId => "decommission";

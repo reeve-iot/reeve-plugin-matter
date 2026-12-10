@@ -8,6 +8,12 @@ namespace Reeve.Plugins.Matter;
 
 public static class MatterClusterMapper
 {
+    private const string FeatureMapAttrDecimalKey = "65532";
+    private const string OnOffLabel = "On/Off";
+    private const string OnOffFeatureId = "on_off";
+    private const string CurrentLevelFeatureId = "current_level";
+    private const string MicrogramsPerCubicMetre = "µg/m³";
+
     public const uint ClusterOnOff = 0x0006;
     public const uint ClusterLevelControl = 0x0008;
     public const uint ClusterColorControl = 0x0300;
@@ -55,7 +61,7 @@ public static class MatterClusterMapper
     internal const string PowerSourceAttrBatChargeLevel      = "14";
 
     public const uint ClusterSwitch = 0x003B;
-    internal const string SwitchFeatureMapAttrDecimalKey = "65532";
+    internal const string SwitchFeatureMapAttrDecimalKey = FeatureMapAttrDecimalKey;
     internal const uint SwitchFeatureLatchingSwitch      = 0x01;
     internal const uint SwitchFeatureMomentarySwitch     = 0x02;
     internal const uint SwitchFeatureMomentarySwitchRel  = 0x04;
@@ -180,15 +186,15 @@ public static class MatterClusterMapper
     private const string WindowCoveringAttrCurrentPositionTiltPercent100ths = "15";
     private const string WindowCoveringAttrType = "0";
     private const string DoorLockAttrDoorState = "3";
-    private const string DoorLockAttrFeatureMap = "65532";
+    private const string DoorLockAttrFeatureMap = FeatureMapAttrDecimalKey;
     private const uint DoorLockFeatureUnbolting = 0x1000;
     private const string ValveAttrCurrentLevel = "6";
-    private const string SmokeCoAttrFeatureMap = "65532";
+    private const string SmokeCoAttrFeatureMap = FeatureMapAttrDecimalKey;
     private const string SmokeCoAttrSmokeState = "1";
     private const string SmokeCoAttrCoState    = "2";
 
     internal const uint ColorControlFeatureMapAttrKey = 0xFFFC;
-    internal const string ColorControlFeatureMapAttrDecimalKey = "65532";
+    internal const string ColorControlFeatureMapAttrDecimalKey = FeatureMapAttrDecimalKey;
     internal const uint ColorControlFeatureMapHS = 0x01;
     internal const uint ColorControlFeatureMapXY = 0x08;
     internal const uint ColorControlFeatureMapCT = 0x10;
@@ -651,8 +657,8 @@ public static class MatterClusterMapper
         bool hasPowerSource)
     {
         var colorControlJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterColorControl);
-        var state = new DiscoveredToggleFeature("on_off", "On/Off", true);
-        var brightness = new DiscoveredNumericFeature("current_level", "Brightness", true, 0, 100, 1, "%");
+        var state = new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true);
+        var brightness = new DiscoveredNumericFeature(CurrentLevelFeatureId, "Brightness", true, 0, 100, 1, "%");
 
         bool hasColor;
         bool hasCt;
@@ -731,6 +737,268 @@ public static class MatterClusterMapper
         return Map(sourceId, friendlyName, clusterAttributeJsonByClusterId, primaryDeviceTypeId);
     }
 
+    public static TypedDiscoveredDevice Map(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        uint deviceTypeId = 0)
+    {
+        if (DeviceTypeTable.TryGetValue(deviceTypeId, out var declaredClass))
+        {
+            return MapAsDeviceClass(declaredClass, sourceId, friendlyName, clusterAttributeJsonByClusterId);
+        }
+
+        var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
+        var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
+
+        var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
+        bool hasPowerSource = clusterIds.Contains(ClusterPowerSource);
+
+        var ladderClass = LadderClass(clusterIds);
+        if (ladderClass == DeviceClass.Camera)
+            return MapAsCamera(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+        if (ladderClass == DeviceClass.Vacuum)
+            return MapAsVacuum(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+
+        if (ladderClass == DeviceClass.Light && clusterIds.Contains(ClusterColorControl))
+            return MapAsColourLight(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource);
+
+        if (ladderClass == DeviceClass.Climate)
+            return MapAsClimate(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
+
+        if (clusterIds.Contains(ClusterBooleanState) &&
+            deviceTypeId is not (DeviceTypeContactSensor or DeviceTypeWaterLeakDetector))
+            AppendBooleanStateUnmapped(unmapped, clusterAttributeJsonByClusterId);
+
+        switch (ladderClass)
+        {
+            case DeviceClass.SmokeCoAlarm:
+                return MapAsSmokeCoAlarm(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
+            case DeviceClass.Cover:
+                return MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped);
+            case DeviceClass.Lock:
+                return MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped);
+            case DeviceClass.Fan:
+                return MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped);
+            case DeviceClass.Valve:
+                return MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped);
+            case DeviceClass.Light:
+            {
+                var state = new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true);
+                var brightness = new DiscoveredNumericFeature(CurrentLevelFeatureId, "Brightness", true, 0, 100, 1, "%");
+                if (hasPowerSource) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
+                return new DiscoveredLightDevice(sourceId, friendlyName, null, state, brightness,
+                    UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
+            }
+            case DeviceClass.Switch:
+            {
+                var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true);
+                if (hasPowerSource) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
+                return new DiscoveredSwitchDevice(sourceId, friendlyName, null,
+                    [channel],
+                    UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff));
+            }
+            case DeviceClass.SceneController:
+                return BuildSceneControllerDevice(sourceId, friendlyName,
+                    FilterUnmapped(unmapped, ClusterSwitch),
+                    clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
+                    powerSourceJson);
+        }
+
+        DiscoveredNumericFeature?  temp        = null;
+        DiscoveredNumericFeature?  humidity    = null;
+        DiscoveredToggleFeature?   occupancy   = null;
+        DiscoveredNumericFeature?  illuminance = null;
+        DiscoveredNumericFeature?  power       = null;
+        DiscoveredNumericFeature?  voltage     = null;
+        DiscoveredNumericFeature?  current     = null;
+        DiscoveredNumericFeature?  co2         = null;
+        DiscoveredNumericFeature?  pm25        = null;
+        DiscoveredNumericFeature?  ch2o        = null;
+        DiscoveredNumericFeature?  pm1         = null;
+        DiscoveredNumericFeature?  pm10        = null;
+        DiscoveredNumericFeature?  voc         = null;
+        DiscoveredNumericFeature?  energy      = null;
+        DiscoveredNumericFeature?  pressure    = null;
+        DiscoveredNumericFeature?  flow        = null;
+        DiscoveredNumericFeature?  soil        = null;
+        DiscoveredNumericFeature?  co          = null;
+        DiscoveredNumericFeature?  no2         = null;
+        DiscoveredNumericFeature?  ozone       = null;
+        DiscoveredNumericFeature?  radon       = null;
+        var sensorClusters = new List<uint>();
+
+        if (clusterIds.Contains(ClusterTemperatureMeasurement))
+        {
+            temp = new DiscoveredNumericFeature("measured_value", "Temperature", false, null, null, 0.01, "°C");
+            sensorClusters.Add(ClusterTemperatureMeasurement);
+        }
+
+        if (clusterIds.Contains(ClusterRelativeHumidityMeasurement))
+        {
+            humidity = new DiscoveredNumericFeature("measured_value", "Humidity", false, 0, 100, 0.01, "%");
+            sensorClusters.Add(ClusterRelativeHumidityMeasurement);
+        }
+
+        if (clusterIds.Contains(ClusterOccupancySensing))
+        {
+            occupancy = new DiscoveredToggleFeature("occupancy", "Occupancy Detected", false);
+            sensorClusters.Add(ClusterOccupancySensing);
+        }
+
+        if (clusterIds.Contains(ClusterIlluminanceMeasurement))
+        {
+            illuminance = new DiscoveredNumericFeature("measured_value", "Illuminance", false, null, null, null, "lx");
+            sensorClusters.Add(ClusterIlluminanceMeasurement);
+        }
+
+        if (clusterIds.Contains(ClusterElectricalPowerMeasurement))
+        {
+            power   = new DiscoveredNumericFeature("active_power",   "Power",   false, null, null, null, "W");
+            voltage = new DiscoveredNumericFeature("voltage",        "Voltage", false, null, null, null, "V");
+            current = new DiscoveredNumericFeature("active_current", "Current", false, null, null, null, "A");
+            sensorClusters.Add(ClusterElectricalPowerMeasurement);
+        }
+
+        if (clusterIds.Contains(ClusterCarbonDioxideConcentration))
+        {
+            co2 = new DiscoveredNumericFeature("measured_value_co2",          "CO₂",         false, null, null, null, "ppm");
+            sensorClusters.Add(ClusterCarbonDioxideConcentration);
+        }
+        if (clusterIds.Contains(ClusterPm25Concentration))
+        {
+            pm25 = new DiscoveredNumericFeature("measured_value_pm25",         "PM2.5",        false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterPm25Concentration);
+        }
+        if (clusterIds.Contains(ClusterFormaldehydeConcentration))
+        {
+            ch2o = new DiscoveredNumericFeature("measured_value_formaldehyde", "Formaldehyde", false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterFormaldehydeConcentration);
+        }
+        if (clusterIds.Contains(ClusterPm1Concentration))
+        {
+            pm1 = new DiscoveredNumericFeature("measured_value_pm1",           "PM1",          false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterPm1Concentration);
+        }
+        if (clusterIds.Contains(ClusterPm10Concentration))
+        {
+            pm10 = new DiscoveredNumericFeature("measured_value_pm10",          "PM10",         false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterPm10Concentration);
+        }
+        if (clusterIds.Contains(ClusterTvocConcentration))
+        {
+            voc = new DiscoveredNumericFeature("measured_value_voc",           "VOC",          false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterTvocConcentration);
+        }
+        if (clusterIds.Contains(ClusterCarbonMonoxideConcentration) && !clusterIds.Contains(ClusterSmokeCoAlarm))
+        {
+            co = new DiscoveredNumericFeature("measured_value_co",             "CO",           false, null, null, null, "ppm");
+            sensorClusters.Add(ClusterCarbonMonoxideConcentration);
+        }
+        if (clusterIds.Contains(ClusterNitrogenDioxideConcentration))
+        {
+            no2 = new DiscoveredNumericFeature("measured_value_no2",           "NO₂",          false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterNitrogenDioxideConcentration);
+        }
+        if (clusterIds.Contains(ClusterOzoneConcentration))
+        {
+            ozone = new DiscoveredNumericFeature("measured_value_ozone",       "Ozone",        false, null, null, null, MicrogramsPerCubicMetre);
+            sensorClusters.Add(ClusterOzoneConcentration);
+        }
+        if (clusterIds.Contains(ClusterRadonConcentration))
+        {
+            radon = new DiscoveredNumericFeature("measured_value_radon",       "Radon",        false, null, null, null, "Bq/m³");
+            sensorClusters.Add(ClusterRadonConcentration);
+        }
+        if (clusterIds.Contains(ClusterPressureMeasurement))
+        {
+            pressure = new DiscoveredNumericFeature("measured_value_pressure", "Pressure",     false, null, null, null, "hPa");
+            sensorClusters.Add(ClusterPressureMeasurement);
+        }
+        if (clusterIds.Contains(ClusterFlowMeasurement))
+        {
+            flow = new DiscoveredNumericFeature("measured_value_flow",         "Flow",         false, null, null, 0.1, "m³/h");
+            sensorClusters.Add(ClusterFlowMeasurement);
+        }
+        if (clusterIds.Contains(ClusterSoilMeasurement))
+        {
+            soil = new DiscoveredNumericFeature("soil_moisture",               "Soil Moisture", false, 0, 100, 1, "%");
+            sensorClusters.Add(ClusterSoilMeasurement);
+        }
+
+        if (clusterIds.Contains(ClusterElectricalEnergyMeasurement))
+        {
+            var eemJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterElectricalEnergyMeasurement);
+            if (ClusterExposesAttribute(eemJson, EemAttrCumulativeEnergyImported))
+                energy = new DiscoveredNumericFeature("cumulative_energy_imported", "Energy Imported", false, null, null, null, "kWh");
+            sensorClusters.Add(ClusterElectricalEnergyMeasurement);
+        }
+
+        if (clusterIds.Contains(ClusterAirQuality))
+        {
+            unmapped.Add(new DiscoveredUnmappedProperty(
+                AirQualityEnumUnmappedKey,
+                "Matter Air Quality (enum 1–6)",
+                false,
+                "matter_air_quality_enum",
+                clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterAirQuality),
+                null,
+                null,
+                "Matter AirQuality cluster (0x005B) AirQualityEnum ordinal: 1=Good … 6=ExtremelyPoor. "
+                    + "Not mapped to AirQualityIndex (that slot is a 0–500 US-AQI scale)."));
+            sensorClusters.Add(ClusterAirQuality);
+        }
+
+        DiscoveredToggleFeature? contactOpen = null;
+        DiscoveredToggleFeature? leakDetected = null;
+        if (clusterIds.Contains(ClusterBooleanState) && deviceTypeId == DeviceTypeContactSensor)
+        {
+            contactOpen = new DiscoveredToggleFeature("contact_open", "Contact Open", false);
+            sensorClusters.Add(ClusterBooleanState);
+        }
+        if (clusterIds.Contains(ClusterBooleanState) && deviceTypeId == DeviceTypeWaterLeakDetector)
+        {
+            leakDetected = new DiscoveredToggleFeature("leak_detected", "Leak Detected", false);
+            sensorClusters.Add(ClusterBooleanState);
+        }
+
+        if (sensorClusters.Count > 0)
+        {
+            return new DiscoveredSensorDevice(sourceId, friendlyName, null,
+                ContactOpen:       contactOpen,
+                LeakDetected:      leakDetected,
+                Temperature:       temp,
+                Humidity:          humidity,
+                OccupancyDetected: occupancy,
+                Illuminance:       illuminance,
+                Power:             power,
+                Voltage:           voltage,
+                Current:           current,
+                Co2:               co2,
+                Pm25:              pm25,
+                Formaldehyde:      ch2o,
+                Pm1:               pm1,
+                Pm10:              pm10,
+                Voc:               voc,
+                UnmappedProperties: FilterUnmapped(unmapped, [.. sensorClusters]),
+                BatteryLevel:      BuildBatteryLevelFeature(powerSourceJson),
+                BatteryLow:        BuildBatteryLowFeature(powerSourceJson),
+                Energy:            energy,
+                Pressure:          pressure,
+                SoilMoisture:      soil,
+                AirQualityIndex:   null)
+            {
+                Flow            = flow,
+                CarbonMonoxide  = co,
+                NitrogenDioxide = no2,
+                Ozone           = ozone,
+                Radon           = radon,
+            };
+        }
+
+        return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+    }
+
     private static TypedDiscoveredDevice MapAsDeviceClass(
         DeviceClass deviceClass,
         string sourceId,
@@ -755,10 +1023,10 @@ public static class MatterClusterMapper
         {
             DeviceClass.Climate => MapAsClimate(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
             DeviceClass.SmokeCoAlarm => MapAsSmokeCoAlarm(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
-            DeviceClass.Cover => MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
-            DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
-            DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
-            DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
+            DeviceClass.Cover => MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
                 FilterUnmapped(unmapped, ClusterSwitch),
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
@@ -775,7 +1043,7 @@ public static class MatterClusterMapper
         var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
         if (clusterIds.Contains(ClusterOnOff))
         {
-            var channel = new DiscoveredSwitchChannel(1, "On/Off", "on_off", true);
+            var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true);
             if (clusterIds.Contains(ClusterPowerSource))
                 AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
             return new DiscoveredSwitchDevice(sourceId, friendlyName, null,
@@ -862,8 +1130,8 @@ public static class MatterClusterMapper
 
         if (clusterIds.Contains(ClusterOnOff) && clusterIds.Contains(ClusterLevelControl))
         {
-            var state = new DiscoveredToggleFeature("on_off", "On/Off", true);
-            var brightness = new DiscoveredNumericFeature("current_level", "Brightness", true, 0, 100, 1, "%");
+            var state = new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true);
+            var brightness = new DiscoveredNumericFeature(CurrentLevelFeatureId, "Brightness", true, 0, 100, 1, "%");
             if (hasPowerSource) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
             return new DiscoveredLightDevice(sourceId, friendlyName, null, state, brightness,
                 UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
@@ -871,274 +1139,10 @@ public static class MatterClusterMapper
 
         if (clusterIds.Contains(ClusterOnOff))
         {
-            var state = new DiscoveredToggleFeature("on_off", "On/Off", true);
+            var state = new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true);
             if (hasPowerSource) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
             return new DiscoveredLightDevice(sourceId, friendlyName, null, state, Brightness: null,
                 UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff));
-        }
-
-        return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
-    }
-
-    public static TypedDiscoveredDevice Map(
-        string sourceId,
-        string friendlyName,
-        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        uint deviceTypeId = 0)
-    {
-        if (DeviceTypeTable.TryGetValue(deviceTypeId, out var declaredClass))
-        {
-            return MapAsDeviceClass(declaredClass, sourceId, friendlyName, clusterAttributeJsonByClusterId);
-        }
-
-        var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
-        var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
-
-        var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
-        bool hasPowerSource = clusterIds.Contains(ClusterPowerSource);
-
-        var ladderClass = LadderClass(clusterIds);
-        if (ladderClass == DeviceClass.Camera)
-            return MapAsCamera(sourceId, friendlyName, clusterAttributeJsonByClusterId);
-        if (ladderClass == DeviceClass.Vacuum)
-            return MapAsVacuum(sourceId, friendlyName, clusterAttributeJsonByClusterId);
-
-        if (ladderClass == DeviceClass.Light && clusterIds.Contains(ClusterColorControl))
-            return MapAsColourLight(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource);
-
-        if (ladderClass == DeviceClass.Climate)
-            return MapAsClimate(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
-
-        if (clusterIds.Contains(ClusterBooleanState) &&
-            deviceTypeId is not (DeviceTypeContactSensor or DeviceTypeWaterLeakDetector))
-            AppendBooleanStateUnmapped(unmapped, clusterAttributeJsonByClusterId);
-
-        switch (ladderClass)
-        {
-            case DeviceClass.SmokeCoAlarm:
-                return MapAsSmokeCoAlarm(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
-            case DeviceClass.Cover:
-                return MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
-            case DeviceClass.Lock:
-                return MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
-            case DeviceClass.Fan:
-                return MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
-            case DeviceClass.Valve:
-                return MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
-            case DeviceClass.Light:
-            {
-                var state = new DiscoveredToggleFeature("on_off", "On/Off", true);
-                var brightness = new DiscoveredNumericFeature("current_level", "Brightness", true, 0, 100, 1, "%");
-                if (hasPowerSource) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
-                return new DiscoveredLightDevice(sourceId, friendlyName, null, state, brightness,
-                    UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
-            }
-            case DeviceClass.Switch:
-            {
-                var channel = new DiscoveredSwitchChannel(1, "On/Off", "on_off", true);
-                if (hasPowerSource) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
-                return new DiscoveredSwitchDevice(sourceId, friendlyName, null,
-                    [channel],
-                    UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff));
-            }
-            case DeviceClass.SceneController:
-                return BuildSceneControllerDevice(sourceId, friendlyName,
-                    FilterUnmapped(unmapped, ClusterSwitch),
-                    clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
-                    powerSourceJson);
-        }
-
-        {
-            DiscoveredNumericFeature?  temp        = null;
-            DiscoveredNumericFeature?  humidity    = null;
-            DiscoveredToggleFeature?   occupancy   = null;
-            DiscoveredNumericFeature?  illuminance = null;
-            DiscoveredNumericFeature?  power       = null;
-            DiscoveredNumericFeature?  voltage     = null;
-            DiscoveredNumericFeature?  current     = null;
-            DiscoveredNumericFeature?  co2         = null;
-            DiscoveredNumericFeature?  pm25        = null;
-            DiscoveredNumericFeature?  ch2o        = null;
-            DiscoveredNumericFeature?  pm1         = null;
-            DiscoveredNumericFeature?  pm10        = null;
-            DiscoveredNumericFeature?  voc         = null;
-            DiscoveredNumericFeature?  energy      = null;
-            DiscoveredNumericFeature?  pressure    = null;
-            DiscoveredNumericFeature?  flow        = null;
-            DiscoveredNumericFeature?  soil        = null;
-            DiscoveredNumericFeature?  co          = null;
-            DiscoveredNumericFeature?  no2         = null;
-            DiscoveredNumericFeature?  ozone       = null;
-            DiscoveredNumericFeature?  radon       = null;
-            var sensorClusters = new List<uint>();
-
-            if (clusterIds.Contains(ClusterTemperatureMeasurement))
-            {
-                temp = new DiscoveredNumericFeature("measured_value", "Temperature", false, null, null, 0.01, "°C");
-                sensorClusters.Add(ClusterTemperatureMeasurement);
-            }
-
-            if (clusterIds.Contains(ClusterRelativeHumidityMeasurement))
-            {
-                humidity = new DiscoveredNumericFeature("measured_value", "Humidity", false, 0, 100, 0.01, "%");
-                sensorClusters.Add(ClusterRelativeHumidityMeasurement);
-            }
-
-            if (clusterIds.Contains(ClusterOccupancySensing))
-            {
-                occupancy = new DiscoveredToggleFeature("occupancy", "Occupancy Detected", false);
-                sensorClusters.Add(ClusterOccupancySensing);
-            }
-
-            if (clusterIds.Contains(ClusterIlluminanceMeasurement))
-            {
-                illuminance = new DiscoveredNumericFeature("measured_value", "Illuminance", false, null, null, null, "lx");
-                sensorClusters.Add(ClusterIlluminanceMeasurement);
-            }
-
-            if (clusterIds.Contains(ClusterElectricalPowerMeasurement))
-            {
-                power   = new DiscoveredNumericFeature("active_power",   "Power",   false, null, null, null, "W");
-                voltage = new DiscoveredNumericFeature("voltage",        "Voltage", false, null, null, null, "V");
-                current = new DiscoveredNumericFeature("active_current", "Current", false, null, null, null, "A");
-                sensorClusters.Add(ClusterElectricalPowerMeasurement);
-            }
-
-            if (clusterIds.Contains(ClusterCarbonDioxideConcentration))
-            {
-                co2 = new DiscoveredNumericFeature("measured_value_co2",          "CO₂",         false, null, null, null, "ppm");
-                sensorClusters.Add(ClusterCarbonDioxideConcentration);
-            }
-            if (clusterIds.Contains(ClusterPm25Concentration))
-            {
-                pm25 = new DiscoveredNumericFeature("measured_value_pm25",         "PM2.5",        false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterPm25Concentration);
-            }
-            if (clusterIds.Contains(ClusterFormaldehydeConcentration))
-            {
-                ch2o = new DiscoveredNumericFeature("measured_value_formaldehyde", "Formaldehyde", false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterFormaldehydeConcentration);
-            }
-            if (clusterIds.Contains(ClusterPm1Concentration))
-            {
-                pm1 = new DiscoveredNumericFeature("measured_value_pm1",           "PM1",          false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterPm1Concentration);
-            }
-            if (clusterIds.Contains(ClusterPm10Concentration))
-            {
-                pm10 = new DiscoveredNumericFeature("measured_value_pm10",          "PM10",         false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterPm10Concentration);
-            }
-            if (clusterIds.Contains(ClusterTvocConcentration))
-            {
-                voc = new DiscoveredNumericFeature("measured_value_voc",           "VOC",          false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterTvocConcentration);
-            }
-            if (clusterIds.Contains(ClusterCarbonMonoxideConcentration) && !clusterIds.Contains(ClusterSmokeCoAlarm))
-            {
-                co = new DiscoveredNumericFeature("measured_value_co",             "CO",           false, null, null, null, "ppm");
-                sensorClusters.Add(ClusterCarbonMonoxideConcentration);
-            }
-            if (clusterIds.Contains(ClusterNitrogenDioxideConcentration))
-            {
-                no2 = new DiscoveredNumericFeature("measured_value_no2",           "NO₂",          false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterNitrogenDioxideConcentration);
-            }
-            if (clusterIds.Contains(ClusterOzoneConcentration))
-            {
-                ozone = new DiscoveredNumericFeature("measured_value_ozone",       "Ozone",        false, null, null, null, "µg/m³");
-                sensorClusters.Add(ClusterOzoneConcentration);
-            }
-            if (clusterIds.Contains(ClusterRadonConcentration))
-            {
-                radon = new DiscoveredNumericFeature("measured_value_radon",       "Radon",        false, null, null, null, "Bq/m³");
-                sensorClusters.Add(ClusterRadonConcentration);
-            }
-            if (clusterIds.Contains(ClusterPressureMeasurement))
-            {
-                pressure = new DiscoveredNumericFeature("measured_value_pressure", "Pressure",     false, null, null, null, "hPa");
-                sensorClusters.Add(ClusterPressureMeasurement);
-            }
-            if (clusterIds.Contains(ClusterFlowMeasurement))
-            {
-                flow = new DiscoveredNumericFeature("measured_value_flow",         "Flow",         false, null, null, 0.1, "m³/h");
-                sensorClusters.Add(ClusterFlowMeasurement);
-            }
-            if (clusterIds.Contains(ClusterSoilMeasurement))
-            {
-                soil = new DiscoveredNumericFeature("soil_moisture",               "Soil Moisture", false, 0, 100, 1, "%");
-                sensorClusters.Add(ClusterSoilMeasurement);
-            }
-
-            if (clusterIds.Contains(ClusterElectricalEnergyMeasurement))
-            {
-                var eemJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterElectricalEnergyMeasurement);
-                if (ClusterExposesAttribute(eemJson, EemAttrCumulativeEnergyImported))
-                    energy = new DiscoveredNumericFeature("cumulative_energy_imported", "Energy Imported", false, null, null, null, "kWh");
-                sensorClusters.Add(ClusterElectricalEnergyMeasurement);
-            }
-
-            if (clusterIds.Contains(ClusterAirQuality))
-            {
-                unmapped.Add(new DiscoveredUnmappedProperty(
-                    AirQualityEnumUnmappedKey,
-                    "Matter Air Quality (enum 1–6)",
-                    false,
-                    "matter_air_quality_enum",
-                    clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterAirQuality),
-                    null,
-                    null,
-                    "Matter AirQuality cluster (0x005B) AirQualityEnum ordinal: 1=Good … 6=ExtremelyPoor. "
-                        + "Not mapped to AirQualityIndex (that slot is a 0–500 US-AQI scale)."));
-                sensorClusters.Add(ClusterAirQuality);
-            }
-
-            DiscoveredToggleFeature? contactOpen = null;
-            DiscoveredToggleFeature? leakDetected = null;
-            if (clusterIds.Contains(ClusterBooleanState) && deviceTypeId == DeviceTypeContactSensor)
-            {
-                contactOpen = new DiscoveredToggleFeature("contact_open", "Contact Open", false);
-                sensorClusters.Add(ClusterBooleanState);
-            }
-            if (clusterIds.Contains(ClusterBooleanState) && deviceTypeId == DeviceTypeWaterLeakDetector)
-            {
-                leakDetected = new DiscoveredToggleFeature("leak_detected", "Leak Detected", false);
-                sensorClusters.Add(ClusterBooleanState);
-            }
-
-            if (sensorClusters.Count > 0)
-            {
-                return new DiscoveredSensorDevice(sourceId, friendlyName, null,
-                    ContactOpen:       contactOpen,
-                    LeakDetected:      leakDetected,
-                    Temperature:       temp,
-                    Humidity:          humidity,
-                    OccupancyDetected: occupancy,
-                    Illuminance:       illuminance,
-                    Power:             power,
-                    Voltage:           voltage,
-                    Current:           current,
-                    Co2:               co2,
-                    Pm25:              pm25,
-                    Formaldehyde:      ch2o,
-                    Pm1:               pm1,
-                    Pm10:              pm10,
-                    Voc:               voc,
-                    UnmappedProperties: FilterUnmapped(unmapped, [.. sensorClusters]),
-                    BatteryLevel:      BuildBatteryLevelFeature(powerSourceJson),
-                    BatteryLow:        BuildBatteryLowFeature(powerSourceJson),
-                    Energy:            energy,
-                    Pressure:          pressure,
-                    SoilMoisture:      soil,
-                    AirQualityIndex:   null)
-                {
-                    Flow            = flow,
-                    CarbonMonoxide  = co,
-                    NitrogenDioxide = no2,
-                    Ozone           = ozone,
-                    Radon           = radon,
-                };
-            }
         }
 
         return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
@@ -1263,7 +1267,6 @@ public static class MatterClusterMapper
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        HashSet<uint> clusterIds,
         List<DiscoveredUnmappedProperty> unmapped)
     {
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
@@ -1294,7 +1297,6 @@ public static class MatterClusterMapper
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        HashSet<uint> clusterIds,
         List<DiscoveredUnmappedProperty> unmapped)
     {
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
@@ -1321,7 +1323,6 @@ public static class MatterClusterMapper
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        HashSet<uint> clusterIds,
         List<DiscoveredUnmappedProperty> unmapped)
     {
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
@@ -1353,7 +1354,6 @@ public static class MatterClusterMapper
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        HashSet<uint> clusterIds,
         List<DiscoveredUnmappedProperty> unmapped)
     {
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
@@ -1364,7 +1364,7 @@ public static class MatterClusterMapper
         DiscoveredNumericFeature? position = null;
         if (ClusterExposesAttribute(valveJson, ValveAttrCurrentLevel))
         {
-            position = new DiscoveredNumericFeature("current_level", "Position", true, 0, 100, 1, "%");
+            position = new DiscoveredNumericFeature(CurrentLevelFeatureId, "Position", true, 0, 100, 1, "%");
         }
 
         return new DiscoveredValveDevice(sourceId, friendlyName, null, isOpen,
@@ -1456,7 +1456,7 @@ public static class MatterClusterMapper
         $"Operations against this cluster cannot be performed.";
 
     private const string ThermostatAttrControlSequenceOfOperation = "27";
-    private const string ThermostatFeatureMapAttrDecimalKey = "65532";
+    private const string ThermostatFeatureMapAttrDecimalKey = FeatureMapAttrDecimalKey;
 
     internal static IReadOnlyList<string> NarrowClimateSystemModes(string? thermostatJson, HashSet<uint> clusterIds)
     {
@@ -1564,7 +1564,7 @@ public static class MatterClusterMapper
         var chime = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterChime);
         var occupancy = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterOccupancySensing);
 
-        DiscoveredToggleFeature? Toggle(string? json, string attr, string key, string label, bool controllable)
+        static DiscoveredToggleFeature? Toggle(string? json, string attr, string key, string label, bool controllable)
             => ClusterExposesAttribute(json, attr) ? new DiscoveredToggleFeature(key, label, controllable) : null;
 
         var privacyShutter = Toggle(av, CameraAttrHardPrivacyModeOn, "hard_privacy_mode_on", "Privacy Shutter", false);
@@ -1755,10 +1755,8 @@ public static class MatterClusterMapper
         try
         {
             using var doc = JsonDocument.Parse(attributeJson);
-            if (doc.RootElement.TryGetProperty("8", out var modeEl))
-            {
-                if (modeEl.TryGetByte(out var mode)) return mode;
-            }
+            if (doc.RootElement.TryGetProperty("8", out var modeEl) && modeEl.TryGetByte(out var mode))
+                return mode;
         }
         catch (JsonException)
         {

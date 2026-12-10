@@ -27,7 +27,7 @@ internal sealed partial class MatterSharingCodeFlowSteps(MatterPlugin plugin, bo
         var match = AttemptStep().Match(stepId);
         isRun = match.Success && match.Groups[1].Value == "run";
         attempt = match.Success && match.Groups[2].Success ? int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 1;
-        return match.Success && attempt >= 1 && (match.Groups[2].Success is false || attempt >= 2);
+        return match.Success && attempt >= 1 && (!match.Groups[2].Success || attempt >= 2);
     }
 
     public ConfigFlowStep Start => ConfigFlowStep.InfoMessage(StepIntro, title, intro);

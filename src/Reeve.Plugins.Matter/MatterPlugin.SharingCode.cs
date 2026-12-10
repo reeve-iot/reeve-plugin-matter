@@ -26,6 +26,7 @@ public sealed partial class MatterPlugin
 {
     internal const string SharingCodeOrigin = "sharing-code";
     internal const string SharingCodeAccepted = "accepted";
+    internal const string SourceConfiguredOutcome = "source-configured";
     private static readonly TimeSpan SharingCodeListTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan SharingCodeReadTimeout = TimeSpan.FromSeconds(75);
 
@@ -122,7 +123,7 @@ public sealed partial class MatterPlugin
             var decision = MatterThreadAcceptDecision.Decide(MatterThreadAcceptDecision.ConfiguredSourceOf(status),
                 stored.Status != MatterImportedThreadNetworkReadStatus.Missing, recent,
                 status?.BorderRouters is not null, meshIsSeen: true);
-            if (replacing && decision == "network-present") decision = "accepted";
+            if (replacing && decision == "network-present") decision = SharingCodeAccepted;
             return decision;
         }
         finally { _threadNetworkGate.Release(); }
@@ -165,7 +166,7 @@ public sealed partial class MatterPlugin
         try
         {
             outcome = await PreflightThreadNetworkAsync(replacing, ct).ConfigureAwait(false);
-            if (outcome != "accepted") return new ConfigFlowResult.Error(MatterThreadOutcomeText.For(outcome));
+            if (outcome != SharingCodeAccepted) return new ConfigFlowResult.Error(MatterThreadOutcomeText.For(outcome));
 
             var started = _timeProvider.GetUtcNow();
             if (!await _sharingCodeMarker.TryStartAsync(flowId, started, ct).ConfigureAwait(false))
@@ -187,7 +188,7 @@ public sealed partial class MatterPlugin
             codeSpent = true;
             var accepted = await AcceptThreadNetworkAsync(tlv, SharingCodeOrigin, actorUserId, replacing, ct).ConfigureAwait(false);
             outcome = accepted.Outcome;
-            if (outcome != "accepted")
+            if (outcome != SharingCodeAccepted)
                 return new ConfigFlowResult.Error(MatterThreadOutcomeText.For(outcome, accepted.SeenMeshes, codeSpent: true));
 
             var identity = MatterThreadDatasetTlv.ValidateAndReadIdentity(tlv);

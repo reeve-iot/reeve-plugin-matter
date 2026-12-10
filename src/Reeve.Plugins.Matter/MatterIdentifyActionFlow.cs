@@ -26,7 +26,7 @@ public sealed partial class MatterIdentifyActionFlow : IInstanceActionFlow
     public MatterIdentifyActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
+        _logger = plugin.Logger;
     }
 
     public string ActionId => "identify";

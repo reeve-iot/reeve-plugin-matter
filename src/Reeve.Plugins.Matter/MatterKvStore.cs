@@ -15,7 +15,6 @@ public sealed partial class MatterKvStore
 
     private static readonly PutOptions SensitiveOptions = new(Sensitive: true);
 
-    private readonly Guid _instanceId;
     private readonly string _objectKey;
     private readonly IObjectStorage? _storage;
     private readonly ILogger _logger;
@@ -26,7 +25,6 @@ public sealed partial class MatterKvStore
 
     public MatterKvStore(Guid instanceId, IObjectStorage? storage, ILogger logger)
     {
-        _instanceId = instanceId;
         _objectKey = KeyFor(instanceId);
         _storage = storage;
         _logger = logger;
