@@ -60,6 +60,7 @@ public sealed partial class MatterPlugin
         private readonly List<string> _batteryTargets = [];
         private BatterySource? _batterySource;
         private StoredEndpointInterview? _utilityBatteryInterview;
+        private ushort? _unansweredPowerSourceEndpoint;
         private HashSet<ushort> _batteryEndpoints = [];
         private readonly List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> _buttonEndpoints = [];
         private readonly HashSet<ushort> _answeredButUnread = [];
@@ -127,6 +128,9 @@ public sealed partial class MatterPlugin
             else
                 _plugin.ClearBatteryTargets(NodeId);
 
+            if (_unansweredPowerSourceEndpoint is { } waitingOn && _batteryTargets.Count == 0)
+                _plugin._nodesAwaitingBatterySource[NodeId] = waitingOn;
+
             await RetireEndpointOneAsync(ct);
 
             if (_pastCeiling > 0 || _node.EndpointsPastWalkCeiling > 0)
@@ -168,6 +172,7 @@ public sealed partial class MatterPlugin
             }
 
             SettleBattery(read);
+            if (_batterySource is null) NoteUnansweredPowerSource(read);
             foreach (var endpoint in read)
                 await PlaceEndpointAsync(AttachBattery(endpoint), ct);
 
@@ -205,6 +210,24 @@ public sealed partial class MatterPlugin
                 .Select(e => new BatteryCandidate(e.Id, e.Attributes.ContainsKey(MatterClusterMapper.ClusterPowerSource)))
                 .ToList();
             _batteryEndpoints = BatteryTargetEndpoints(source, applicationEndpoints);
+        }
+
+        private void NoteUnansweredPowerSource(IReadOnlyList<WalkedEndpoint> read)
+        {
+            if (_bridgeSeen) return;
+            var waiting = read.Where(e => e.DescriptorSucceeded
+                    && MatterClusterMapper.IsPowerSourceDeviceTypeList(e.AllDeviceTypes)
+                    && e.Advertised.Contains(MatterClusterMapper.ClusterPowerSource)
+                    && !e.Attributes.ContainsKey(MatterClusterMapper.ClusterPowerSource)
+                    && e.Advertised.Where(MatterClusterMapper.IsMappedCluster)
+                        .All(id => id is MatterClusterMapper.ClusterPowerSource or MatterClusterMapper.ClusterDescriptor))
+                .OrderBy(e => e.Id)
+                .FirstOrDefault();
+            if (waiting is null) return;
+
+            _unansweredPowerSourceEndpoint = waiting.Id;
+            _utilityBatteryInterview = new StoredEndpointInterview(
+                waiting.Id, waiting.AllDeviceTypes.ToArray(), waiting.Advertised.ToArray());
         }
 
         private WalkedEndpoint AttachBattery(WalkedEndpoint endpoint)

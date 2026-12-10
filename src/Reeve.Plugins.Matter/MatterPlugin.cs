@@ -433,7 +433,7 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<ulong, IReadOnlyList<string>> _nodeBatteryTargets;
     private readonly CheckpointMap<ulong, ushort> _nodeBatterySourceEndpoints;
-    private readonly ConcurrentDictionary<ulong, byte> _nodesAwaitingBatterySource = new();
+    private readonly ConcurrentDictionary<ulong, ushort> _nodesAwaitingBatterySource = new();
 
     private static readonly TimeSpan PartsListDebounceWindow = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<ulong, (ITimer Timer, string? LatestValueJson)> _partsListDebounce = new();
@@ -3866,11 +3866,12 @@ public sealed partial class MatterPlugin
                 continue;
             }
 
-            var batterySourceUnanswered = _nodesAwaitingBatterySource.ContainsKey(node.NodeId);
+            var batterySourceUnanswered = _nodesAwaitingBatterySource.TryGetValue(node.NodeId, out var unansweredEndpoint);
             if ((isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId)) || batterySourceUnanswered)
             {
                 RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
-                LogBatteryTargetNotEstablished(_logger, _instanceId, node.NodeId, BatterySourceEndpointOf(node.NodeId));
+                LogBatteryTargetNotEstablished(
+                    _logger, _instanceId, node.NodeId, batterySourceUnanswered ? unansweredEndpoint : RootEndpointId);
                 continue;
             }
 
@@ -4027,6 +4028,8 @@ public sealed partial class MatterPlugin
         var batterySourceInterviews = unreachable ? [] : BatterySourceInterviewsOf(node, interviews);
         if (batterySourceInterviews.All(iv => iv.EndpointId != RootEndpointId))
             RepointRememberedBatterySource(node, batterySourceInterviews);
+        if (!unreachable && batterySourceInterviews.Count == 0)
+            _nodesAwaitingBatterySource.TryRemove(node.NodeId, out _);
         if (batterySourceInterviews.Count > 0
             && (!_nodeBatteryTargets.ContainsKey(node.NodeId)
                 || batterySourceInterviews.All(iv => iv.EndpointId != BatterySourceEndpointOf(node.NodeId))))
@@ -4068,16 +4071,16 @@ public sealed partial class MatterPlugin
         else
         {
             var utilitySources = new List<BatterySource>();
-            var unanswered = false;
+            ushort? unansweredEndpoint = null;
             foreach (var interview in sourceInterviews)
             {
                 var utilityRead = await ReadUtilityBatterySourceAsync(node.NodeId, interview, ct);
-                unanswered |= !utilityRead.Answered;
+                if (!utilityRead.Answered) unansweredEndpoint ??= interview.EndpointId;
                 if (utilityRead.Source is { } utilitySource) utilitySources.Add(utilitySource);
             }
 
             read = ChooseBatterySource(utilitySources);
-            if (read is null && unanswered) _nodesAwaitingBatterySource[node.NodeId] = 0;
+            if (read is null && unansweredEndpoint is { } waitingOn) _nodesAwaitingBatterySource[node.NodeId] = waitingOn;
         }
 
         if (read is not { } source)
@@ -5392,6 +5395,10 @@ public sealed partial class MatterPlugin
         var added = WalkableParts(newParts).Except(knownParts).ToList();
         var pastCeiling = CountPastWalkCeiling(newParts);
         var ceilingChanged = pastCeiling != (storedNode.EndpointsPastWalkCeiling ?? 0);
+        var unlistedInterviews = (storedNode.EndpointInterviews ?? [])
+            .Where(iv => iv.EndpointId != RootEndpointId && !newPartsSet.Contains(iv.EndpointId))
+            .Select(iv => iv.EndpointId)
+            .ToHashSet();
         var lostChannel = vanished.Any(strip.Contains);
         var lostFoldPart = KnownMeasurementFold(storedNode) is { } measurementFold
             && measurementFold.Members.Append(measurementFold.Anchor).Any(ep => !newPartsSet.Contains(ep));
@@ -5400,7 +5407,7 @@ public sealed partial class MatterPlugin
             LogPartsListEndpointsAdded(_logger, _instanceId, added.Count, nodeId);
             await EmitDiscoveryForNodeAsync(storedNode, FriendlyNameFor(storedNode), ct);
         }
-        else if (vanished.Count > 0 || ceilingChanged)
+        else if (vanished.Count > 0 || ceilingChanged || unlistedInterviews.Count > 0)
         {
             var trimmedEndpoints = currentEndpoints.Except(vanished).ToArray();
             var trimmedKnown = knownParts.Intersect(newPartsSet).ToArray();
@@ -5409,6 +5416,10 @@ public sealed partial class MatterPlugin
                 await _fabricStore.UpdateNodeAsync(nodeId, current => current with
                 {
                     Endpoints = trimmedEndpoints,
+                    EndpointInterviews = current.EndpointInterviews?
+                        .Where(iv => !unlistedInterviews.Contains(iv.EndpointId)).ToArray() is { Length: > 0 } kept
+                        ? kept
+                        : null,
                     KnownPartsList = trimmedKnown,
                     EndpointsPastWalkCeiling = pastCeiling > 0 ? pastCeiling : null,
                 }, ct: ct);

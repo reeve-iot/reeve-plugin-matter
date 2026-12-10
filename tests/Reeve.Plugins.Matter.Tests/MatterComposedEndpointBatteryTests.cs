@@ -424,4 +424,55 @@ public sealed class MatterComposedEndpointBatteryTests
         await harness.Plugin.RefreshNodeStateAsync(stored, CancellationToken.None);
         MatterPluginTestSeam.AccumulatorSnapshot(harness.Plugin, $"{nodeId}:2").Should().BeEmpty();
     }
+
+    private static void ConfigureSensorAndPowerSourceEndpoints(MatterStateHarness harness, bool powerSourceAnswers)
+    {
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":5}],"1":[{{Descriptor}}],"2":[],"3":[2,1]}""");
+        harness.Adapter.SetClusterForEndpoint(1, Descriptor,
+            $$"""{"0":[{"0":{{ContactSensorDt}},"1":2}],"1":[{{BooleanState}},{{Descriptor}}],"2":[],"3":[]}""");
+        harness.Adapter.SetClusterForEndpoint(1, BooleanState, """{"0": false}""");
+        harness.Adapter.SetClusterForEndpoint(2, Descriptor,
+            $$"""{"0":[{"0":{{PowerSourceDt}},"1":1}],"1":[{{PowerSource}},{{Descriptor}}],"2":[],"3":[]}""");
+        if (powerSourceAnswers)
+            harness.Adapter.SetClusterForEndpoint(2, PowerSource, """{"0":1,"1":0,"12":200,"14":0,"31":[]}""");
+    }
+
+    [Fact]
+    public async Task A_full_walk_whose_power_source_endpoint_does_not_answer_keeps_the_node_unsettled()
+    {
+        const ulong nodeId = 319UL;
+        var owner = MatterStateHarness.Create();
+        ConfigureSensorAndPowerSourceEndpoints(owner, powerSourceAnswers: true);
+        await owner.Plugin.EmitDiscoveryForNodeAsync(owner.MakeNode(nodeId), "Door", CancellationToken.None);
+        var stored = (await owner.Plugin.FabricStore.GetNodeAsync(nodeId))!;
+
+        var sleeping = MatterStateHarness.Create();
+        ConfigureSensorAndPowerSourceEndpoints(sleeping, powerSourceAnswers: false);
+        await sleeping.Plugin.FabricStore.SaveNodeAsync(stored, CancellationToken.None);
+        typeof(MatterPlugin).GetField("_observationIncomplete", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(sleeping.Plugin, true);
+
+        await sleeping.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(sleeping.Plugin).Should().BeFalse();
+
+        ConfigureSensorAndPowerSourceEndpoints(sleeping, powerSourceAnswers: true);
+        await sleeping.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(sleeping.Plugin).Should().BeTrue();
+        MatterPluginTestSeam.NodeBatteryTargets(sleeping.Plugin, nodeId).Should().BeEquivalentTo([$"{nodeId}:1"]);
+    }
+
+    [Fact]
+    public async Task A_power_source_endpoint_the_device_no_longer_lists_stops_keeping_the_node_unsettled()
+    {
+        const ulong nodeId = 320UL;
+        var harness = await DiscoverSensorWithBatteryEndpointAsync(nodeId, "[2]");
+
+        await harness.Plugin.HandlePartsListChangeAsync(nodeId, "[1]", CancellationToken.None);
+
+        var stored = (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!;
+        stored.EndpointInterviews!.Select(iv => iv.EndpointId).Should().BeEquivalentTo(new ushort[] { 1 });
+    }
 }

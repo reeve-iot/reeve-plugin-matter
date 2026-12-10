@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace Reeve.Plugins.Matter;
 
 public sealed partial class MatterPlugin
@@ -118,15 +120,24 @@ public sealed partial class MatterPlugin
         var powerSources = PowerSourceInterviews(node, interviews).Select(iv => iv.EndpointId).ToHashSet();
         if (powerSources.Count == 0 || node.Endpoints?.Any(powerSources.Contains) != true) return;
 
-        await _fabricStore.UpdateNodeAsync(node.NodeId, stored => stored with
+        try
         {
-            Endpoints = stored.Endpoints?.Where(ep => !powerSources.Contains(ep)).ToArray(),
-            EndpointStructure = stored.EndpointStructure?
-                .Select(row => powerSources.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device
-                    ? row with { Outcome = MatterEndpointOutcomes.PowerSource }
-                    : row)
-                .ToArray(),
-        }, createIfNeverHere: node, ct: ct);
+            await _fabricStore.UpdateNodeAsync(node.NodeId, stored => stored with
+            {
+                Endpoints = stored.Endpoints?.Where(ep => !powerSources.Contains(ep)).ToArray(),
+                EndpointStructure = stored.EndpointStructure?
+                    .Select(row => powerSources.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device
+                        ? row with { Outcome = MatterEndpointOutcomes.PowerSource }
+                        : row)
+                    .ToArray(),
+            }, createIfNeverHere: node, ct: ct);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            _logger.LogWarning(ex,
+                "[MatterPlugin:{InstanceId}] Could not persist the endpoint list of node {NodeId} without its power source endpoint.",
+                _instanceId, node.NodeId);
+        }
     }
 
     internal async Task RetirePowerSourceEndpointDeviceAsync(string sourceId, CancellationToken ct)
