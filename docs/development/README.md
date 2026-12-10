@@ -71,6 +71,10 @@ report the specification says follows. Where the SDK example itself omits someth
 table names it as an SDK deviation and the test fails once the SDK adds it, so the entry can go. A type the model of the
 pinned specification does not define gets the reads only, and the test fails once the model defines it.
 
+`test/chip/doorLock.chip.test.ts` drives `chip-lock-app`: timed LockDoor, UnlockDoor and UnboltDoor with their LockState
+transitions and LockOperation events, and, through the app pipe, a lock turned by hand, the door position sensor and a
+jammed bolt alarm.
+
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is a device
 (an endpoint and its descendants): every cluster read, and every subscription report and event the run received for those
 endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no data and
