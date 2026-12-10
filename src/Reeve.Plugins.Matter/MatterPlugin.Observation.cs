@@ -222,6 +222,9 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
     {
         SchemaVersion = ObservationCheckpointSchemaVersion,
         BatteryTargets = Sorted(_nodeBatteryTargets, static v => v.ToArray(), NodeKey),
+        BatterySourceEndpoints = _nodeBatterySourceEndpoints.IsEmpty
+            ? null
+            : Sorted(_nodeBatterySourceEndpoints, static v => v, NodeKey),
         VendorTargets = Sorted(_vendorStateTargets, static v => v, ReportKey),
         FriendlyNames = Sorted(_deviceFriendlyNames, static v => v),
         DeviceTypes = Sorted(_deviceTypeIds, static v => v),
@@ -269,6 +272,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
 
         _stateAccumulator.ReplaceAll(state.Clusters);
         Replace(_nodeBatteryTargets, state.BatteryTargets, ParseNodeKey, static v => (IReadOnlyList<string>)v);
+        Replace(_nodeBatterySourceEndpoints, state.BatterySourceEndpoints ?? [], ParseNodeKey, static v => v);
         Replace(_vendorStateTargets, state.VendorTargets, ParseReportKey, static v => v);
         Replace(_deviceFriendlyNames, state.FriendlyNames, static k => k, static v => v);
         Replace(_deviceTypeIds, state.DeviceTypes, static k => k, static v => v);
@@ -379,8 +383,13 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
             : MatterValueSource.LastReceived;
 
         var batteryHolders = new Dictionary<ulong, string>();
+        var batterySourceEndpoints = new Dictionary<ulong, ushort>();
         foreach (var (nodeId, targets) in _nodeBatteryTargets)
-            if (targets.Count > 0) batteryHolders[nodeId] = targets[0];
+        {
+            if (targets.Count == 0) continue;
+            batteryHolders[nodeId] = targets[0];
+            batterySourceEndpoints[nodeId] = BatterySourceEndpointOf(nodeId);
+        }
 
         return new MatterValueView(
             source,
@@ -389,6 +398,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
             _timeProvider.GetUtcNow(),
             _nodePushFreshness.ToDictionary(e => e.Key, e => e.Value),
             batteryHolders,
+            batterySourceEndpoints,
             sourceId => _stateAccumulator.Snapshot(sourceId));
     }
 
@@ -435,7 +445,8 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         foreach (var sourceId in state.Clusters.Keys.Concat(state.FriendlyNames.Keys).Concat(state.DeviceTypes.Keys))
             if (TryParseDeviceAddress(sourceId, out var fromSourceId, out _)) nodes.Add(fromSourceId);
         foreach (var key in state.BatteryTargets.Keys.Concat(state.ButtonOrdinals.Keys)
-                     .Concat(state.GrantedIntervalSeconds.Keys).Concat(state.FoldedAggregates ?? []))
+                     .Concat(state.GrantedIntervalSeconds.Keys).Concat(state.FoldedAggregates ?? [])
+                     .Concat((IEnumerable<string>?)state.BatterySourceEndpoints?.Keys ?? []))
             nodes.Add(ParseNodeKey(key));
         foreach (var key in state.SwitchFeatures.Keys.Concat(state.SwitchEventNumbers.Keys))
             nodes.Add(ParseEndpointKey(key).Item1);
@@ -551,6 +562,8 @@ internal sealed record MatterObservationCheckpointState
 
     public string[]? FoldedAggregates { get; init; }
 
+    public SortedDictionary<string, ushort>? BatterySourceEndpoints { get; init; }
+
     public string? AdapterProcessId { get; init; }
     public MatterThreadStatusEvent? ThreadStatus { get; init; }
 
@@ -558,5 +571,5 @@ internal sealed record MatterObservationCheckpointState
         Clusters.Count == 0 && BatteryTargets.Count == 0 && VendorTargets.Count == 0 && FriendlyNames.Count == 0
         && DeviceTypes.Count == 0 && SwitchFeatures.Count == 0 && ButtonOrdinals.Count == 0
         && GrantedIntervalSeconds.Count == 0 && SwitchEventNumbers.Count == 0
-        && FoldedAggregates is null && AdapterProcessId is null && ThreadStatus is null;
+        && FoldedAggregates is null && BatterySourceEndpoints is null && AdapterProcessId is null && ThreadStatus is null;
 }

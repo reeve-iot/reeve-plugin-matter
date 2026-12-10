@@ -336,6 +336,8 @@ public static partial class MatterEndpointView
             $"**{MatterEndpointOutcomes.Channel}** _(a channel of this node's switch device)_",
         MatterEndpointOutcomes.Component =>
             $"**{MatterEndpointOutcomes.Component}** _(a measurement of this node's thermostat device)_",
+        MatterEndpointOutcomes.PowerSource =>
+            $"**{MatterEndpointOutcomes.PowerSource}** _(a power source of this node's devices)_",
         MatterEndpointOutcomes.NotRead =>
             $"**{MatterEndpointOutcomes.NotRead}** _(never read: the node stopped answering before the walk reached it)_",
         _ => $"**{MatterEndpointOutcomes.Unreadable}** _(its Descriptor did not answer)_",

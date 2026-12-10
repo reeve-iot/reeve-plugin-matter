@@ -132,6 +132,9 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Scene-controller aggregate: node {NodeId} → {SourceId} with {ButtonCount} button channel(s) [{Endpoints}].")]
     private static partial void LogSceneControllerAggregate(ILogger logger, Guid instanceId, ulong nodeId, string sourceId, int buttonCount, string endpoints);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[MatterPlugin:{InstanceId}] Node {NodeId} has {Count} power source endpoints with a battery; the one on endpoint {EndpointId} supplies the battery of its devices and the others are ignored.")]
+    private static partial void LogSeveralBatteryPowerSources(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId, int count);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Preserving stored EP0 battery interview for node {NodeId} — this pass did not re-read EP0 (sleepy source), so the durable battery signal is kept.")]
     private static partial void LogEp0BatteryInterviewPreserved(ILogger logger, Guid instanceId, ulong nodeId);
 
@@ -153,8 +156,8 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] The adapter session moved to a peer replica while this discovery re-emit was walking the node list — standing down here rather than subscribing the rest through the new owner on top of its own sweep.")]
     private static partial void LogSessionMovedToPeerDuringReEmit(ILogger logger, Guid instanceId);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Battery node {NodeId} re-emitted but its EP0 battery target is not yet established (EP0 likely asleep); leaving the retry gate open.")]
-    private static partial void LogBatteryTargetNotEstablished(ILogger logger, Guid instanceId, ulong nodeId);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Battery node {NodeId} re-emitted but its battery target is not yet established (the power source on endpoint {SourceEndpointId} likely asleep); leaving the retry gate open.")]
+    private static partial void LogBatteryTargetNotEstablished(ILogger logger, Guid instanceId, ulong nodeId, ushort sourceEndpointId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect: accumulator empty for node {NodeId} (cold adapter restart) — running a full re-interview so typed devices keep their type.")]
     private static partial void LogReconnectAccumulatorEmpty(ILogger logger, Guid instanceId, ulong nodeId);

@@ -32,6 +32,8 @@ public sealed partial class MatterPlugin
         bool ReachedThroughBridge,
         TypedDiscoveredDevice Discovered)
     {
+        public bool ShapesAsPowerSource => DescriptorSucceeded && MatterPlugin.IsPowerSourceEndpoint(AllDeviceTypes, Attributes.Keys);
+
         public StoredEndpointStructure Structure(string outcome) => new(
             Id, AllDeviceTypes.ToArray(), Advertised.ToArray(), DescriptorSucceeded, outcome, Manufacturer);
     }
@@ -56,6 +58,9 @@ public sealed partial class MatterPlugin
         private readonly List<StoredEndpointInterview> _endpointInterviews = [];
         private readonly List<StoredEndpointStructure> _endpointStructures;
         private readonly List<string> _batteryTargets = [];
+        private BatterySource? _batterySource;
+        private StoredEndpointInterview? _utilityBatteryInterview;
+        private HashSet<ushort> _batteryEndpoints = [];
         private readonly List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> _buttonEndpoints = [];
         private readonly HashSet<ushort> _answeredButUnread = [];
         private readonly List<StripCandidate> _switchCandidates = [];
@@ -118,9 +123,9 @@ public sealed partial class MatterPlugin
             if (_endpointStructures.Count > 0 && !_plugin.DescribingOnly) await _plugin.ReapplyVendorPacksAsync(NodeId, ct);
 
             if (_batteryTargets.Count > 0)
-                _plugin._nodeBatteryTargets[NodeId] = _batteryTargets;
+                _plugin.SetBatteryTargets(NodeId, _batteryTargets, _batterySource?.EndpointId ?? RootEndpointId);
             else
-                _plugin._nodeBatteryTargets.TryRemove(NodeId, out _);
+                _plugin.ClearBatteryTargets(NodeId);
 
             await RetireEndpointOneAsync(ct);
 
@@ -149,18 +154,83 @@ public sealed partial class MatterPlugin
 
         private async Task WalkEndpointsAsync(CancellationToken ct)
         {
+            var read = new List<WalkedEndpoint>();
+            var stoppedAt = -1;
             for (var walkIndex = 0; walkIndex < _walkable.Count; walkIndex++)
             {
                 if (_consecutiveSilent >= SilentEndpointsBeforeStopping)
                 {
-                    StopWalk(walkIndex);
-                    return;
+                    stoppedAt = walkIndex;
+                    break;
                 }
 
-                var endpoint = await ReadEndpointAsync(_walkable[walkIndex], ct);
-                await PlaceEndpointAsync(endpoint, ct);
+                read.Add(await ReadEndpointAsync(_walkable[walkIndex], ct));
             }
+
+            SettleBattery(read);
+            foreach (var endpoint in read)
+                await PlaceEndpointAsync(AttachBattery(endpoint), ct);
+
+            if (stoppedAt >= 0) StopWalk(stoppedAt);
         }
+
+        private bool IsPowerSourceEndpoint(WalkedEndpoint endpoint) => !_bridgeSeen && endpoint.ShapesAsPowerSource;
+
+        private void SettleBattery(IReadOnlyList<WalkedEndpoint> read)
+        {
+            if (_ep0PowerSourceJson != null)
+            {
+                _batterySource = new BatterySource(RootEndpointId, _ep0PowerSourceJson);
+            }
+            else if (!_bridgeSeen)
+            {
+                var sources = read
+                    .Where(e => IsPowerSourceEndpoint(e)
+                        && MatterClusterMapper.PowerSourceHasBattery(e.Attributes[MatterClusterMapper.ClusterPowerSource]))
+                    .ToList();
+                if (sources.Count == 0) return;
+                var chosenSource = ChooseBatterySource(sources.Select(e =>
+                    new BatterySource(e.Id, e.Attributes[MatterClusterMapper.ClusterPowerSource])))!.Value;
+                if (sources.Count > 1)
+                    LogSeveralBatteryPowerSources(Logger, InstanceId, NodeId, chosenSource.EndpointId, sources.Count);
+                var chosen = sources.First(e => e.Id == chosenSource.EndpointId);
+                _batterySource = chosenSource;
+                _utilityBatteryInterview = new StoredEndpointInterview(
+                    chosen.Id, chosen.AllDeviceTypes.ToArray(), chosen.Advertised.ToArray());
+            }
+
+            if (_batterySource is not { } source) return;
+            var applicationEndpoints = read
+                .Where(e => e.Attributes.Count > 0 && !IsPowerSourceEndpoint(e))
+                .Select(e => new BatteryCandidate(e.Id, e.Attributes.ContainsKey(MatterClusterMapper.ClusterPowerSource)))
+                .ToList();
+            _batteryEndpoints = BatteryTargetEndpoints(source, applicationEndpoints);
+        }
+
+        private WalkedEndpoint AttachBattery(WalkedEndpoint endpoint)
+        {
+            if (_batterySource is not { } source || !_batteryEndpoints.Contains(endpoint.Id)) return endpoint;
+
+            endpoint.Attributes[MatterClusterMapper.ClusterPowerSource] = source.PowerSourceJson;
+            _plugin._stateAccumulator.SeedCluster(
+                endpoint.SourceId, MatterClusterMapper.ClusterPowerSource, source.PowerSourceJson);
+            _batteryTargets.Add(endpoint.SourceId);
+            return endpoint with
+            {
+                Discovered = MapEndpoint(
+                    endpoint.SourceId, endpoint.FriendlyName, endpoint.Attributes, endpoint.AllDeviceTypes,
+                    endpoint.DeviceTypeId),
+            };
+        }
+
+        private string? AggregateBatteryJson => _batterySource switch
+        {
+            null => null,
+            { IsRoot: true } root => root.PowerSourceJson,
+            { } utility => _buttonEndpoints.Any(b => _batteryEndpoints.Contains(b.EndpointId))
+                ? utility.PowerSourceJson
+                : null,
+        };
 
         private void StopWalk(int walkIndex)
         {
@@ -209,8 +279,6 @@ public sealed partial class MatterPlugin
             var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
             var friendlyName = isBridged ? EndpointFriendlyName(_friendlyName, bridgedName) : _friendlyName;
 
-            AttachRootBattery(sourceId, attributes);
-
             var discovered = MapEndpoint(sourceId, friendlyName, attributes, allDeviceTypes, deviceTypeId);
             return new WalkedEndpoint(
                 endpointId, sourceId, descriptor.Succeeded, allDeviceTypes, deviceTypeId, advertised, advertisedSet,
@@ -250,17 +318,6 @@ public sealed partial class MatterPlugin
             return RecordedBridgedName(bridgedJson, _node, endpointId);
         }
 
-        private void AttachRootBattery(string sourceId, Dictionary<uint, string> attributes)
-        {
-            if (_ep0PowerSourceJson == null || attributes.Count == 0
-                || attributes.ContainsKey(MatterClusterMapper.ClusterPowerSource))
-                return;
-
-            attributes[MatterClusterMapper.ClusterPowerSource] = _ep0PowerSourceJson;
-            _plugin._stateAccumulator.SeedCluster(sourceId, MatterClusterMapper.ClusterPowerSource, _ep0PowerSourceJson);
-            _batteryTargets.Add(sourceId);
-        }
-
         private void MarkAnsweredButUnread(ushort endpointId)
         {
             _walkWasDegraded = true;
@@ -269,6 +326,12 @@ public sealed partial class MatterPlugin
 
         private async Task PlaceEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
         {
+            if (IsPowerSourceEndpoint(endpoint))
+            {
+                await RecordPowerSourceEndpointAsync(endpoint, ct);
+                return;
+            }
+
             if (endpoint.Attributes.Count == 0)
             {
                 RecordUtilityEndpoint(endpoint);
@@ -305,6 +368,13 @@ public sealed partial class MatterPlugin
                 LogMultiEndpointDiscovered(
                     Logger, InstanceId, NodeId, endpoint.Id, endpoint.Discovered.GetType().Name, endpoint.SourceId);
             }
+        }
+
+        private async Task RecordPowerSourceEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
+        {
+            if (endpoint.Id == DefaultApplicationEndpointId) _ep1CarriesNoDevice = true;
+            await _plugin.RetirePowerSourceEndpointDeviceAsync(endpoint.SourceId, ct);
+            _endpointStructures.Add(endpoint.Structure(MatterEndpointOutcomes.PowerSource));
         }
 
         private void RecordUtilityEndpoint(WalkedEndpoint endpoint)
@@ -435,7 +505,7 @@ public sealed partial class MatterPlugin
 
         private void KeepExistingAggregate()
         {
-            if (_ep0PowerSourceJson != null)
+            if (AggregateBatteryJson != null)
                 _batteryTargets.Add(DeviceSourceId(NodeId, RootEndpointId));
             Logger.LogWarning(
                 "[MatterPlugin:{InstanceId}] Partial interview for folded scene controller {NodeId}: {Unread} "
@@ -446,9 +516,9 @@ public sealed partial class MatterPlugin
         private async Task EmitSceneControllerAggregateAsync(CancellationToken ct)
         {
             var folded = await _plugin.EmitFoldedSceneControllerAggregateAsync(
-                _node, _friendlyName, _buttonEndpoints, _ep0PowerSourceJson, ordinalsAreAuthoritative: true, ct);
+                _node, _friendlyName, _buttonEndpoints, AggregateBatteryJson, ordinalsAreAuthoritative: true, ct);
             _foldedButtonEndpoints = folded.FoldedButtonEndpoints;
-            if (_ep0PowerSourceJson != null)
+            if (AggregateBatteryJson != null)
                 _batteryTargets.Add(folded.SourceId);
             _applicationEndpoints.Add(RootEndpointId);
         }
@@ -479,6 +549,7 @@ public sealed partial class MatterPlugin
         private async Task PersistWalkAsync(CancellationToken ct)
         {
             AddEp0BatteryInterviewIfPresent(_endpointInterviews, _ep0PowerSourceJson);
+            if (_utilityBatteryInterview is { } utilityInterview) _endpointInterviews.Add(utilityInterview);
             var keptEndpoints = _node.Endpoints?.Where(ep =>
                 _noVerdict.Contains(ep) || (_keepExistingAggregate && ep == RootEndpointId)) ?? [];
             var keptInterviews = _node.EndpointInterviews?.Where(iv =>

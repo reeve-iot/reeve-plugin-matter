@@ -27,7 +27,7 @@ A frame a replica cannot read is a gap, and the host only learns of a hole when 
 
 ### Checkpoints
 
-A checkpoint carries the accumulator plus the maps that discovery reads built (battery and vendor report targets, friendly names, device type ids, the switch feature map, button ordinals), granted intervals, switch event numbers, folded-aggregate marks, the last adapter process id and the last border-router status. Whole clusters travel only for mapped clusters and for manufacturer clusters. Of every other standard cluster only the attributes the Endpoints view may show are carried. It never carries the KV store, fabric key material, ACLs, group keys, raw bytes, freshness stamps or reachability reports. Output is sorted so equal state is equal bytes, and an optional member is the only schema change that is safe in a rolling upgrade.
+A checkpoint carries the accumulator plus the maps that discovery reads built (battery and vendor report targets, the endpoint a battery source sits on, friendly names, device type ids, the switch feature map, button ordinals), granted intervals, switch event numbers, folded-aggregate marks, the last adapter process id and the last border-router status. Whole clusters travel only for mapped clusters and for manufacturer clusters. Of every other standard cluster only the attributes the Endpoints view may show are carried. It never carries the KV store, fabric key material, ACLs, group keys, raw bytes, freshness stamps or reachability reports. Output is sorted so equal state is equal bytes, and an optional member is the only schema change that is safe in a rolling upgrade.
 
 ### Commands on a replica
 
@@ -121,6 +121,16 @@ The [cluster mapping reference](../reference/matter-cluster-mapping.md) holds th
 ### Device type first
 
 The Descriptor `DeviceTypeList` entry decides the shape before the cluster ladder, because OnOff plus LevelControl would read as a dimmable light whatever the endpoint declared. Utility device types (Bridged Node, Power Source, OTA) say how an endpoint is reached, powered or updated, never what it is, so behind a bridge the real type follows Bridged Node. The state path classifies with the same function as discovery, because the backend keys state off the discovery descriptor.
+
+### The battery of a node
+
+A node has one battery source: a Power Source cluster that carries battery attributes and sits on endpoint 0 or on a Power Source endpoint (the common product shape is an application endpoint plus a Power Source endpoint). A Power Source endpoint lists the Power Source device type and otherwise only utility device types other than Bridged Node, and its only mapped cluster is Power Source. Endpoint 0 wins when both exist. A node where a bridge is seen, meaning an Aggregator on any endpoint or any bridged endpoint, has no utility battery source and its endpoints keep their own behaviour. When several Power Source endpoints carry a battery, the lowest `Order` attribute wins, then the lowest endpoint id, the rest are ignored and the walk logs a warning.
+
+The source's battery goes to the application endpoints that do not carry a Power Source of their own. For a source on endpoint 0 that is every application endpoint. For a source on a Power Source endpoint the cluster's `EndpointList` decides, after the source's own endpoint and endpoint 0 are removed from it: when endpoints remain, only the application endpoints among them are targets, even when none was readable in this pass, and when none remain (an empty list, or the SDK's list holding only its own endpoint) the source powers the whole node and every application endpoint is a target. A bridged child keeps its own Power Source.
+
+A Power Source endpoint is never a device. The Endpoints view lists it as `power-source`. Reports of the Power Source cluster from the source endpoint, whichever endpoint that is, update the targets. The walk reads every endpoint before it places one, so a source found on a later endpoint reaches the devices before they are published.
+
+The source endpoint survives a restart in two places. The stored endpoint interview of a Power Source endpoint is kept next to the application interviews. The reconnect from stored interviews recognises it, never re-emits it as a device, retires a device an older build left for it, and rebuilds the targets from a live read of the cluster, again when the endpoint the checkpoint remembers is not one of the stored sources. A Power Source endpoint without a battery, or a battery that powers no application endpoint, leaves the node settled with no battery target. The checkpoint carries the source endpoint per node in the optional `batterySourceEndpoints` member, written only for a source that is not endpoint 0; its absence means endpoint 0, and a build that does not know the member skips it when it reads the checkpoint.
 
 ### No fabrication
 

@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are released together under one version.
 
+## [Unreleased]
+
+### Fixed
+
+- A sensor whose battery sits on a separate Power Source endpoint is one device carrying the battery, in place of a sensor
+  without a battery plus an unknown device for the Power Source endpoint. The `EndpointList` of the Power Source decides which
+  application endpoints get the battery, and its reports update them. The Endpoints view lists the endpoint as `power-source`.
+
 ## [2.1.2] - 2026-12-10
 
 No change in behaviour. It needs the same Reeve host as 2.1.0.

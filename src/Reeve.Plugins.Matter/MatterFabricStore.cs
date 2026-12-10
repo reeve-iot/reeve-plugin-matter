@@ -668,6 +668,8 @@ public static class MatterEndpointOutcomes
 
     public const string Component = "component";
 
+    public const string PowerSource = "power-source";
+
     public const string Unreadable = "unreadable";
 
     public const string NotRead = "not-read";

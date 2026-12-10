@@ -59,6 +59,8 @@ public static class MatterClusterMapper
     public const uint ClusterPowerSource = 0x002F;
     internal const string PowerSourceAttrBatPercentRemaining = "12";
     internal const string PowerSourceAttrBatChargeLevel      = "14";
+    internal const string PowerSourceAttrOrder               = "1";
+    internal const string PowerSourceAttrEndpointList        = "31";
 
     public const uint ClusterSwitch = 0x003B;
     internal const string SwitchFeatureMapAttrDecimalKey = FeatureMapAttrDecimalKey;
@@ -283,6 +285,13 @@ public static class MatterClusterMapper
         0x0019,
         0x0510,
     };
+
+    public const uint DeviceTypePowerSource = 0x0011;
+    public const uint DeviceTypeBridgedNode = 0x0013;
+
+    public static bool IsPowerSourceDeviceTypeList(IReadOnlyList<uint> deviceTypeIds) =>
+        deviceTypeIds.Contains(DeviceTypePowerSource)
+        && deviceTypeIds.All(id => UtilityDeviceTypes.Contains(id) && id != DeviceTypeBridgedNode);
 
     public static bool TryResolveClassifyingDeviceType(IReadOnlyList<uint> deviceTypeIds, out uint deviceTypeId)
     {
@@ -620,6 +629,15 @@ public static class MatterClusterMapper
 
     internal static bool PowerSourceHasBatChargeLevel(string? powerSourceAttrJson)
         => ClusterExposesAttribute(powerSourceAttrJson, PowerSourceAttrBatChargeLevel);
+
+    internal static bool PowerSourceHasBattery(string? powerSourceAttrJson)
+        => PowerSourceHasBatPercent(powerSourceAttrJson) || PowerSourceHasBatChargeLevel(powerSourceAttrJson);
+
+    internal static uint ParsePowerSourceOrder(string? powerSourceAttrJson)
+        => ReadUintAttributeByKey(powerSourceAttrJson, PowerSourceAttrOrder) ?? uint.MaxValue;
+
+    internal static IReadOnlyList<uint> ParsePowerSourceEndpointList(string? powerSourceAttrJson)
+        => ParseUintArrayAttribute(powerSourceAttrJson, PowerSourceAttrEndpointList);
 
     private static IReadOnlyList<uint> ParseUintArrayAttribute(string? attrJson, string attrKey)
     {
