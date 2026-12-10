@@ -1,0 +1,569 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+
+namespace Reeve.Plugins.Matter;
+
+public sealed partial class MatterPlugin
+{
+    private async Task<PartsListWalkVerdict> EmitDiscoveryForPartsListAsync(
+        StoredNode node, string friendlyName, IReadOnlyList<ushort> partsList,
+        string? ep0PowerSourceJson, IReadOnlyList<uint> rootDeviceTypes, StoredEndpointStructure rootStructure,
+        CancellationToken ct) =>
+        await new PartsListWalk(this, node, friendlyName, partsList, ep0PowerSourceJson, rootDeviceTypes, rootStructure)
+            .RunAsync(ct);
+
+    private readonly record struct PartsListWalkVerdict(int EmittedCount, bool Degraded);
+
+    private sealed record WalkedEndpoint(
+        ushort Id,
+        string SourceId,
+        bool DescriptorSucceeded,
+        IReadOnlyList<uint> AllDeviceTypes,
+        uint DeviceTypeId,
+        IReadOnlyList<uint> Advertised,
+        HashSet<uint>? AdvertisedSet,
+        IReadOnlyList<uint> ProbedClusters,
+        StoredManufacturerCluster[]? Manufacturer,
+        Dictionary<uint, string> Attributes,
+        bool OnOffUnread,
+        string FriendlyName,
+        string? BridgedName,
+        bool ReachedThroughBridge,
+        TypedDiscoveredDevice Discovered)
+    {
+        public StoredEndpointStructure Structure(string outcome) => new(
+            Id, AllDeviceTypes.ToArray(), Advertised.ToArray(), DescriptorSucceeded, outcome, Manufacturer);
+    }
+
+    private readonly record struct DescriptorRead(string? Json, bool Succeeded, bool WasSlow);
+
+    private sealed class PartsListWalk
+    {
+        private readonly MatterPlugin _plugin;
+        private readonly StoredNode _node;
+        private readonly string _friendlyName;
+        private readonly IReadOnlyList<ushort> _partsList;
+        private readonly string? _ep0PowerSourceJson;
+        private readonly List<ushort> _walkable;
+        private readonly int _pastCeiling;
+        private readonly bool _nodeIsBridge;
+        private readonly bool _ep1WasInPartsList;
+
+        private readonly List<ushort> _applicationEndpoints = [];
+        private readonly List<string> _observedEndpointTypes = [];
+        private readonly List<ushort> _resolvedEndpoints = [];
+        private readonly List<StoredEndpointInterview> _endpointInterviews = [];
+        private readonly List<StoredEndpointStructure> _endpointStructures;
+        private readonly List<string> _batteryTargets = [];
+        private readonly List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> _buttonEndpoints = [];
+        private readonly HashSet<ushort> _answeredButUnread = [];
+        private readonly List<StripCandidate> _switchCandidates = [];
+        private readonly List<MeasurementWalkEndpoint> _measurementEndpoints = [];
+
+        private bool _walkWasDegraded;
+        private bool _ep1CarriesNoDevice;
+        private bool _bridgeSeen;
+        private int _consecutiveSilent;
+        private ushort[] _stripBefore = [];
+        private ushort[]? _foldedButtonEndpoints;
+        private HashSet<ushort> _noVerdict = [];
+        private StoredMeasurementFold? _measurementFold;
+        private ushort[]? _switchMembers;
+        private bool _keepExistingAggregate;
+
+        public PartsListWalk(
+            MatterPlugin plugin, StoredNode node, string friendlyName, IReadOnlyList<ushort> partsList,
+            string? ep0PowerSourceJson, IReadOnlyList<uint> rootDeviceTypes, StoredEndpointStructure rootStructure)
+        {
+            _plugin = plugin;
+            _node = node;
+            _friendlyName = friendlyName;
+            _partsList = partsList;
+            _ep0PowerSourceJson = ep0PowerSourceJson;
+            _walkable = WalkableParts(partsList);
+            _pastCeiling = CountPastWalkCeiling(partsList);
+            _endpointStructures = [rootStructure];
+            _ep1WasInPartsList = partsList.Contains(DefaultApplicationEndpointId);
+            _nodeIsBridge = rootDeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator);
+            _bridgeSeen = _nodeIsBridge;
+        }
+
+        private ILogger Logger => _plugin._logger;
+
+        private Guid InstanceId => _plugin._instanceId;
+
+        private ulong NodeId => _node.NodeId;
+
+        private int? PastCeilingOrNull => _pastCeiling > 0 ? _pastCeiling : null;
+
+        public async Task<PartsListWalkVerdict> RunAsync(CancellationToken ct)
+        {
+            WarnPastCeiling();
+            await _plugin.EnsureStripLoadedAsync(NodeId, ct, current: true);
+            await _plugin.EnsureMeasurementFoldLoadedAsync(NodeId, ct, current: true);
+            _stripBefore = _plugin.KnownStrip(_node);
+
+            await WalkEndpointsAsync(ct);
+
+            var resolvedSet = _resolvedEndpoints.ToHashSet();
+            _noVerdict = _partsList.Where(ep => !resolvedSet.Contains(ep) || _answeredButUnread.Contains(ep)).ToHashSet();
+
+            await FoldMeasurementEndpointsAsync(ct);
+            await FoldSwitchEndpointsAsync(ct);
+            await SettleSceneControllerAsync(ct);
+            RestoreLastVerdictsOfUnreadEndpoints();
+            await PersistAsync(ct);
+
+            if (_endpointStructures.Count > 0 && !_plugin.DescribingOnly) await _plugin.ReapplyVendorPacksAsync(NodeId, ct);
+
+            if (_batteryTargets.Count > 0)
+                _plugin._nodeBatteryTargets[NodeId] = _batteryTargets;
+            else
+                _plugin._nodeBatteryTargets.TryRemove(NodeId, out _);
+
+            await RetireEndpointOneAsync(ct);
+
+            if (_pastCeiling > 0 || _node.EndpointsPastWalkCeiling > 0)
+                await _plugin.SyncPartsListCeilingIssueAsync(ct);
+
+            await _plugin.SyncNoUsableEndpointsIssueAsync(
+                _node, _friendlyName, _applicationEndpoints.Count + (_keepExistingAggregate ? 1 : 0),
+                _observedEndpointTypes, ct);
+
+            await _plugin.SubscribeNodeAsync(NodeId, ct);
+
+            await EmitEndpointStatesAsync(ct);
+
+            return new PartsListWalkVerdict(_applicationEndpoints.Count, _walkWasDegraded);
+        }
+
+        private void WarnPastCeiling()
+        {
+            if (_pastCeiling <= 0) return;
+            Logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Node {NodeId} lists {Listed} endpoints in its PartsList; discovery reads "
+                + "the first {Ceiling}, so {PastCeiling} endpoint(s) get no device.",
+                InstanceId, NodeId, _walkable.Count + _pastCeiling, MaxWalkedEndpoints, _pastCeiling);
+        }
+
+        private async Task WalkEndpointsAsync(CancellationToken ct)
+        {
+            for (var walkIndex = 0; walkIndex < _walkable.Count; walkIndex++)
+            {
+                if (_consecutiveSilent >= SilentEndpointsBeforeStopping)
+                {
+                    StopWalk(walkIndex);
+                    return;
+                }
+
+                var endpoint = await ReadEndpointAsync(_walkable[walkIndex], ct);
+                await PlaceEndpointAsync(endpoint, ct);
+            }
+        }
+
+        private void StopWalk(int walkIndex)
+        {
+            var notRead = _walkable.Skip(walkIndex).ToList();
+            _walkWasDegraded = true;
+            _endpointStructures.AddRange(notRead.Select(ep => new StoredEndpointStructure(
+                ep, [], [], DescriptorRead: false, MatterEndpointOutcomes.NotRead)));
+            Logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Node {NodeId} stopped answering during its PartsList walk: "
+                + "{Silent} endpoints in a row answered nothing, slowly, so the remaining {NotRead} were not read. "
+                + "Their devices are kept; a later walk reads them.",
+                InstanceId, NodeId, _consecutiveSilent, notRead.Count);
+        }
+
+        private async Task<WalkedEndpoint> ReadEndpointAsync(ushort endpointId, CancellationToken ct)
+        {
+            var sourceId = DeviceSourceId(NodeId, endpointId);
+            var descriptor = await ReadDescriptorAsync(endpointId, ct);
+            var allDeviceTypes = MatterClusterMapper.ParseDescriptorDeviceTypes(descriptor.Json);
+            NoteDescriptor(endpointId, descriptor.Succeeded, allDeviceTypes);
+            var deviceTypeId = MatterClusterMapper.TryParseDescriptorDeviceType(descriptor.Json, out var parsedType)
+                ? parsedType
+                : _node.DeviceTypeId;
+            var advertised = MatterClusterMapper.ParseServerList(descriptor.Json);
+            var manufacturer = await _plugin.ProbeManufacturerClustersAsync(NodeId, endpointId, advertised, ct);
+
+            var advertisedSet = advertised.Count > 0 ? new HashSet<uint>(advertised) : null;
+            var clustersToProbe = ClustersToProbe(advertisedSet);
+            var attributes = await _plugin.ProbeMappedClustersAsync(NodeId, endpointId, sourceId, clustersToProbe, ct);
+
+            var onOffUnread = descriptor.Succeeded
+                && advertisedSet?.Contains(MatterClusterMapper.ClusterOnOff) == true
+                && !attributes.ContainsKey(MatterClusterMapper.ClusterOnOff);
+            if (onOffUnread) MarkAnsweredButUnread(endpointId);
+
+            var silent = !descriptor.Succeeded && attributes.Count == 0 && descriptor.WasSlow;
+            _consecutiveSilent = silent ? _consecutiveSilent + 1 : 0;
+
+            if (descriptor.Succeeded && advertisedSet is not null)
+                _plugin.EvictUnadvertisedClusters(attributes, sourceId, advertisedSet);
+            attributes.Remove(MatterClusterMapper.ClusterDescriptor);
+
+            var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
+                || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
+            _bridgeSeen |= isBridged;
+            var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
+            var friendlyName = isBridged ? EndpointFriendlyName(_friendlyName, bridgedName) : _friendlyName;
+
+            AttachRootBattery(sourceId, attributes);
+
+            var discovered = MapEndpoint(sourceId, friendlyName, attributes, allDeviceTypes, deviceTypeId);
+            return new WalkedEndpoint(
+                endpointId, sourceId, descriptor.Succeeded, allDeviceTypes, deviceTypeId, advertised, advertisedSet,
+                clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered);
+        }
+
+        private async Task<DescriptorRead> ReadDescriptorAsync(ushort endpointId, CancellationToken ct)
+        {
+            var startedAt = _plugin._timeProvider.GetUtcNow();
+            var json = await _plugin.ReadClusterOrNullAsync(NodeId, endpointId, MatterClusterMapper.ClusterDescriptor, ct);
+            var succeeded = MatterClusterMapper.HasAnyAttribute(json);
+            var wasSlow = _plugin._timeProvider.GetUtcNow() - startedAt >= SlowReadThreshold;
+            return new DescriptorRead(json, succeeded, wasSlow);
+        }
+
+        private void NoteDescriptor(ushort endpointId, bool succeeded, IReadOnlyList<uint> allDeviceTypes)
+        {
+            if (succeeded)
+                _resolvedEndpoints.Add(endpointId);
+            else
+                _walkWasDegraded = true;
+
+            _bridgeSeen |= allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator);
+            if (!succeeded) return;
+            _observedEndpointTypes.Add(allDeviceTypes.Count > 0
+                ? $"ep{endpointId}: {string.Join(" + ", allDeviceTypes.Select(DescribeDeviceType))}"
+                : $"ep{endpointId}: no device type advertised");
+        }
+
+        private async Task<string?> ReadBridgedNameAsync(
+            ushort endpointId, Dictionary<uint, string> attributes, CancellationToken ct)
+        {
+            var bridgedJson = attributes.Remove(MatterClusterMapper.ClusterBridgedDeviceBasicInformation, out var known)
+                ? known
+                : await _plugin.ReadClusterOrNullAsync(
+                    NodeId, endpointId, MatterClusterMapper.ClusterBridgedDeviceBasicInformation, ct);
+            return RecordedBridgedName(bridgedJson, _node, endpointId);
+        }
+
+        private void AttachRootBattery(string sourceId, Dictionary<uint, string> attributes)
+        {
+            if (_ep0PowerSourceJson == null || attributes.Count == 0
+                || attributes.ContainsKey(MatterClusterMapper.ClusterPowerSource))
+                return;
+
+            attributes[MatterClusterMapper.ClusterPowerSource] = _ep0PowerSourceJson;
+            _plugin._stateAccumulator.SeedCluster(sourceId, MatterClusterMapper.ClusterPowerSource, _ep0PowerSourceJson);
+            _batteryTargets.Add(sourceId);
+        }
+
+        private void MarkAnsweredButUnread(ushort endpointId)
+        {
+            _walkWasDegraded = true;
+            _answeredButUnread.Add(endpointId);
+        }
+
+        private async Task PlaceEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
+        {
+            if (endpoint.Attributes.Count == 0)
+            {
+                RecordUtilityEndpoint(endpoint);
+                return;
+            }
+
+            _plugin.CacheSwitchFeatureMap(NodeId, endpoint.Id, endpoint.Attributes);
+
+            if (endpoint.Discovered is DiscoveredSceneControllerDevice && !_nodeIsBridge && !endpoint.ReachedThroughBridge)
+            {
+                FoldButton(endpoint);
+                return;
+            }
+
+            if (endpoint.OnOffUnread && _stripBefore.Contains(endpoint.Id))
+            {
+                _endpointStructures.Add(endpoint.Structure(MatterEndpointOutcomes.Device));
+                return;
+            }
+
+            RegisterDevice(endpoint);
+
+            if (HoldForMeasurementFold(endpoint)) return;
+
+            if (endpoint.Discovered is DiscoveredSwitchDevice { Channels.Count: 1 } singleSwitch && !endpoint.ReachedThroughBridge)
+            {
+                _switchCandidates.Add(new StripCandidate(endpoint.Id, singleSwitch, endpoint.Advertised));
+                return;
+            }
+
+            await _plugin.PublishDiscoveredAsync(endpoint.Discovered, ct);
+            if (Logger.IsEnabled(LogLevel.Information))
+            {
+                LogMultiEndpointDiscovered(
+                    Logger, InstanceId, NodeId, endpoint.Id, endpoint.Discovered.GetType().Name, endpoint.SourceId);
+            }
+        }
+
+        private void RecordUtilityEndpoint(WalkedEndpoint endpoint)
+        {
+            var advertisedApplicationClusters =
+                endpoint.ProbedClusters.Any(id => id != MatterClusterMapper.ClusterDescriptor);
+            if (endpoint.DescriptorSucceeded && advertisedApplicationClusters)
+                MarkAnsweredButUnread(endpoint.Id);
+
+            if (endpoint.Id == DefaultApplicationEndpointId)
+                _ep1CarriesNoDevice = !advertisedApplicationClusters;
+
+            _endpointStructures.Add(endpoint.Structure(endpoint.DescriptorSucceeded
+                ? MatterEndpointOutcomes.Utility
+                : MatterEndpointOutcomes.Unreadable));
+            LogUtilityEndpointSkipped(Logger, InstanceId, endpoint.Id, NodeId);
+        }
+
+        private void FoldButton(WalkedEndpoint endpoint)
+        {
+            _buttonEndpoints.Add((endpoint.Id, endpoint.FriendlyName,
+                endpoint.Attributes.GetValueOrDefault(MatterClusterMapper.ClusterSwitch)));
+            _batteryTargets.Remove(endpoint.SourceId);
+            _endpointStructures.Add(endpoint.Structure(MatterEndpointOutcomes.Folded));
+            LogSceneControllerButtonFolded(Logger, InstanceId, NodeId, endpoint.Id, NodeId);
+        }
+
+        private void RegisterDevice(WalkedEndpoint endpoint)
+        {
+            _plugin._deviceFriendlyNames[endpoint.SourceId] = endpoint.FriendlyName;
+            _plugin._deviceTypeIds[endpoint.SourceId] = ClassifiedDeviceTypeId(endpoint.AllDeviceTypes, endpoint.DeviceTypeId);
+            _plugin._knownClassifiedSources[endpoint.SourceId] = 0;
+            _applicationEndpoints.Add(endpoint.Id);
+
+            if (endpoint.Advertised.Count > 0 || endpoint.AllDeviceTypes.Count > 0)
+            {
+                _endpointInterviews.Add(new StoredEndpointInterview(
+                    EndpointId: endpoint.Id,
+                    DeviceTypes: endpoint.AllDeviceTypes.ToArray(),
+                    ServerList: endpoint.Advertised.ToArray(),
+                    BridgedName: endpoint.BridgedName));
+            }
+
+            _endpointStructures.Add(endpoint.Structure(MatterEndpointOutcomes.Device));
+        }
+
+        private bool HoldForMeasurementFold(WalkedEndpoint endpoint)
+        {
+            var functionalClusters = (endpoint.AdvertisedSet is { } advertisedSet
+                    ? MatterClusterMapper.MappedClusterIds.Where(advertisedSet.Contains)
+                    : endpoint.Attributes.Keys)
+                .Where(id => id is not (MatterClusterMapper.ClusterDescriptor or MatterClusterMapper.ClusterPowerSource))
+                .ToHashSet();
+            var foldRole = MatterMeasurementFold.Classify(
+                endpoint.Discovered is DiscoveredClimateDevice, endpoint.ReachedThroughBridge,
+                endpoint.Advertised.Any(MatterClusterClassification.IsManufacturerCluster), functionalClusters);
+            if (foldRole == MatterMeasurementFold.Role.Other) return false;
+
+            _measurementEndpoints.Add(new MeasurementWalkEndpoint(
+                endpoint.Id, foldRole,
+                functionalClusters.Contains(MatterClusterMapper.ClusterRelativeHumidityMeasurement),
+                endpoint.Discovered, endpoint.Attributes,
+                input => MapEndpoint(
+                    endpoint.SourceId, endpoint.FriendlyName, input, endpoint.AllDeviceTypes, endpoint.DeviceTypeId)));
+            return true;
+        }
+
+        private async Task FoldMeasurementEndpointsAsync(CancellationToken ct)
+        {
+            _measurementFold = await _plugin.PublishMeasurementEndpointsAsync(
+                _node, _measurementEndpoints, _bridgeSeen, _noVerdict, _partsList, _batteryTargets, ct);
+            if (_measurementFold is not { } fold) return;
+
+            _applicationEndpoints.RemoveAll(ep => fold.Members.Contains(ep));
+            _endpointInterviews.RemoveAll(iv => fold.Members.Contains(iv.EndpointId));
+            Reclassify(
+                row => fold.Members.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device,
+                MatterEndpointOutcomes.Component);
+        }
+
+        private async Task FoldSwitchEndpointsAsync(CancellationToken ct)
+        {
+            _switchMembers = await _plugin.PublishSwitchEndpointsAsync(
+                _node, _switchCandidates, _bridgeSeen, _noVerdict, _partsList, _batteryTargets, ct);
+            if (_switchMembers is not { } folded) return;
+
+            Reclassify(
+                row => row.EndpointId != folded.Min() && folded.Contains(row.EndpointId)
+                    && row.Outcome == MatterEndpointOutcomes.Device,
+                MatterEndpointOutcomes.Channel);
+        }
+
+        private void Reclassify(Func<StoredEndpointStructure, bool> applies, string outcome)
+        {
+            for (var i = 0; i < _endpointStructures.Count; i++)
+            {
+                var row = _endpointStructures[i];
+                if (applies(row))
+                    _endpointStructures[i] = row with { Outcome = outcome };
+            }
+        }
+
+        private async Task SettleSceneControllerAsync(CancellationToken ct)
+        {
+            _keepExistingAggregate = _buttonEndpoints.Count > 0 && _noVerdict.Count > 0
+                && _plugin.NodeHasFoldedSceneControllerAggregate(_node);
+            if (_keepExistingAggregate)
+            {
+                KeepExistingAggregate();
+            }
+            else if (_buttonEndpoints.Count > 0)
+            {
+                await EmitSceneControllerAggregateAsync(ct);
+            }
+            else if (!_plugin._buttonEndpointOrdinals.ContainsKey(NodeId))
+            {
+                _plugin._buttonEndpointOrdinals.TryRemove(NodeId, out _);
+            }
+            else
+            {
+                Logger.LogWarning(
+                    "[MatterPlugin:{InstanceId}] Degraded interview for folded scene controller {NodeId}: no button "
+                    + "endpoints readable this pass — KEEPING the existing button-ordinal map so presses keep routing "
+                    + "to {SourceId}. A later successful re-interview replaces it.",
+                    InstanceId, NodeId, DeviceSourceId(NodeId, RootEndpointId));
+            }
+        }
+
+        private void KeepExistingAggregate()
+        {
+            if (_ep0PowerSourceJson != null)
+                _batteryTargets.Add(DeviceSourceId(NodeId, RootEndpointId));
+            Logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Partial interview for folded scene controller {NodeId}: {Unread} "
+                + "endpoint(s) gave no reading, so {SourceId} and its button routing are kept as they were.",
+                InstanceId, NodeId, _noVerdict.Count, DeviceSourceId(NodeId, RootEndpointId));
+        }
+
+        private async Task EmitSceneControllerAggregateAsync(CancellationToken ct)
+        {
+            var folded = await _plugin.EmitFoldedSceneControllerAggregateAsync(
+                _node, _friendlyName, _buttonEndpoints, _ep0PowerSourceJson, ordinalsAreAuthoritative: true, ct);
+            _foldedButtonEndpoints = folded.FoldedButtonEndpoints;
+            if (_ep0PowerSourceJson != null)
+                _batteryTargets.Add(folded.SourceId);
+            _applicationEndpoints.Add(RootEndpointId);
+        }
+
+        private void RestoreLastVerdictsOfUnreadEndpoints()
+        {
+            var previousStructure = new Dictionary<ushort, StoredEndpointStructure>();
+            foreach (var previous in _node.EndpointStructure ?? []) previousStructure.TryAdd(previous.EndpointId, previous);
+            for (var i = 0; i < _endpointStructures.Count; i++)
+            {
+                var row = _endpointStructures[i];
+                if (row.Outcome is not (MatterEndpointOutcomes.Device or MatterEndpointOutcomes.Folded
+                        or MatterEndpointOutcomes.Channel or MatterEndpointOutcomes.Component)
+                    && _noVerdict.Contains(row.EndpointId)
+                    && previousStructure.TryGetValue(row.EndpointId, out var lastVerdict))
+                    _endpointStructures[i] = lastVerdict;
+            }
+        }
+
+        private async Task PersistAsync(CancellationToken ct)
+        {
+            if (_applicationEndpoints.Count > 0)
+                await PersistWalkAsync(ct);
+            else if (_endpointStructures.Count > 0)
+                await PersistStructureAsync(ct);
+        }
+
+        private async Task PersistWalkAsync(CancellationToken ct)
+        {
+            AddEp0BatteryInterviewIfPresent(_endpointInterviews, _ep0PowerSourceJson);
+            var keptEndpoints = _node.Endpoints?.Where(ep =>
+                _noVerdict.Contains(ep) || (_keepExistingAggregate && ep == RootEndpointId)) ?? [];
+            var keptInterviews = _node.EndpointInterviews?.Where(iv =>
+                _noVerdict.Contains(iv.EndpointId)
+                && _endpointInterviews.All(fresh => fresh.EndpointId != iv.EndpointId)) ?? [];
+            try
+            {
+                await _plugin._fabricStore.UpdateNodeAsync(
+                    NodeId, baseNode => WalkResult(baseNode, keptEndpoints, keptInterviews), createIfNeverHere: _node,
+                    ct: ct);
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                Logger.LogWarning(ex,
+                    "[MatterPlugin:{InstanceId}] Could not persist Endpoints/Interviews for node {NodeId} — removal fallback will use [1].",
+                    InstanceId, NodeId);
+            }
+        }
+
+        private StoredNode WalkResult(
+            StoredNode baseNode, IEnumerable<ushort> keptEndpoints, IEnumerable<StoredEndpointInterview> keptInterviews) =>
+            baseNode with
+            {
+                Endpoints = _applicationEndpoints.Union(keptEndpoints).ToArray(),
+                EndpointInterviews = _endpointInterviews.Count > 0 || keptInterviews.Any()
+                    ? _endpointInterviews.Concat(keptInterviews).ToArray()
+                    : null,
+                KnownPartsList = _resolvedEndpoints.Count > 0 ? _resolvedEndpoints.ToArray() : null,
+                FoldedButtonEndpoints = _foldedButtonEndpoints ?? baseNode.FoldedButtonEndpoints,
+                MeasurementFold = _measurementFold,
+                EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
+                EndpointsPastWalkCeiling = PastCeilingOrNull,
+            };
+
+        private async Task PersistStructureAsync(CancellationToken ct)
+        {
+            try
+            {
+                await _plugin._fabricStore.UpdateNodeAsync(NodeId, stored => stored with
+                {
+                    EndpointStructure = _endpointStructures.ToArray(),
+                    EndpointsPastWalkCeiling = PastCeilingOrNull,
+                }, createIfNeverHere: _node, ct: ct);
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                Logger.LogWarning(ex,
+                    "[MatterPlugin:{InstanceId}] Could not persist the endpoint structure for node {NodeId}.",
+                    InstanceId, NodeId);
+            }
+        }
+
+        private async Task RetireEndpointOneAsync(CancellationToken ct)
+        {
+            var ep1Absent = !_ep1WasInPartsList
+                && !_buttonEndpoints.Any(b => b.EndpointId == DefaultApplicationEndpointId);
+            if (!(ep1Absent || _ep1CarriesNoDevice) || _plugin.DescribingOnly) return;
+
+            var ep1SourceId = DeviceSourceId(NodeId, DefaultApplicationEndpointId);
+            if (Logger.IsEnabled(LogLevel.Information))
+            {
+                LogEndpointOneRemoval(
+                    Logger, InstanceId, NodeId, _ep1WasInPartsList ? "utility endpoint" : "not in PartsList", ep1SourceId);
+            }
+
+            var stripKeepsEp1 = _stripBefore.Length > 0 && _stripBefore.Min() == DefaultApplicationEndpointId
+                && _switchMembers is not null;
+            if (!stripKeepsEp1) await _plugin._host.DeviceEvents.DeviceRemovedAsync(ep1SourceId, ct);
+            _plugin._stateAccumulator.Remove(ep1SourceId);
+            _plugin._lastEmitted.TryRemove(ep1SourceId, out _);
+            _plugin._deviceFriendlyNames.TryRemove(ep1SourceId, out _);
+            _plugin._deviceTypeIds.TryRemove(ep1SourceId, out _);
+            _plugin._knownClassifiedSources[ep1SourceId] = 0;
+            _plugin.ForgetRoomPublication(ep1SourceId);
+        }
+
+        private async Task EmitEndpointStatesAsync(CancellationToken ct)
+        {
+            foreach (var epId in _applicationEndpoints)
+            {
+                if (_plugin.IsNonAnchorStripMember(NodeId, epId)) continue;
+                var epSourceId = DeviceSourceId(NodeId, epId);
+                var epFriendlyName = _plugin._deviceFriendlyNames.TryGetValue(epSourceId, out var name) ? name : _friendlyName;
+                await _plugin.EmitTypedStateAsync(epSourceId, _node.Id, epFriendlyName, rawVendorPayload: null, ct);
+            }
+        }
+    }
+}
