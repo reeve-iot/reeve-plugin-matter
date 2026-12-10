@@ -334,6 +334,7 @@ internal sealed class FakeMatterAdapter
     private readonly ConcurrentDictionary<uint, string> _clusterAttributes = new();
     private readonly ConcurrentDictionary<(ushort EndpointId, uint ClusterId), string> _endpointClusterAttributes = new();
     private readonly ConcurrentDictionary<uint, int> _clusterFailFirstN = new();
+    private readonly ConcurrentDictionary<(ushort EndpointId, uint ClusterId), int> _endpointClusterFailFirstN = new();
 
     private readonly object _handleGate = new();
 
@@ -407,6 +408,8 @@ internal sealed class FakeMatterAdapter
     public void RemoveClusterForEndpoint(ushort endpointId, uint clusterId)
         => _endpointClusterAttributes.TryRemove((endpointId, clusterId), out _);
     public void SetClusterFailFirstNReads(uint clusterId, int n) => _clusterFailFirstN[clusterId] = n;
+    public void SetClusterFailFirstNReadsForEndpoint(ushort endpointId, uint clusterId, int n)
+        => _endpointClusterFailFirstN[(endpointId, clusterId)] = n;
     public void RemoveCluster(uint clusterId) => _clusterAttributes.Remove(clusterId, out _);
 
     public void ClearClusters()
@@ -454,6 +457,12 @@ internal sealed class FakeMatterAdapter
                 if (_clusterFailFirstN.TryGetValue(req.ClusterId, out var remaining) && remaining > 0)
                 {
                     _clusterFailFirstN[req.ClusterId] = remaining - 1;
+                    forceFail = true;
+                }
+                if (_endpointClusterFailFirstN.TryGetValue((req.EndpointId, req.ClusterId), out var endpointRemaining)
+                    && endpointRemaining > 0)
+                {
+                    _endpointClusterFailFirstN[(req.EndpointId, req.ClusterId)] = endpointRemaining - 1;
                     forceFail = true;
                 }
                 if (!_endpointClusterAttributes.TryGetValue((req.EndpointId, req.ClusterId), out var json))
