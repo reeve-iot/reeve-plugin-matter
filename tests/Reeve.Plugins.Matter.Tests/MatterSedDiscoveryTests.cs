@@ -65,22 +65,24 @@ public sealed class MatterSedDiscoveryTests
     {
         var harness = MatterStateHarness.Create();
 
-        harness.Adapter.SetClusterFailFirstNReads(MatterClusterMapper.ClusterDescriptor, 1);
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(1, MatterClusterMapper.ClusterDescriptor, 1);
         harness.Adapter.SetCluster(MatterClusterMapper.ClusterDescriptor,
             """{"0":[{"0":769,"1":4}],"1":[29,513]}""");
 
-        harness.Adapter.SetCluster(MatterClusterMapper.ClusterElectricalPowerMeasurement, "{}");
-        harness.Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, "{}");
-        harness.Adapter.SetCluster(MatterClusterMapper.ClusterTemperatureMeasurement, "{}");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterElectricalPowerMeasurement, """{"4": 230000}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterTemperatureMeasurement, """{"0": 2150}""");
 
         var node = harness.MakeNode(nodeId: 7);
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(node, "Thermostat Beta", CancellationToken.None);
 
-        var discovered = harness.Sink.Discovered.Should().ContainSingle().Subject;
+        harness.Adapter.ReadRequests.Should().Contain(
+            r => r.EndpointId == 1 && r.ClusterId == MatterClusterMapper.ClusterOnOff,
+            "with the dedicated Descriptor read lost, the probe loop reads every mapped cluster");
 
+        var discovered = harness.Sink.Discovered.Should().ContainSingle().Subject;
         discovered.Should().BeOfType<DiscoveredClimateDevice>(
-            "The probe loop re-derives deviceTypeId=769 from the probe-loop Descriptor result; " +
-            "the mapper maps 769 to DiscoveredClimateDevice even when the Thermostat cluster itself is absent");
+            "the probe loop's Descriptor answer re-derives device type 769 and its ServerList");
 
         var deviceSourceId = $"7:1";
         var snapshot = MatterPluginTestSeam.AccumulatorSnapshot(harness.Plugin, deviceSourceId);
@@ -93,7 +95,28 @@ public sealed class MatterSedDiscoveryTests
     }
 
     [Fact]
-    public async Task SecondChanceDescriptor_PhantomClustersDropped_WhenNotInServerList()
+    public async Task SecondChanceDescriptor_KeepsListedClusters_AndEvictsTheRest()
+    {
+        var harness = MatterStateHarness.Create();
+
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(1, MatterClusterMapper.ClusterDescriptor, 1);
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterDescriptor,
+            """{"0":[{"0":769,"1":4}],"1":[29,6,513]}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterElectricalPowerMeasurement, """{"4": 230000}""");
+
+        var node = harness.MakeNode(nodeId: 7);
+        await harness.Plugin.EmitDiscoveryAfterCommissionAsync(node, "Thermostat Beta", CancellationToken.None);
+
+        var snapshot = MatterPluginTestSeam.AccumulatorSnapshot(harness.Plugin, "7:1");
+        snapshot.Should().ContainKey(MatterClusterMapper.ClusterOnOff,
+            "OnOff is in the ServerList the probe loop's Descriptor answer lists");
+        snapshot.Should().NotContainKey(MatterClusterMapper.ClusterElectricalPowerMeasurement,
+            "ElectricalPowerMeasurement is not in that ServerList");
+    }
+
+    [Fact]
+    public async Task DedicatedDescriptor_ClustersOutsideServerList_AreNotProbed()
     {
         var harness = MatterStateHarness.Create();
         harness.Adapter.SetCluster(MatterClusterMapper.ClusterDescriptor,
@@ -104,9 +127,12 @@ public sealed class MatterSedDiscoveryTests
         var node = harness.MakeNode(nodeId: 7);
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(node, "Thermostat Beta", CancellationToken.None);
 
+        harness.Adapter.ReadRequests.Should().NotContain(
+            r => r.EndpointId == 1 && r.ClusterId == MatterClusterMapper.ClusterOnOff,
+            "a readable Descriptor limits the probe to the clusters its ServerList names");
         var discovered = harness.Sink.Discovered.Should().ContainSingle().Subject;
         discovered.Should().BeOfType<DiscoveredClimateDevice>(
-            "clusters not in the Descriptor ServerList must be evicted; deviceType 769 → climate");
+            "clusters not in the Descriptor ServerList take no part in the classification; deviceType 769 → climate");
     }
 
     [Fact]
