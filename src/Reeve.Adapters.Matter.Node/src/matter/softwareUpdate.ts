@@ -161,12 +161,13 @@ export async function sweepObsoleteUpdates(options: SweepOptions): Promise<strin
 }
 
 export class ReeveSoftwareUpdateManager extends SoftwareUpdateManager {
-  static checkPolicy: SoftwareUpdateCheckPolicy = 'automatic';
-
-  static observeProgress?: (peerAddress: PeerAddress, progress: OtaProgress) => void;
+  static readonly settings: {
+    checkPolicy: SoftwareUpdateCheckPolicy;
+    observeProgress: ((peerAddress: PeerAddress, progress: OtaProgress) => void) | undefined;
+  } = { checkPolicy: 'automatic', observeProgress: undefined };
 
   override async checkForUpdates() {
-    if (ReeveSoftwareUpdateManager.checkPolicy === 'automatic') {
+    if (ReeveSoftwareUpdateManager.settings.checkPolicy === 'automatic') {
       return super.checkForUpdates();
     }
     await sweepObsoleteUpdates({
@@ -180,7 +181,7 @@ export class ReeveSoftwareUpdateManager extends SoftwareUpdateManager {
     const pending = this.queuedUpdates.find(entry => nodeIdOf(entry.peerAddress) === nodeIdOf(peerAddress));
     const ending = status === OtaUpdateStatus.Done || status === OtaUpdateStatus.Cancelled;
     const phase = ending ? pending?.lastProgressStatus : status;
-    ReeveSoftwareUpdateManager.observeProgress?.(peerAddress, {
+    ReeveSoftwareUpdateManager.settings.observeProgress?.(peerAddress, {
       ...(phase === undefined ? {} : { phase }),
       ...(pending?.bdxTransferredBytes === undefined
         ? {}
@@ -399,7 +400,7 @@ export interface InstallOtaProviderOptions {
 }
 
 export async function installOtaProvider(options: InstallOtaProviderOptions): Promise<OtaFacade> {
-  ReeveSoftwareUpdateManager.checkPolicy = options.checkPolicy;
+  ReeveSoftwareUpdateManager.settings.checkPolicy = options.checkPolicy;
 
   const endpoint = await options.node.add(OtaProviderEndpoint.with(ReeveSoftwareUpdateManager), {
     id: OTA_PROVIDER_ENDPOINT_ID,
@@ -410,7 +411,7 @@ export async function installOtaProvider(options: InstallOtaProviderOptions): Pr
   } as never);
 
   const ledger = new OtaOutcomeLedger();
-  ReeveSoftwareUpdateManager.observeProgress = (address, progress) =>
+  ReeveSoftwareUpdateManager.settings.observeProgress = (address, progress) =>
     ledger.stage(nodeIdOf(address), progress);
 
   const events = endpoint.eventsOf(ReeveSoftwareUpdateManager);

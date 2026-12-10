@@ -1060,10 +1060,10 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === `file://${process.argv[1]}`) {
-  main()
-    .then(code => process.exit(code))
-    .catch(error => {
-      log('error', 'fatal', { error: String(error) });
-      process.exit(1);
-    });
+  try {
+    process.exit(await main());
+  } catch (error) {
+    log('error', 'fatal', { error: String(error) });
+    process.exit(1);
+  }
 }

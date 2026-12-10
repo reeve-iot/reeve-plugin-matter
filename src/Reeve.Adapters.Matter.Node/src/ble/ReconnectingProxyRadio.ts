@@ -33,6 +33,7 @@ export class ReconnectingProxyRadio implements ProxyRadio {
   #closed = false;
   #everConnected = false;
   #downSince = 0;
+  #reconnecting = false;
   #lastComplaintAt = 0;
 
   readonly #open: OpenRadio;
@@ -55,12 +56,15 @@ export class ReconnectingProxyRadio implements ProxyRadio {
     this.#maxRetryDelayMs = options.maxRetryDelayMs ?? MAX_RETRY_DELAY_MS;
     this.#heartbeatMs = options.unreachableHeartbeatMs ?? UNREACHABLE_HEARTBEAT_MS;
     this.#state = options.first?.radio.state ?? 'unknown';
-    if (options.first === undefined) {
-      this.#downSince = Date.now();
-      void this.#reconnect();
-      return;
-    }
-    this.#adopt(options.first);
+    if (options.first !== undefined) this.#adopt(options.first);
+  }
+
+  start(): this {
+    if (this.#session !== undefined || this.#closed || this.#reconnecting) return this;
+    this.#reconnecting = true;
+    this.#downSince = Date.now();
+    void this.#reconnect();
+    return this;
   }
 
   get state(): ProxyRadioState {
@@ -164,7 +168,7 @@ export class ReconnectingProxyRadio implements ProxyRadio {
     );
     this.#state = session.radio.state;
     this.#stateSince = Date.now();
-    void session.ended.then(reason => this.#ended(session, reason));
+    void session.ended.then(reason => this.#ended(reason));
   }
 
   #setState(state: ProxyRadioState): void {
@@ -172,8 +176,7 @@ export class ReconnectingProxyRadio implements ProxyRadio {
     this.#state = state;
   }
 
-  #ended(session: RadioSession, reason: string): void {
-    void session;
+  #ended(reason: string): void {
     if (this.#closed) return;
     this.#session = undefined;
     this.#downSince = Date.now();
@@ -185,7 +188,9 @@ export class ReconnectingProxyRadio implements ProxyRadio {
 
   async #reconnect(): Promise<void> {
     let delay = this.#firstRetryDelayMs;
-    for (let attempt = 1; !this.#closed; attempt++) {
+    let attempt = 0;
+    while (!this.#closed) {
+      attempt++;
       await this.#wait(delay);
       if (this.#closed) return;
       try {

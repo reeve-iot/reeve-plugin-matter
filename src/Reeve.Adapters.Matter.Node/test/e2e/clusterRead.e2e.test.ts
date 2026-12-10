@@ -131,7 +131,7 @@ describe('cluster.read, over a real commissioning', () => {
     const secondWildcard = valuesOf(wildcardSecond);
 
     expect(Object.keys(firstWildcard).length).toBeGreaterThan(1);
-    expect(Object.keys(secondWildcard).length).toBe(Object.keys(firstWildcard).length);
+    expect(Object.keys(secondWildcard)).toHaveLength(Object.keys(firstWildcard).length);
     expect(secondWildcard['0']).toBe(false);
 
     await light.set({ onOff: { onOff: true } });

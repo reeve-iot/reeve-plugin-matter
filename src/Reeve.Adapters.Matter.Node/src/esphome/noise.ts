@@ -48,13 +48,19 @@ function hkdf(chainingKey: Uint8Array, input: Uint8Array, outputs: 2 | 3): Uint8
   return [first, second, hmac(temp, Uint8Array.from([...second, 3]))];
 }
 
+function chachaNonce(counter: bigint): Buffer {
+  const nonce = Buffer.alloc(12);
+  nonce.writeBigUInt64LE(counter, 4);
+  return nonce;
+}
+
 export class CipherState {
   #nonce = 0n;
 
   constructor(private readonly key: Uint8Array) {}
 
   encrypt(plaintext: Uint8Array, associatedData: Uint8Array = new Uint8Array()): Uint8Array {
-    const cipher = createCipheriv('chacha20-poly1305', this.key, this.#chachaNonce(), { authTagLength: TAG_LENGTH });
+    const cipher = createCipheriv('chacha20-poly1305', this.key, chachaNonce(this.#nonce), { authTagLength: TAG_LENGTH });
     cipher.setAAD(associatedData, { plaintextLength: plaintext.length });
     const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     this.#nonce++;
@@ -66,7 +72,7 @@ export class CipherState {
       throw new Error('a Noise message is shorter than its own authentication tag');
     }
     const body = ciphertext.subarray(0, ciphertext.length - TAG_LENGTH);
-    const decipher = createDecipheriv('chacha20-poly1305', this.key, this.#chachaNonce(), {
+    const decipher = createDecipheriv('chacha20-poly1305', this.key, chachaNonce(this.#nonce), {
       authTagLength: TAG_LENGTH,
     });
     decipher.setAuthTag(ciphertext.subarray(ciphertext.length - TAG_LENGTH));
@@ -76,11 +82,6 @@ export class CipherState {
     return Uint8Array.from(plaintext);
   }
 
-  #chachaNonce(): Buffer {
-    const nonce = Buffer.alloc(12);
-    nonce.writeBigUInt64LE(this.#nonce, 4);
-    return nonce;
-  }
 }
 
 export interface NoiseInitiatorOptions {
@@ -163,7 +164,7 @@ export class NoiseInitiator {
   #encryptAndHash(plaintext: Uint8Array): Uint8Array {
     const key = this.#key;
     if (key === undefined) throw new Error('a Noise handshake tried to encrypt before it had a key');
-    const cipher = createCipheriv('chacha20-poly1305', key, this.#chachaNonce(), { authTagLength: TAG_LENGTH });
+    const cipher = createCipheriv('chacha20-poly1305', key, chachaNonce(this.#nonce), { authTagLength: TAG_LENGTH });
     cipher.setAAD(this.#hash, { plaintextLength: plaintext.length });
     const ciphertext = Uint8Array.from(
       Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]),
@@ -178,7 +179,7 @@ export class NoiseInitiator {
     if (key === undefined) throw new Error('a Noise handshake tried to decrypt before it had a key');
     if (ciphertext.length < TAG_LENGTH) throw new Error('a Noise handshake answer is shorter than its own tag');
     const body = ciphertext.subarray(0, ciphertext.length - TAG_LENGTH);
-    const decipher = createDecipheriv('chacha20-poly1305', key, this.#chachaNonce(), { authTagLength: TAG_LENGTH });
+    const decipher = createDecipheriv('chacha20-poly1305', key, chachaNonce(this.#nonce), { authTagLength: TAG_LENGTH });
     decipher.setAuthTag(ciphertext.subarray(ciphertext.length - TAG_LENGTH));
     decipher.setAAD(this.#hash, { plaintextLength: body.length });
     const plaintext = Uint8Array.from(Buffer.concat([decipher.update(body), decipher.final()]));
@@ -187,11 +188,6 @@ export class NoiseInitiator {
     return plaintext;
   }
 
-  #chachaNonce(): Buffer {
-    const nonce = Buffer.alloc(12);
-    nonce.writeBigUInt64LE(this.#nonce, 4);
-    return nonce;
-  }
 }
 
 export function decodeNoisePsk(base64Key: string): Uint8Array {

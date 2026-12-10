@@ -7,7 +7,7 @@ internal sealed class MatterSnapshotProbe(IReadOnlyDictionary<uint, string> inne
 {
     private readonly HashSet<uint> _consulted = [];
 
-    public IReadOnlyCollection<uint> Consulted => _consulted.ToArray();
+    public IReadOnlyCollection<uint> GetConsulted() => _consulted.ToArray();
 
     private void Note(uint clusterId) => _consulted.Add(clusterId);
 

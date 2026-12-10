@@ -11,12 +11,12 @@ public sealed record PlannedField(
     string TargetSourceId, ushort VendorEndpointId, CompiledPack Pack, CompiledBinding Binding, CompiledTable? Table,
     CompiledClear? Clear)
 {
-    public IReadOnlyList<string> Tokens => Clear is null
+    public IReadOnlyList<string> GetTokens() => Clear is null
         ? Table?.Tokens ?? []
         : [VendorPackManifestReader.ClearToken, .. Table?.Tokens ?? []];
 
     public string Signature =>
-        $"{Binding.Canonical}={string.Join(',', Tokens)}"
+        $"{Binding.Canonical}={string.Join(',', GetTokens())}"
         + $"|{Bound(Binding.Scale?.CanonicalMin)}|{Bound(Binding.Scale?.CanonicalMax)}|{Binding.Slot.Unit}";
 
     private static string Bound(double? value) => value?.ToString("R", CultureInfo.InvariantCulture) ?? "";
@@ -145,7 +145,7 @@ public static class VendorBindingEngine
 
             object feature = slot.Kind switch
             {
-                CanonicalSlotKind.OpenEnum => new DiscoveredEnumFeature(slot.Key, slot.DisplayName, true, field.Tokens),
+                CanonicalSlotKind.OpenEnum => new DiscoveredEnumFeature(slot.Key, slot.DisplayName, true, field.GetTokens()),
                 CanonicalSlotKind.Toggle => new DiscoveredToggleFeature(slot.Key, slot.DisplayName, true),
                 _ => new DiscoveredNumericFeature(slot.Key, slot.DisplayName, true,
                     field.Binding.Scale!.CanonicalMin, field.Binding.Scale.CanonicalMax, 1, slot.Unit),
@@ -247,11 +247,11 @@ public static class VendorBindingEngine
         if (field.Table is { } table)
         {
             var token = value.TokenValue ?? value.TextValue
-                ?? throw new VendorCommandRefusedException($"{canonical} is chosen from {Offered(field.Tokens)}");
+                ?? throw new VendorCommandRefusedException($"{canonical} is chosen from {Offered(field.GetTokens())}");
             return table.Send(token) is { } sent
                 ? JsonValue.Create(sent)
                 : throw new VendorCommandRefusedException($"'{ManifestJson.Show(token)}' is not a {canonical} "
-                    + $"this device offers; it offers {Offered(field.Tokens)}");
+                    + $"this device offers; it offers {Offered(field.GetTokens())}");
         }
 
         if (field.Binding.Scale is not { } scale)

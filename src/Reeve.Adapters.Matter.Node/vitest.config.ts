@@ -6,6 +6,10 @@ export default defineConfig({
   test: {
     testTimeout: 10_000,
     environment: 'node',
+    coverage: {
+      reporter: ['text', ['lcov', { projectRoot: '../..' }]],
+      include: ['src/**/*.ts'],
+    },
     projects: [
       {
         extends: true,

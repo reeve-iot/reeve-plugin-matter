@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <SonarQubeAnalysisProperties xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://www.sonarsource.com/msbuild/integration/2015/1">
-  <Property Name="sonar.coverage.exclusions">tests/**,src/Reeve.Adapters.Matter.Node/**</Property>
+  <Property Name="sonar.coverage.exclusions">tests/**,src/Reeve.Adapters.Matter.Node/test/**,src/Reeve.Adapters.Matter.Node/scripts/**,src/Reeve.Adapters.Matter.Node/*.config.ts</Property>
+  <Property Name="sonar.javascript.lcov.reportPaths">src/Reeve.Adapters.Matter.Node/coverage/lcov.info</Property>
   <Property Name="sonar.cs.opencover.reportsPaths">**/TestResults/**/coverage.opencover.xml</Property>
-  <Property Name="sonar.issue.ignore.multicriteria">emptyblock,linqloop,nestedternary,makestatic,flagsenum,forcounter,publicexception,hardcodedpath,emptyclass,testassertion,callerinfo,catchlogging,complexity,parameters</Property>
+  <Property Name="sonar.issue.ignore.multicriteria">emptyblock,linqloop,nestedternary,makestatic,flagsenum,forcounter,publicexception,hardcodedpath,emptyclass,testassertion,callerinfo,catchlogging,complexity,parameters,tsnestedternary,tscomplexity,tsreadonlyprops,shelllocals,workflowshelllocals,scriptspathinjection</Property>
   <Property Name="sonar.issue.ignore.multicriteria.emptyblock.ruleKey">csharpsquid:S108</Property>
   <Property Name="sonar.issue.ignore.multicriteria.emptyblock.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.linqloop.ruleKey">csharpsquid:S3267</Property>
@@ -31,4 +32,16 @@
   <Property Name="sonar.issue.ignore.multicriteria.complexity.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.parameters.ruleKey">csharpsquid:S107</Property>
   <Property Name="sonar.issue.ignore.multicriteria.parameters.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsnestedternary.ruleKey">typescript:S3358</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsnestedternary.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tscomplexity.ruleKey">typescript:S3776</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tscomplexity.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsreadonlyprops.ruleKey">typescript:S6759</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsreadonlyprops.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.shelllocals.ruleKey">shell:S7679</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.shelllocals.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.workflowshelllocals.ruleKey">githubactions:S7679</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.workflowshelllocals.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.scriptspathinjection.ruleKey">tssecurity:S8707</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.scriptspathinjection.resourceKey">src/Reeve.Adapters.Matter.Node/scripts/**</Property>
 </SonarQubeAnalysisProperties>

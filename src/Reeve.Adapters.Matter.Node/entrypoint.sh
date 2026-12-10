@@ -24,6 +24,7 @@ case "$heap_flag" in
   --max-old-space-size=*)
     case "${heap_flag#--max-old-space-size=}" in
       '' | *[!0-9]*) refuse "the heap flag is not --max-old-space-size=<MiB>" ;;
+      *) ;;
     esac
     ;;
   *) refuse "the heap flag is not one the entrypoint allows" ;;

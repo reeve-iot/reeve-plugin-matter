@@ -5,7 +5,7 @@ const PIN = /^SHA256:([A-Za-z0-9+/]{43})$/;
 /** Drops base64 padding in one pass; a `/=+$/` replace is quadratic on a long run of `=`. */
 function unpadded(base64: string): string {
   let end = base64.length;
-  while (end > 0 && base64.charCodeAt(end - 1) === 0x3d) end--;
+  while (end > 0 && base64.codePointAt(end - 1) === 0x3d) end--;
   return base64.slice(0, end);
 }
 

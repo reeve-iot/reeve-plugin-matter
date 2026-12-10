@@ -61,7 +61,7 @@ function rig(options: RigOptions = {}) {
     firstRetryDelayMs: options.retryDelayMs ?? 1,
     maxRetryDelayMs: options.retryDelayMs ?? 4,
     ...(options.heartbeatMs === undefined ? {} : { unreachableHeartbeatMs: options.heartbeatMs }),
-  });
+  }).start();
   live.push(radio);
   return { radio, first, lines, opened, refusals: () => refusals };
 }

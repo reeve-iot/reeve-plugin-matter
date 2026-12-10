@@ -6,7 +6,7 @@ FROM ${NODE_IMAGE} AS builder
 WORKDIR /build
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ \
+ && apt-get install -y --no-install-recommends g++ make python3 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
@@ -54,7 +54,11 @@ RUN --mount=type=bind,from=repo,source=tools/third-party-notices/os-packages.sh,
  && apt-get purge -y --auto-remove libcap2-bin \
  && sh /tmp/os-packages.sh /usr/share/doc/reeve/OS-PACKAGES.md \
  && rm -rf /var/lib/apt/lists/*
-RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+RUN printf '\n## Operating system packages\n\n%s %s %s\n' \
+      'The operating system packages of this image, with their licences' \
+      'and the written offer for their source code,' \
+      'are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.' \
+      >> /app/THIRD-PARTY-NOTICES.md
 
 USER node
 

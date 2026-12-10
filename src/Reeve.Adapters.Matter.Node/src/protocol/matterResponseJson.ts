@@ -16,7 +16,7 @@ function encodeScalar(value: string | number | bigint | boolean): string {
       return value.toString();
     case 'number':
       if (!Number.isFinite(value)) {
-        throw new Error('a response field is not a finite number');
+        throw new TypeError('a response field is not a finite number');
       }
       return JSON.stringify(value);
     case 'boolean':

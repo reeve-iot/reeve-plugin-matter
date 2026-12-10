@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import type { LogSink } from '../matter/environment.js';
 import type { ProxyRadio } from './ProxyRadio.js';
 import { normalizeBleUuid, type ProxyRadioState } from './proxyProtocol.js';
@@ -459,5 +460,6 @@ function isTransient(state: ProxyRadioState): boolean {
 
 function describeReason(reason: unknown): string {
   if (typeof reason === 'number') return `0x${reason.toString(16).padStart(2, '0')}`;
-  return reason === undefined ? 'unknown' : String(reason);
+  if (reason === undefined) return 'unknown';
+  return typeof reason === 'string' ? reason : inspect(reason);
 }

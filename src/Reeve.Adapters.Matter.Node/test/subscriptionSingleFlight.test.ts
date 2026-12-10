@@ -29,13 +29,13 @@ function gatedController(options: { failWith?: Error } = {}) {
       _attributeIds: readonly number[] | undefined,
       _minFloor: number,
       _maxCeiling: number,
-      report: ((value: { endpointId: number; clusterId: number; attributeId: number; value: unknown }) => void) | undefined,
+      sinks: { onReport: (value: { endpointId: number; clusterId: number; attributeId: number; value: unknown }) => void },
     ) => {
       const ordinal = ++attempts;
       await new Promise<void>(resolve => releases.push(resolve));
       if (options.failWith !== undefined) throw options.failWith;
       const subscriptionId = 70 + ordinal;
-      report?.({ endpointId: 65535, clusterId: 4294967295, attributeId: ordinal, value: ordinal });
+      sinks.onReport({ endpointId: 65535, clusterId: 4294967295, attributeId: ordinal, value: ordinal });
       return {
         subscriptionId,
         maxIntervalSeconds: 300,

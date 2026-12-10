@@ -38,8 +38,7 @@ export function encodeAttributeValues(
 
     if (!first) out.push(',');
     first = false;
-    out.push(JSON.stringify(String(attributeId)), ':');
-    out.push(...encoded);
+    out.push(JSON.stringify(String(attributeId)), ':', ...encoded);
   }
   out.push('}');
   return out.join('');

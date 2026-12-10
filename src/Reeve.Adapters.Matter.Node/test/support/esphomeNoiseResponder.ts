@@ -44,9 +44,9 @@ export class ResponderCipher {
   }
 
   decrypt(ciphertext: Uint8Array): Uint8Array {
-    const body = ciphertext.subarray(0, ciphertext.length - 16);
+    const body = ciphertext.subarray(0, -16);
     const decipher = createDecipheriv('chacha20-poly1305', this.key, nonceFor(this.#nonce++), { authTagLength: 16 });
-    decipher.setAuthTag(ciphertext.subarray(ciphertext.length - 16));
+    decipher.setAuthTag(ciphertext.subarray(-16));
     decipher.setAAD(new Uint8Array(), { plaintextLength: body.length });
     return Uint8Array.from(Buffer.concat([decipher.update(body), decipher.final()]));
   }
@@ -124,9 +124,9 @@ export class NoiseResponder {
     return ciphertext;
   }
   #decryptAndHash(ciphertext: Uint8Array): Uint8Array {
-    const body = ciphertext.subarray(0, ciphertext.length - 16);
+    const body = ciphertext.subarray(0, -16);
     const decipher = createDecipheriv('chacha20-poly1305', this.#key!, nonceFor(this.#nonce++), { authTagLength: 16 });
-    decipher.setAuthTag(ciphertext.subarray(ciphertext.length - 16));
+    decipher.setAuthTag(ciphertext.subarray(-16));
     decipher.setAAD(this.#hash, { plaintextLength: body.length });
     const plaintext = Uint8Array.from(Buffer.concat([decipher.update(body), decipher.final()]));
     this.#mixHash(ciphertext);

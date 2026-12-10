@@ -93,7 +93,7 @@ function reachableHost(addresses: readonly string[], scope: SharingScope): strin
       ranked.push({ host: `${address}%${scope.interfaceName}`, rank: 2 });
     }
   }
-  return ranked.sort((a, b) => a.rank - b.rank)[0]?.host;
+  return ranked.toSorted((a, b) => a.rank - b.rank)[0]?.host;
 }
 
 export function outcomeOfExit(exit: number | null): SharingCodeOutcome {
@@ -125,7 +125,9 @@ export function runEpskc(
     let flooded = false;
     let settled = false;
     runningHelpers.add(child);
-    const abort = (): void => void child.kill('SIGKILL');
+    const abort = (): void => {
+      child.kill('SIGKILL');
+    };
     const finish = (run: EpskcRun): void => {
       if (settled) return;
       settled = true;

@@ -397,12 +397,11 @@ export class FakeEsphomeDevice {
     this.calls.push(`write handle=${handle} response=${withResponse} bytes=${data.length}`);
     try {
       await this.radio.write(addressString(address), MatterBle.SERVICE_UUID_SHORT, uuidFor(handle), data, withResponse);
-    } catch (error) {
+    } catch {
       this.#emitMessage(
         MessageType.BluetoothGATTErrorResponse,
         new ProtoWriter().varint(1, address).varint(2, handle).varint(3, 133).finish(),
       );
-      void error;
       return;
     }
     if (!withResponse) return;

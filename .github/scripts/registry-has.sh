@@ -4,6 +4,6 @@ registry_has() {
   if grep -Eqi 'not found|manifest unknown|name unknown|denied' <<< "$error"; then
     return 1
   fi
-  echo "cannot tell whether $1 exists: $error"
+  echo "cannot tell whether $1 exists: $error" >&2
   exit 1
 }

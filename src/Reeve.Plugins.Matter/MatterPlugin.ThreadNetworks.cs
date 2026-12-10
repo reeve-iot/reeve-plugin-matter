@@ -246,7 +246,7 @@ public sealed partial class MatterPlugin
     private async Task TrySendThreadNetworkAsync(string? tlv, CancellationToken ct)
     {
         try { await SendThreadNetworkAsync(tlv, ct).ConfigureAwait(false); }
-        catch (Exception) { }
+        catch (Exception ex) { LogThreadNetworkSendFailed(_logger, ex, _instanceId); }
     }
 
     private async Task RestoreImportedThreadNetworkAsync(CancellationToken ct)

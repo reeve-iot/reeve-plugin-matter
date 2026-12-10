@@ -44,7 +44,10 @@ function isProbeable(address: string, scope: ProbeScope): boolean {
 export function probeUrls(addresses: readonly string[], scope: ProbeScope): string[] {
   const usable = addresses.filter(a => isIP(a) !== 0 && isProbeable(a, scope));
   const ordered = [...usable.filter(a => isIP(a) === 4), ...usable.filter(a => isIP(a) === 6)];
-  return ordered.slice(0, MAX_PROBED_ADDRESSES).map(a => `http://${isIP(a) === 6 ? `[${a}]` : a}:${REST_PROBE_PORT}`);
+  return ordered.slice(0, MAX_PROBED_ADDRESSES).map(a => {
+    const host = isIP(a) === 6 ? `[${a}]` : a;
+    return `http://${host}:${REST_PROBE_PORT}`;
+  });
 }
 
 export function matchesBorderAgentId(body: string, advertisedId: string): boolean {

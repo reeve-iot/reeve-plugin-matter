@@ -16,7 +16,7 @@ export type SshSettingsRead = { readonly ok: true; readonly target: SshTarget } 
 
 const DEFAULT_PORT = 22;
 const HOST = /^(?!-)[A-Za-z0-9._:-]+$/;
-const USER = /^[^\s\u0000-\u001f\u007f@]+$/;
+const USER = /^[^\u0000- \u007f@]+$/;
 
 export function readSshSettings(setting: SshSetting): SshSettingsRead {
   const refuse = (error: string): SshSettingsRead => ({ ok: false, error });

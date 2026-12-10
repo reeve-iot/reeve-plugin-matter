@@ -77,6 +77,17 @@ export interface IcdCheckIn {
   readonly icdCounter: number;
 }
 
+export interface ClusterSubscriptionSinks {
+  readonly onReport: (report: {
+    endpointId: number;
+    clusterId: number;
+    attributeId: number;
+    value: unknown;
+  }) => void;
+  readonly onEvent?: (event: ClusterEventReport) => EventDelivery;
+  readonly onKeepAlive?: () => void;
+}
+
 export interface ClusterEventReport {
   readonly endpointId: number;
   readonly clusterId: number;
@@ -366,7 +377,7 @@ export class MatterController {
     try {
       while (pending.size > 0) {
         const outcome = await Promise.race([
-          Promise.allSettled([...pending]).then(() => 'settled' as const),
+          Promise.allSettled(pending).then(() => 'settled' as const),
           expired,
         ]);
         if (outcome === 'expired') {
@@ -923,19 +934,13 @@ export class MatterController {
     attributeIds: readonly number[] | undefined,
     minIntervalFloorSeconds: number,
     maxIntervalCeilingSeconds: number,
-    onReport: (report: {
-      endpointId: number;
-      clusterId: number;
-      attributeId: number;
-      value: unknown;
-    }) => void,
-    onEvent?: (event: ClusterEventReport) => EventDelivery,
-    onKeepAlive?: () => void,
+    sinks: ClusterSubscriptionSinks,
   ): Promise<{
     subscriptionId: number;
     maxIntervalSeconds: number;
     close: () => Promise<void>;
   }> {
+    const { onReport, onEvent, onKeepAlive } = sinks;
     const peer = this.peerFor(nodeId);
 
     if (onEvent !== undefined) await this.settleEventDeliveries(nodeId);
@@ -1030,7 +1035,7 @@ export class MatterController {
     commandId: number,
     fields: unknown,
     timedInvokeTimeoutMs: number | undefined,
-  ): Promise<{ response: unknown | undefined; statuses: readonly InvokeStatusEntry[] }> {
+  ): Promise<{ response: unknown; statuses: readonly InvokeStatusEntry[] }> {
     const peer = this.peerFor(nodeId);
     const { element, schema, responseSchema, responseElement, clusterName, largeMessage, scope } = schemaForCommand(
       clusterId,
@@ -1052,7 +1057,7 @@ export class MatterController {
       fields: named,
     };
 
-    let response: unknown | undefined;
+    let response: unknown;
     const statuses: InvokeStatusEntry[] = [];
 
     for await (const chunk of peer.interaction.invoke({

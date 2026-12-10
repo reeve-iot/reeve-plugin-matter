@@ -237,7 +237,7 @@ describe('the reverse KV RPC', () => {
     handle.store!.markDirty();
     await handle.store!.flush();
 
-    expect(fatals.length).toBe(1);
+    expect(fatals).toHaveLength(1);
     expect(fatals[0]!.name).toBe('MatterKvConflictError');
     expect(handle.store!.fatalError).toBeDefined();
   });

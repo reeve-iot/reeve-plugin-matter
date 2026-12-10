@@ -258,7 +258,7 @@ public sealed class MatterColdReplicaCommandTests
 
         var probe = new MatterSnapshotProbe(new Dictionary<uint, string>());
         MatterCommandTranslator.TranslateInvokes(command, probe);
-        probe.Consulted.Should().Contain(MatterClusterMapper.ClusterRvcRunMode, "a lookup by id is recorded");
+        probe.GetConsulted().Should().Contain(MatterClusterMapper.ClusterRvcRunMode, "a lookup by id is recorded");
 
         FluentActions.Invoking(() => probe.Keys.ToList()).Should().Throw<NotSupportedException>();
         FluentActions.Invoking(() => probe.Values.ToList()).Should().Throw<NotSupportedException>();

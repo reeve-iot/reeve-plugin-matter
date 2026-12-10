@@ -20,11 +20,11 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export function parseOtCtlOutput(stdout: string, exitStatus: number | undefined): OtCtlAnswer {
   const lines = stdout.split(/\r?\n/);
-  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  while (lines.at(-1) === '') lines.pop();
   if (lines.length === 0) return MALFORMED;
   if (lines[0]!.startsWith('> ')) lines[0] = lines[0]!.slice(2);
 
-  const last = lines[lines.length - 1]!;
+  const last = lines.at(-1)!;
   const error = ERROR_LINE.exec(last);
   if (error !== null) {
     return lines.length === 1 ? { kind: 'error', code: Number(error[1]), message: error[2]! } : MALFORMED;

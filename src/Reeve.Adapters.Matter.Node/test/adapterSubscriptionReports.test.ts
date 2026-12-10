@@ -21,7 +21,7 @@ describe('adapter peer subscriptions', () => {
     });
     const onReport = vi.fn();
 
-    await controller.subscribeCluster(42n, 1, 6, undefined, 1, 30, onReport);
+    await controller.subscribeCluster(42n, 1, 6, undefined, 1, 30, { onReport });
     const report = {
       kind: 'attr-value',
       path: { endpointId: 1, clusterId: 6, attributeId: 0 },

@@ -105,7 +105,7 @@ async function installEsphomeCentral(
     });
     return true;
   } catch (error) {
-    const installed = await install(environment, new ReconnectingProxyRadio({ open: openSession, log }), log, 'esphome');
+    const installed = await install(environment, new ReconnectingProxyRadio({ open: openSession, log }).start(), log, 'esphome');
     log('warn', 'the ESPHome radio could not be reached — commissioning over BLE is unavailable until it answers', {
       esphome: `${esphome.host}:${esphome.port}`,
       error: String(error),
@@ -201,7 +201,7 @@ async function installProxyCentral(
     const first = await openSession();
     return await install(environment, new ReconnectingProxyRadio({ first, open: openSession, log }), log, 'hci');
   } catch (error) {
-    const installed = await install(environment, new ReconnectingProxyRadio({ open: openSession, log }), log, 'hci');
+    const installed = await install(environment, new ReconnectingProxyRadio({ open: openSession, log }).start(), log, 'hci');
     log('warn', 'the BLE proxy could not be reached — commissioning over BLE is unavailable until it answers', {
       endpoint: proxy.endpoint,
       error: String(error),

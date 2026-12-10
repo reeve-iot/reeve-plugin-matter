@@ -49,7 +49,7 @@ function sessionIdOf(request: unknown): number | undefined {
 function callerOf(behavior: unknown): string | undefined {
   const address = (behavior as { context?: { session?: { peerAddress?: { nodeId?: unknown } } } })
     .context?.session?.peerAddress?.nodeId;
-  return address === undefined || address === null ? undefined : String(address);
+  return address === undefined || address === null ? undefined : String(address as bigint | number | string);
 }
 
 export function describeSignal(

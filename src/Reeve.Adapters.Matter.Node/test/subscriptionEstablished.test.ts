@@ -28,9 +28,9 @@ function controllerGranting(
       _attributeIds: readonly number[] | undefined,
       _minFloor: number,
       _maxCeiling: number,
-      onReport: (r: { endpointId: number; clusterId: number; attributeId: number; value: unknown }) => void,
+      sinks: { onReport: (r: { endpointId: number; clusterId: number; attributeId: number; value: unknown }) => void },
     ) => {
-      if (primeWith !== undefined) onReport(primeWith);
+      if (primeWith !== undefined) sinks.onReport(primeWith);
       return { subscriptionId: 77, maxIntervalSeconds: grantedSeconds, close: async () => undefined };
     },
   } as unknown as MatterController;

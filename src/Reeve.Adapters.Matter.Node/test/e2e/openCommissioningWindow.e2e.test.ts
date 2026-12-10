@@ -127,7 +127,7 @@ describe('open commissioning window, against a real device', () => {
 
     const fabrics = await controller.readCluster(nodeId, 0, 0x003e, [0x0001]);
     const entries = fabrics.values.get(0x0001) as Record<string, unknown>[];
-    expect(entries.length).toBe(2);
+    expect(entries).toHaveLength(2);
     const indices = entries.map(entry => entry['254']).sort();
     expect(indices).toEqual([1, 2]);
     expect(entries.map(entry => entry['5'])).toContain('Reeve');

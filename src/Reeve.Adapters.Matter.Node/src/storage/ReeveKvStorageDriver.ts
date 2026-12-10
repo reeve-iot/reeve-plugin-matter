@@ -480,7 +480,7 @@ function hydrate(data: Record<string, Record<string, SupportedStorageTypes>>): M
 }
 
 function sameGuid(a: string | undefined, b: string | undefined): boolean {
-  return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
+  return a !== undefined && a.toLowerCase() === b?.toLowerCase();
 }
 
 function sleep(ms: number): Promise<void> {

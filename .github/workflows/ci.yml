@@ -54,6 +54,18 @@ jobs:
       - run: dotnet build ReeveMatter.slnx -c Release
       - run: dotnet test tests/Reeve.Matter.Protocol.Tests -c Release --no-build --collect "XPlat Code Coverage;Format=opencover"
       - run: dotnet test tests/Reeve.Plugins.Matter.Tests -c Release --no-build --collect "XPlat Code Coverage;Format=opencover"
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/Reeve.Adapters.Matter.Node/package-lock.json
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        working-directory: src/Reeve.Adapters.Matter.Node
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        working-directory: src/Reeve.Adapters.Matter.Node
+        run: npm run test:unit -- --coverage
       - if: ${{ success() && env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
       - name: Test the OS package notices generator

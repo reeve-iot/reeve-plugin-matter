@@ -1,6 +1,6 @@
 import type { AdapterCommand, AdapterCommandResponse } from '@reeve-iot/workload-client';
 
-import type { MatterController } from '../../matter/MatterController.js';
+import type { ClusterEventReport, MatterController } from '../../matter/MatterController.js';
 import {
   UINT16_MAX,
   UINT32_MAX,
@@ -421,25 +421,29 @@ export function createClusterSubscribeHandler(
         attributeIds,
         minIntervalFloorSeconds,
         maxIntervalCeilingSeconds,
-        report => {
-          if (established === undefined) {
-            queued.push(() => emitReport(report));
-            return;
-          }
-          emitReport(report);
-        },
-        includeEvents
-          ? event => {
-              if (established === undefined) {
-                return new Promise<boolean>(resolve => {
-                  queuedEventAnswers.push(resolve);
-                  queued.push(() => resolve(emitEvent(event)));
-                });
-              }
-              return emitEvent(event);
+        {
+          onReport: report => {
+            if (established === undefined) {
+              queued.push(() => emitReport(report));
+              return;
             }
-          : undefined,
-        emitKeepAlive,
+            emitReport(report);
+          },
+          ...(includeEvents
+            ? {
+                onEvent: (event: ClusterEventReport) => {
+                  if (established === undefined) {
+                    return new Promise<boolean>(resolve => {
+                      queuedEventAnswers.push(resolve);
+                      queued.push(() => resolve(emitEvent(event)));
+                    });
+                  }
+                  return emitEvent(event);
+                },
+              }
+            : {}),
+          onKeepAlive: emitKeepAlive,
+        },
       );
 
       established = subscription;

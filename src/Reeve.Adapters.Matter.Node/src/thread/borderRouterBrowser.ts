@@ -39,7 +39,7 @@ export function createBorderRouterBrowser(deps: BorderRouterBrowserDeps): Border
 
   const isDue = (router: BorderRouterPayload): boolean => {
     const verdict = verdicts.get(router.extendedAddress);
-    return verdict === undefined || verdict.signature !== signatureOf(router) || now() - verdict.at >= PROBE_REFRESH_MS;
+    return verdict?.signature !== signatureOf(router) || now() - verdict.at >= PROBE_REFRESH_MS;
   };
 
   async function probeDue(routers: readonly BorderRouterPayload[]): Promise<void> {

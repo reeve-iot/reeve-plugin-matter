@@ -104,7 +104,11 @@ and the major versions of .NET and Node are bumped by hand.
 The `CI` workflow also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. The project uses the
 built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
 `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the coverage settings and the rules
-the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test projects.
+the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test projects. The adapter's
+unit tests write `src/Reeve.Adapters.Matter.Node/coverage/lcov.info` with paths relative to the repository root, and the
+`sonar` job runs them before the analysis ends.
+
+The C# rules turned off:
 
 | Rule | Why it is off |
 |---|---|
@@ -123,7 +127,17 @@ the repository turns off. SonarQube Cloud raises only rules scoped to test code 
 | S3776 cognitive complexity | The cluster mapper, the state translator and the adapter message handlers keep one device-class or message-kind decision in one method on purpose. Splitting it to meet a fixed threshold, which only the quality profile can change, scatters that decision across helpers. |
 | S107 too many parameters | Constructors take their injected dependencies, and internal helpers take the state they work on explicitly. A parameter object made only to lower the count adds a type without making the code clearer. |
 
-A rule is turned off here, with its reason in this table, never in the SonarQube Cloud quality profile. A single
+The rules turned off in the other languages:
+
+| Rule | Where | Why it is off |
+|---|---|---|
+| S3358 nested conditional | TypeScript | Style only, as in C#. |
+| S3776 cognitive complexity | TypeScript | As in C#: a message handler keeps one decision in one function rather than splitting it to meet a fixed threshold. |
+| S6759 React props read-only | TypeScript | Props are never assigned, and wrapping every props type in `Readonly<>` changes nothing at run time. |
+| S7679 shell parameters assigned to locals | shell, workflow `run` steps | Style only; short functions read `$1` directly. |
+| S8707 path injection | `src/Reeve.Adapters.Matter.Node/scripts/**` | The release tooling takes paths from the person who runs it; there is no untrusted caller. |
+
+A rule is turned off here, with its reason in a table, never in the SonarQube Cloud quality profile. A single
 finding that is wrong, or one the code keeps on purpose, is marked as a false positive or won't fix in SonarQube Cloud.
 
 ## Releasing
