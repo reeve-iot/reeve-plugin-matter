@@ -11,8 +11,8 @@ const run = promisify(execFile);
 
 const DISCRIMINATOR_SPACE = 4096;
 const DEFAULT_PASSCODE = 20202021;
-const PIPE_PATH = '/tmp/reeve-chip-pipe';
-const KVS_PATH = '/tmp/reeve-chip-kvs';
+const PIPE_PATH = '/root/reeve-chip-pipe';
+const KVS_PATH = '/root/reeve-chip-kvs';
 const READY_TIMEOUT_MS = 60_000;
 const LOG_TAIL_CHARS = 4_000;
 const ANSI = /\x1b\[[0-9;]*m/g;
