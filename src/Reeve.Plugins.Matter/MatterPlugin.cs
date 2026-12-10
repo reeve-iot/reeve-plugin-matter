@@ -24,7 +24,7 @@ public sealed partial class MatterPlugin
     : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IPluginDiagnosticsView, IDeviceSourceRemovalHandler,
       IInstanceActionFlowProvider, IPluginViewProvider, IPluginNavigationProvider,
       IDeviceOnboardingProvider, IAdapterDataFrameIngestor, ICameraWebRtcSource, ICameraPlaneIngestSource,
-      IMatterClusterOperations, IMatterCommandStateView
+      IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers
 {
     private const string AuditEntityType = "PluginInstance";
 
@@ -122,6 +122,8 @@ public sealed partial class MatterPlugin
     private readonly MatterDeviceStateAccumulator _stateAccumulator = new();
 
     private readonly MatterTypedCommandSender _typedCommands;
+
+    private readonly MatterAdapterFrameRouter _frameRouter;
 
     private readonly CheckpointMap<string, string> _deviceFriendlyNames;
 
@@ -560,6 +562,7 @@ public sealed partial class MatterPlugin
         _logger = host.Logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _typedCommands = new MatterTypedCommandSender(this, this, _timeProvider, _logger, instanceId);
+        _frameRouter = new MatterAdapterFrameRouter(this);
         _commissioningRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         SharingCodeRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         ThreadRepairRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
@@ -4248,7 +4251,10 @@ public sealed partial class MatterPlugin
     public Task IngestAdapterDataFrameAsync(string dataKind, string payloadJson, CancellationToken cancellationToken = default)
         => HandleAdapterDataFrameAsync(dataKind, payloadJson);
 
-    internal async Task HandleAdapterDataFrameAsync(string dataKind, string payloadJson)
+    internal Task HandleAdapterDataFrameAsync(string dataKind, string payloadJson) =>
+        _frameRouter.RouteAsync(dataKind, payloadJson);
+
+    DateTimeOffset IMatterAdapterFrameHandlers.NoteAdapterFrameReceived()
     {
         var receivedAt = _timeProvider.GetUtcNow();
         _lastEventAt = DateTimeOffset.UtcNow;
@@ -4256,105 +4262,89 @@ public sealed partial class MatterPlugin
         _lastAdapterMessageAt = receivedAt;
         Interlocked.Exchange(ref _lastAdapterMessageTicks, _lastAdapterMessageAt.UtcTicks);
         _adapterMessageEverReceived = true;
+        return receivedAt;
+    }
 
-        if (dataKind == MatterAdapterSessionFrames.DataKinds.AdapterHealth)
-        {
-            HandleAdapterHealthAsync(payloadJson);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.ClusterSubscribeEvent)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterClusterSubscribeEvent) is { } evt)
-            {
-                MarkSubscriptionAlive(evt.NodeId, receivedAt);
-                await HandleClusterEventAsync(evt, receivedAt, CancellationToken.None);
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.SubscriptionKeepAlive)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterSubscriptionKeepAliveEvent) is { } keepAlive)
-                MarkSubscriptionAlive(keepAlive.NodeId, receivedAt);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.SubscriptionEstablished)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterSubscriptionEstablishedEvent) is { } established)
-            {
-                RecordGrantedMaxInterval(established.NodeId, established.GrantedMaxIntervalSeconds);
-                MarkSubscriptionAlive(established.NodeId, receivedAt);
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.ClusterEvent)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterClusterEventReceived) is { } clusterEvt)
-                await HandleMatterClusterEventReceivedAsync(clusterEvt, receivedAt);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.CameraSignal)
-        {
-            await RouteCameraSignalAsync(payloadJson);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.NodeReachability)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterNodeReachabilityEvent) is { Nodes: { } reported })
-                await RecordNodeReachabilityAsync(
-                    reported.Where(report => report is not null).ToList(), receivedAt, CancellationToken.None);
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.ThreadStatus)
-        {
-            var status = WithoutNullBorderRouters(DeserializeAdapterPayload(payloadJson, Wire.MatterThreadStatusEvent));
-            if (status is not null && string.IsNullOrWhiteSpace(status.Source))
-            {
-                _logger.LogWarning(
-                    "[MatterPlugin:{InstanceId}] Dropped a Thread status that names no source.", _instanceId);
-            }
-            else if (status is not null)
-            {
-                await RunThreadStatusEffectsAsync(status, ApplyThreadStatus(status, receivedAt), receivedAt);
-                NameRoutesMissingForWarnedNodes(status);
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.IcdCheckin)
-        {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterIcdCheckinEvent) is { } checkin)
-            {
-                ApplyIcdCheckin(checkin, receivedAt);
+    void IMatterAdapterFrameHandlers.OnAdapterHealth(string payloadJson) => HandleAdapterHealthAsync(payloadJson);
 
-                try
-                {
-                    await ResubscribeIfSubscriptionUnprovenAsync(
-                        checkin.NodeId, "ICD check-in", CancellationToken.None, ResubscribeTrigger.IcdCheckin);
-                }
-                catch (Exception ex)
-                {
-                    LogCheckInResubscribeFailed(_logger, ex, _instanceId, checkin.NodeId);
-                }
-            }
-        }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.BleProxyLinkStatus)
+    async Task IMatterAdapterFrameHandlers.OnClusterReportAsync(MatterClusterSubscribeEvent report, DateTimeOffset receivedAt)
+    {
+        MarkSubscriptionAlive(report.NodeId, receivedAt);
+        await HandleClusterEventAsync(report, receivedAt, CancellationToken.None);
+    }
+
+    void IMatterAdapterFrameHandlers.OnSubscriptionKeepAlive(MatterSubscriptionKeepAliveEvent keepAlive, DateTimeOffset receivedAt) =>
+        MarkSubscriptionAlive(keepAlive.NodeId, receivedAt);
+
+    void IMatterAdapterFrameHandlers.OnSubscriptionEstablished(
+        MatterSubscriptionEstablishedEvent established, DateTimeOffset receivedAt)
+    {
+        RecordGrantedMaxInterval(established.NodeId, established.GrantedMaxIntervalSeconds);
+        MarkSubscriptionAlive(established.NodeId, receivedAt);
+    }
+
+    Task IMatterAdapterFrameHandlers.OnClusterEventAsync(MatterClusterEventReceived clusterEvent, DateTimeOffset receivedAt) =>
+        HandleMatterClusterEventReceivedAsync(clusterEvent, receivedAt);
+
+    Task IMatterAdapterFrameHandlers.OnCameraSignalAsync(string payloadJson) => RouteCameraSignalAsync(payloadJson);
+
+    Task IMatterAdapterFrameHandlers.OnNodeReachabilityAsync(MatterNodeReachabilityEvent reachability, DateTimeOffset receivedAt) =>
+        reachability.Nodes is { } reported
+            ? RecordNodeReachabilityAsync(
+                reported.Where(report => report is not null).ToList(), receivedAt, CancellationToken.None)
+            : Task.CompletedTask;
+
+    async Task IMatterAdapterFrameHandlers.OnThreadStatusAsync(MatterThreadStatusEvent status, DateTimeOffset receivedAt)
+    {
+        var withRouters = WithoutNullBorderRouters(status)!;
+        if (string.IsNullOrWhiteSpace(withRouters.Source))
         {
-            if (DeserializeAdapterPayload(payloadJson, Wire.MatterBleProxyLinkStatusEvent) is { } status)
-            {
-                _bleCertificateIssue.Want(!status.IsConnected
-                    && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.CertificateUntrusted);
-                await ReconcileIssueAsync(
-                    _bleCertificateIssue, "BLE proxy certificate not trusted", CertificateFixHint).ConfigureAwait(false);
-                _blePlaintextIssue.Want(!status.IsConnected
-                    && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.PlainTransportRefused);
-                await ReconcileIssueAsync(
-                    _blePlaintextIssue, "BLE proxy refused: TLS is required and the address is plain ws://",
-                    PlaintextBleProxyFixHint).ConfigureAwait(false);
-            }
+            _logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Dropped a Thread status that names no source.", _instanceId);
+            return;
         }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.KvRequest)
+
+        await RunThreadStatusEffectsAsync(withRouters, ApplyThreadStatus(withRouters, receivedAt), receivedAt);
+        NameRoutesMissingForWarnedNodes(withRouters);
+    }
+
+    async Task IMatterAdapterFrameHandlers.OnIcdCheckinAsync(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
+    {
+        ApplyIcdCheckin(checkin, receivedAt);
+
+        try
         {
-            await HandleKvRequestAsync(payloadJson).ConfigureAwait(false);
+            await ResubscribeIfSubscriptionUnprovenAsync(
+                checkin.NodeId, "ICD check-in", CancellationToken.None, ResubscribeTrigger.IcdCheckin);
         }
-        else if (dataKind == MatterAdapterSessionFrames.DataKinds.AdapterStarted)
+        catch (Exception ex)
         {
-            var firstAnnouncement = Interlocked.Exchange(ref _awaitingSessionAnnouncement, 0) == 1;
-            var newProcess = DeserializeAdapterPayload(payloadJson, Wire.MatterAdapterStartedEvent) is { } started
-                && !string.IsNullOrEmpty(started.ProcessId)
-                && OnAdapterStarted(started);
-            if (firstAnnouncement || newProcess) RequestFabricVerification();
+            LogCheckInResubscribeFailed(_logger, ex, _instanceId, checkin.NodeId);
         }
+    }
+
+    async Task IMatterAdapterFrameHandlers.OnBleProxyLinkStatusAsync(MatterBleProxyLinkStatusEvent status)
+    {
+        _bleCertificateIssue.Want(!status.IsConnected
+            && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.CertificateUntrusted);
+        await ReconcileIssueAsync(
+            _bleCertificateIssue, "BLE proxy certificate not trusted", CertificateFixHint).ConfigureAwait(false);
+        _blePlaintextIssue.Want(!status.IsConnected
+            && status.ErrorReason == Reeve.Matter.Protocol.ErrorReasonCodes.PlainTransportRefused);
+        await ReconcileIssueAsync(
+            _blePlaintextIssue, "BLE proxy refused: TLS is required and the address is plain ws://",
+            PlaintextBleProxyFixHint).ConfigureAwait(false);
+    }
+
+    Task IMatterAdapterFrameHandlers.OnKvRequestAsync(string payloadJson) => HandleKvRequestAsync(payloadJson);
+
+    void IMatterAdapterFrameHandlers.OnAdapterStarted(string payloadJson)
+    {
+        var firstAnnouncement = Interlocked.Exchange(ref _awaitingSessionAnnouncement, 0) == 1;
+        var newProcess = DeserializeAdapterPayload(payloadJson, Wire.MatterAdapterStartedEvent) is { } started
+            && !string.IsNullOrEmpty(started.ProcessId)
+            && OnAdapterStarted(started);
+        if (firstAnnouncement || newProcess) RequestFabricVerification();
     }
 
     private enum ThreadStatusTransition { None, WentOffline, CameOnline }
