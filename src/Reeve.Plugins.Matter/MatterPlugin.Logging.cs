@@ -30,21 +30,6 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] This replica now drives the fleet-wide sweep for workload {WorkloadId} (ownership: {Ownership}). It publishes session health for the others to render only while it is the replica the adapter's frames arrive at.")]
     private static partial void LogDrivingFleetSweep(ILogger logger, Guid instanceId, string workloadId, WorkloadSessionOwnership ownership);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Session-established re-emit attempt {Attempt} hit a not-connected adapter; backing off.")]
-    private static partial void LogReEmitAttemptNotConnected(ILogger logger, Exception exception, Guid instanceId, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Session-established re-emit attempt {Attempt} failed; backing off.")]
-    private static partial void LogReEmitAttemptFailed(ILogger logger, Exception exception, Guid instanceId, int attempt);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Session-established discovery re-emit settled every reachable node; the rest are unreachable and are retried by the state poll on its unreachable backoff.")]
-    private static partial void LogReEmitSettledEveryReachableNode(ILogger logger, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Failed to raise the stuck-reconnect issue (best-effort).")]
-    private static partial void LogStuckReconnectIssueNotRaised(ILogger logger, Exception exception, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Failed to clear the stuck-reconnect issue (best-effort).")]
-    private static partial void LogStuckReconnectIssueNotCleared(ILogger logger, Exception exception, Guid instanceId);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Watchdog cleared — adapter messages resumed.")]
     private static partial void LogWatchdogCleared(ILogger logger, Guid instanceId);
 

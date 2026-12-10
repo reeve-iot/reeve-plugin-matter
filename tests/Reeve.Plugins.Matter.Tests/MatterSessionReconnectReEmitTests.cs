@@ -135,7 +135,7 @@ public sealed class MatterSessionReconnectReEmitTests
 
         MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(
             "a permanently not-connected adapter never durably settles the stored nodes");
-        backoffs.Should().Be(MatterPlugin.MaxSessionEstablishedReEmitAttempts - 1,
+        backoffs.Should().Be(MatterSessionEstablishedReEmit.MaxAttempts - 1,
             "the retry budget is bounded to a fixed number of attempts");
         down.AwaitedWhileDisconnected.Should().BeGreaterThan(0, "every attempt hit the not-connected adapter");
     }

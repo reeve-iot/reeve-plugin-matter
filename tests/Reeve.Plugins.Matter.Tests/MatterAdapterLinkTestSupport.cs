@@ -432,11 +432,14 @@ internal static class MatterPluginTestSeam
         return next;
     }
 
+    private static readonly FieldInfo SessionEstablishedReEmitField =
+        typeof(MatterPlugin).GetField("_sessionEstablishedReEmit", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
     private static readonly FieldInfo SessionReEmitBackoffField =
-        typeof(MatterPlugin).GetField("_sessionReEmitBackoffForTests", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        typeof(MatterSessionEstablishedReEmit).GetField("_backoffForTests", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     public static void SetSessionReEmitBackoff(MatterPlugin plugin, Func<int, CancellationToken, Task> backoff) =>
-        SessionReEmitBackoffField.SetValue(plugin, backoff);
+        SessionReEmitBackoffField.SetValue(SessionEstablishedReEmitField.GetValue(plugin), backoff);
 
     private static readonly MethodInfo RunSessionReEmitMethod =
         typeof(MatterPlugin).GetMethod("RunSessionEstablishedReEmitAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;

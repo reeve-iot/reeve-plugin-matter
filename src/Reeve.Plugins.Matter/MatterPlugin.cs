@@ -24,7 +24,7 @@ public sealed partial class MatterPlugin
     : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IPluginDiagnosticsView, IDeviceSourceRemovalHandler,
       IInstanceActionFlowProvider, IPluginViewProvider, IPluginNavigationProvider,
       IDeviceOnboardingProvider, IAdapterDataFrameIngestor, ICameraWebRtcSource, ICameraPlaneIngestSource,
-      IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers
+      IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers, IMatterSessionReEmitHost
 {
     private const string AuditEntityType = "PluginInstance";
 
@@ -124,6 +124,10 @@ public sealed partial class MatterPlugin
     private readonly MatterTypedCommandSender _typedCommands;
 
     private readonly MatterAdapterFrameRouter _frameRouter;
+
+    private readonly MatterReconnectReEmitIssue _reconnectReEmitIssue;
+
+    private readonly MatterSessionEstablishedReEmit _sessionEstablishedReEmit;
 
     private readonly CheckpointMap<string, string> _deviceFriendlyNames;
 
@@ -480,25 +484,13 @@ public sealed partial class MatterPlugin
     private readonly SemaphoreSlim _startLock = new(1, 1);
 
     private volatile bool _storedNodesInterviewed;
-    private volatile bool _reconnectReEmitIssueRaised = true;
 
     private int _bootRaceReEmitAttempts;
     private const int MaxBootRaceReEmitRetries = 20;
 
-    internal const int MaxSessionEstablishedReEmitAttempts = 6;
-    private static readonly TimeSpan SessionEstablishedReEmitBaseDelay = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan SessionEstablishedReEmitMaxDelay = TimeSpan.FromSeconds(8);
-
-    private static readonly EventId ReconnectReEmitUnsettledEvent = new(3401, "MatterReconnectReEmitUnsettled");
-    private const string ReconnectReEmitUnsettledIssueCode = "matter_reconnect_reemit_unsettled";
-
     private int _sessionEpoch;
 
     internal Task? LastSessionEstablishedReEmit { get; private set; }
-
-#pragma warning disable CS0649
-    private Func<int, CancellationToken, Task>? _sessionReEmitBackoffForTests;
-#pragma warning restore CS0649
 
     private enum ReEmitOutcome { Settled, Retry, Unreachable }
 
@@ -563,6 +555,9 @@ public sealed partial class MatterPlugin
         _timeProvider = timeProvider ?? TimeProvider.System;
         _typedCommands = new MatterTypedCommandSender(this, this, _timeProvider, _logger, instanceId);
         _frameRouter = new MatterAdapterFrameRouter(this);
+        _reconnectReEmitIssue = new MatterReconnectReEmitIssue(host, () => _lifetimeCts.Token, _logger, instanceId);
+        _sessionEstablishedReEmit = new MatterSessionEstablishedReEmit(
+            this, _reconnectReEmitIssue, _timeProvider, _logger, instanceId);
         _commissioningRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         SharingCodeRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
         ThreadRepairRuns = new MatterCommissioningRuns(() => _timeProvider.GetUtcNow());
@@ -979,127 +974,31 @@ public sealed partial class MatterPlugin
         LogDrivingFleetSweep(_logger, _instanceId, WorkloadId, ownership);
     }
 
-    private async Task RunSessionEstablishedReEmitAsync(int epoch, CancellationToken ct)
+    private Task RunSessionEstablishedReEmitAsync(int epoch, CancellationToken ct) =>
+        _sessionEstablishedReEmit.RunAsync(epoch, ct);
+
+    bool IMatterStoredNodeReEmitter.SessionReady => _sessionReady;
+
+    int IMatterStoredNodeReEmitter.SessionEpoch => Volatile.Read(ref _sessionEpoch);
+
+    bool IMatterStoredNodeReEmitter.StoredNodesInterviewed => _storedNodesInterviewed;
+
+    Task<int> IMatterStoredNodeReEmitter.ReEmitDiscoveryForStoredNodesAsync(int epoch, CancellationToken ct, ReEmitScope scope) =>
+        ReEmitDiscoveryForStoredNodesAsync(epoch, ct, scope);
+
+    bool IMatterSessionReEmitHost.NodesAwaitingFastRetry => _nodesAwaitingFastRetry;
+
+    Task<bool> IMatterSessionReEmitHost.ShouldDriveFleetSweepAsync(CancellationToken ct) => ShouldDriveFleetSweepAsync(ct);
+
+    void IMatterSessionReEmitHost.ResumePendingReconnectReEmit(int epoch, CancellationToken ct)
     {
-        try
+        if (!ct.IsCancellationRequested
+            && _sessionReady
+            && Volatile.Read(ref _sessionEpoch) == epoch
+            && Interlocked.Exchange(ref _pendingReconnectReEmit, 0) == 1)
         {
-            for (var attempt = 0; attempt < MaxSessionEstablishedReEmitAttempts; attempt++)
-            {
-                if (ct.IsCancellationRequested || !_sessionReady || Volatile.Read(ref _sessionEpoch) != epoch)
-                    return;
-
-                if (!await ShouldDriveFleetSweepAsync(ct).ConfigureAwait(false))
-                    return;
-
-                try
-                {
-                    await ReEmitDiscoveryForStoredNodesAsync(
-                        epoch, ct, attempt == 0 ? ReEmitScope.All : ReEmitScope.Retryable).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (MatterAdapterNotConnectedException ex)
-                {
-                    LogReEmitAttemptNotConnected(_logger, ex, _instanceId, attempt + 1);
-                }
-                catch (Exception ex)
-                {
-                    LogReEmitAttemptFailed(_logger, ex, _instanceId, attempt + 1);
-                }
-
-                if (_storedNodesInterviewed) return;
-
-                if (!_nodesAwaitingFastRetry)
-                {
-                    LogReEmitSettledEveryReachableNode(_logger, _instanceId);
-                    return;
-                }
-
-                if (attempt + 1 >= MaxSessionEstablishedReEmitAttempts)
-                    break;
-                try
-                {
-                    var backoff = _sessionReEmitBackoffForTests;
-                    if (backoff is not null)
-                        await backoff(attempt, ct).ConfigureAwait(false);
-                    else
-                        await Task.Delay(SessionEstablishedReEmitDelay(attempt), _timeProvider, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-            }
-
-            _logger.LogWarning(ReconnectReEmitUnsettledEvent,
-                "[MatterPlugin:{InstanceId}] Session-established discovery re-emit did not durably settle every stored "
-                + "node after {Attempts} attempts; the state-poll loop keeps retrying at its slower cadence for a limited number of passes.",
-                _instanceId, MaxSessionEstablishedReEmitAttempts);
-
-            if (!ct.IsCancellationRequested && _sessionReady && !_storedNodesInterviewed)
-            {
-                await SafeRaiseReconnectReEmitUnsettledIssueAsync(ct).ConfigureAwait(false);
-                if (_storedNodesInterviewed) await SafeClearReconnectReEmitUnsettledIssueAsync().ConfigureAwait(false);
-            }
+            OnCommandPlaneReachabilityRegainedFromOp();
         }
-        finally
-        {
-            if (!ct.IsCancellationRequested
-                && _sessionReady
-                && Volatile.Read(ref _sessionEpoch) == epoch
-                && Interlocked.Exchange(ref _pendingReconnectReEmit, 0) == 1)
-            {
-                OnCommandPlaneReachabilityRegainedFromOp();
-            }
-        }
-    }
-
-    private async Task SafeRaiseReconnectReEmitUnsettledIssueAsync(CancellationToken ct)
-    {
-        _reconnectReEmitIssueRaised = true;
-        try
-        {
-            await _host.IssueRegistry.RaiseIssueAsync(
-                ReconnectReEmitUnsettledIssueCode,
-                Reeve.PluginAbstractions.Repairs.IssueSeverity.Warning,
-                "The Matter adapter session was re-established, but discovery could not be re-emitted for every "
-                + "commissioned device (some devices did not respond). Live state for those devices may be stale "
-                + "until they respond.",
-                fixHint: "Check that the affected devices are powered on, and for Thread devices that your Thread border router "
-                    + "is online and a Thread source is configured (threadSource). "
-                    + "The state poll retries for about 15 minutes; if the issue is still raised after that, run "
-                    + "\"Restart Matter Adapter\" for the restart steps or re-interview the affected node.",
-                repairFlowId: "matter_restart_adapter",
-                cancellationToken: ct).ConfigureAwait(false);
-            _reconnectReEmitIssueRaised = true;
-        }
-        catch (Exception ex)
-        {
-            LogStuckReconnectIssueNotRaised(_logger, ex, _instanceId);
-        }
-    }
-
-    private async Task SafeClearReconnectReEmitUnsettledIssueAsync()
-    {
-        if (!_reconnectReEmitIssueRaised) return;
-        try
-        {
-            await _host.IssueRegistry.ClearIssueAsync(ReconnectReEmitUnsettledIssueCode, _lifetimeCts.Token)
-                .ConfigureAwait(false);
-            _reconnectReEmitIssueRaised = false;
-        }
-        catch (Exception ex)
-        {
-            LogStuckReconnectIssueNotCleared(_logger, ex, _instanceId);
-        }
-    }
-
-    private static TimeSpan SessionEstablishedReEmitDelay(int attempt)
-    {
-        var scaled = TimeSpan.FromTicks(SessionEstablishedReEmitBaseDelay.Ticks * (1L << Math.Min(attempt, 20)));
-        return scaled < SessionEstablishedReEmitMaxDelay ? scaled : SessionEstablishedReEmitMaxDelay;
     }
 
     internal void CheckAdapterWatchdog(bool peerOwnsSession = false)
@@ -3525,7 +3424,7 @@ public sealed partial class MatterPlugin
             _storedNodesInterviewed = allNodesDurablySettled;
             _nodesAwaitingFastRetry = anyNodeAwaitingFastRetry;
             if (allNodesDurablySettled)
-                await SafeClearReconnectReEmitUnsettledIssueAsync().ConfigureAwait(false);
+                await _reconnectReEmitIssue.ClearAsync().ConfigureAwait(false);
 
             if (allNodesDurablySettled && nodes.Count > 0 && scope == ReEmitScope.All)
                 CloseObservationGapAfterFullReInterview(observationEpoch, observationRevision);
@@ -3811,8 +3710,8 @@ public sealed partial class MatterPlugin
             }
         }
 
-        if (_storedNodesInterviewed && _reconnectReEmitIssueRaised)
-            await SafeClearReconnectReEmitUnsettledIssueAsync().ConfigureAwait(false);
+        if (_storedNodesInterviewed && _reconnectReEmitIssue.IsRaised)
+            await _reconnectReEmitIssue.ClearAsync().ConfigureAwait(false);
 
         IReadOnlyList<StoredNode> nodes;
         try
