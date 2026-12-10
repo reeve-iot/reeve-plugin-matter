@@ -5409,18 +5409,20 @@ public sealed partial class MatterPlugin
         }
         else if (vanished.Count > 0 || ceilingChanged || unlistedInterviews.Count > 0)
         {
-            var trimmedEndpoints = currentEndpoints.Except(vanished).ToArray();
-            var trimmedKnown = knownParts.Intersect(newPartsSet).ToArray();
             try
             {
                 await _fabricStore.UpdateNodeAsync(nodeId, current => current with
                 {
-                    Endpoints = trimmedEndpoints,
+                    Endpoints = (current.Endpoints is { Length: > 0 } fresh ? fresh : [DefaultApplicationEndpointId])
+                        .Except(vanished).ToArray(),
                     EndpointInterviews = current.EndpointInterviews?
                         .Where(iv => !unlistedInterviews.Contains(iv.EndpointId)).ToArray() is { Length: > 0 } kept
                         ? kept
                         : null,
-                    KnownPartsList = trimmedKnown,
+                    KnownPartsList = (current.KnownPartsList is { Length: > 0 } freshKnown
+                            ? freshKnown
+                            : knownParts.ToArray())
+                        .Intersect(newPartsSet).ToArray(),
                     EndpointsPastWalkCeiling = pastCeiling > 0 ? pastCeiling : null,
                 }, ct: ct);
             }

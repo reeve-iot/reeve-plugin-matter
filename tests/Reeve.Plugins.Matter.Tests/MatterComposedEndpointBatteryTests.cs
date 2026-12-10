@@ -468,11 +468,20 @@ public sealed class MatterComposedEndpointBatteryTests
     public async Task A_power_source_endpoint_the_device_no_longer_lists_stops_keeping_the_node_unsettled()
     {
         const ulong nodeId = 320UL;
-        var harness = await DiscoverSensorWithBatteryEndpointAsync(nodeId, "[2]");
+        var harness = MatterStateHarness.Create();
+        harness.Adapter.SetClusterForEndpoint(1, BooleanState, """{"0": false}""");
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, $"{nodeId}:1", BooleanState, """{"0": false}""");
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, $"{nodeId}:2", PowerSource, """{"12":200,"14":0}""");
+        await harness.Plugin.FabricStore.SaveNodeAsync(LegacyNodeWithPowerSourceDevice(harness, nodeId), CancellationToken.None);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse();
 
         await harness.Plugin.HandlePartsListChangeAsync(nodeId, "[1]", CancellationToken.None);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
 
         var stored = (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!;
         stored.EndpointInterviews!.Select(iv => iv.EndpointId).Should().BeEquivalentTo(new ushort[] { 1 });
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeTrue(
+            "an endpoint the device no longer has cannot keep the node waiting for its answer");
     }
 }
