@@ -1,6 +1,6 @@
 import { createServer as createTlsServer } from 'node:https';
 import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
-import { WebSocket, WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
 import type { LogSink } from '../matter/environment.js';
 import type { ProxySocket } from './BleProxyLink.js';
@@ -184,7 +184,7 @@ export async function serveBleProxy(options: ServeBleProxyOptions): Promise<BleP
       });
 
       ws.on('message', data => {
-        void server.receive(Buffer.isBuffer(data) ? data.toString('utf8') : String(data));
+        void server.receive(rawText(data));
       });
       ws.once('close', () => {
         session = undefined;
@@ -218,4 +218,10 @@ export async function serveBleProxy(options: ServeBleProxyOptions): Promise<BleP
       await new Promise<void>(resolve => http.close(() => resolve()));
     },
   };
+}
+
+function rawText(data: RawData): string {
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
 }

@@ -98,7 +98,7 @@ export function ensureDclCertificateService(options: MatterEnvironmentOptions): 
 
 export async function closeMatterEnvironment(environment: Environment): Promise<void> {
   try {
-    await environment.close(StorageService);
+    await Promise.resolve(environment.close(StorageService));
   } finally {
     environment[Symbol.dispose]();
   }
@@ -134,7 +134,7 @@ export async function closeDclCertificateService(): Promise<void> {
   if (dclEnvironment !== undefined) {
     const environment = dclEnvironment;
     dclEnvironment = undefined;
-    await environment.close(StorageService);
+    await Promise.resolve(environment.close(StorageService));
   }
 }
 

@@ -62,7 +62,7 @@ jobs:
           cache-dependency-path: src/Reeve.Adapters.Matter.Node/package-lock.json
       - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
         working-directory: src/Reeve.Adapters.Matter.Node
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts
       - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
         working-directory: src/Reeve.Adapters.Matter.Node
         run: npm run test:unit -- --coverage

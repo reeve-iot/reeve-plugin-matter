@@ -125,7 +125,9 @@ export function runEpskc(
     let flooded = false;
     let settled = false;
     runningHelpers.add(child);
-    const abort = (): void => void child.kill('SIGKILL');
+    const abort = (): void => {
+      child.kill('SIGKILL');
+    };
     const finish = (run: EpskcRun): void => {
       if (settled) return;
       settled = true;
