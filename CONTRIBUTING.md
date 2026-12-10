@@ -56,6 +56,7 @@ cd src/Reeve.Adapters.Matter.Node
 npm run typecheck
 npm run test:unit
 npm run test:e2e
+npm run test:chip
 npm run bundle
 MATTER_E2E_ENTRY=bundle/main.mjs npx vitest run --config vitest.e2e.config.ts test/e2e/process.e2e.test.ts
 ```
@@ -65,6 +66,20 @@ nodes and commissions them over real mDNS on the local machine, so it needs mult
 takes minutes; do not run two e2e suites at once on one machine, because they starve each other and fail with commissioning
 timeouts. The last command runs the process-level suite against the bundle the image runs. A test whose pass depends on machine
 speed runs only with `REEVE_RUN_PERFORMANCE_TESTS=1`.
+
+The SDK device suite (`test:chip`, `test/chip/`) commissions example devices from the Matter SDK (connectedhomeip) through the
+adapter's own command handlers and drives them, so the controller is tested against the reference device stack and not only
+against matter.js. Each device is a container of the pinned `connectedhomeip/chip-cert-bins` image on the host network; the
+suite needs Docker and multicast like the e2e suite. Expectations come from the Matter specification and the device type, not
+from what the adapter does today, and a case that disagrees with the specification is a defect to fix, not an expectation to
+relax. The image exists for linux/arm64 only: CI runs the suite natively on the adapter job's arm64 leg, and an amd64 machine
+needs the arm64 emulator registered once per boot:
+
+```bash
+docker run --privileged --rm tonistiigi/binfmt --install arm64
+```
+
+Without it the suite refuses to start and says so. `MATTER_CHIP_IMAGE` runs it against another build of the image.
 
 A test should assert what the code does, not that a constant still holds its literal. The exceptions compare two artefacts that
 must agree, and so read files other than fixtures; they are listed in [docs/development](docs/development/README.md#tests-that-read-source).
@@ -91,7 +106,8 @@ must agree, and so read files other than fixtures; they are listed in [docs/deve
 ## Pull requests
 
 Open pull requests against `main`. The CI workflow (`.github/workflows/ci.yml`) builds the solution, runs the .NET tests on amd64 and the
-adapter's typecheck and unit suites on both architectures, the adapter's e2e and process suites on amd64 only, the OS package
+adapter's typecheck and unit suites on both architectures, the adapter's e2e and process suites on amd64 only, the SDK device
+suite on arm64 only, the OS package
 notices test `tools/third-party-notices/test-os-packages.sh`, builds both images on both architectures without pushing them, and
 packs the plugin without a signature. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour, configuration, ports or the
 manifest change.

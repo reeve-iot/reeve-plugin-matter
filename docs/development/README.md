@@ -51,6 +51,15 @@ the Matter data model from the `@matter/main` pin in `package.json`, and its bui
 never emits an octet string, a record or a fabric-sensitive attribute, so a bump cannot widen what the Endpoints view or a replica
 checkpoint carries without it showing in the diff.
 
+## SDK device image
+
+`test/chip/chipImage.ts` pins `connectedhomeip/chip-cert-bins` by tag and digest. Its tags are connectedhomeip commit hashes,
+so Renovate cannot order them and the pin moves by hand: take a newer tag from Docker Hub, pull it with
+`--platform linux/arm64`, put the tag and its digest in `PINNED_CHIP_IMAGE`, and run `npm run test:chip`. The image is published
+for linux/arm64 only. `all-devices-app` in it selects device types at start-up (`--device <type>:<endpoint>`) and accepts
+runtime commands on the pipe given with `--app-pipe`, which `ChipDevice.pipe` writes to; which commands a device type accepts
+depends on its translators in connectedhomeip `examples/all-devices-app`.
+
 ## Images
 
 Both images build from `src/Reeve.Adapters.Matter.Node` on `node:26-slim`; the build commands are in
