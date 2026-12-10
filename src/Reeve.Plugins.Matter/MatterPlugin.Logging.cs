@@ -69,12 +69,6 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Resync triggered — re-issued cluster subscriptions and re-emitted discovery.")]
     private static partial void LogResyncTriggered(ILogger logger, Guid instanceId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Command for {SourceId}: reading {Count} cluster(s) it is translated against and this replica cannot vouch for.")]
-    private static partial void LogReadingClustersForCommand(ILogger logger, Guid instanceId, string sourceId, int count);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Typed command for {SourceId} ({DeviceType}) carried out its verb without {Withheld}: the picker held no selection, which beside a verb is the interface echoing reported state rather than a resident choosing, so the device keeps what it already had.")]
-    private static partial void LogTypedCommandWithoutSelection(ILogger logger, Guid instanceId, string sourceId, DeviceType deviceType, string withheld);
-
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Post-command state read-back failed for node {NodeId}.")]
     private static partial void LogPostCommandReadBackFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
 
