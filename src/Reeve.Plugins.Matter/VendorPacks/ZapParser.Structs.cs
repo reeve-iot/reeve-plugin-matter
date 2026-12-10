@@ -105,7 +105,7 @@ public static partial class ZapParser
         foreach (var start in nodes)
         {
             if (start.Error is not null || start.Index >= 0) continue;
-            Enter(start);
+            Enter(start, ref next, open, work);
             while (work.TryPop(out var frame))
             {
                 var (node, edge) = frame;
@@ -114,7 +114,7 @@ public static partial class ZapParser
                     work.Push((node, edge + 1));
                     var target = node.Uses[edge];
                     if (target.Error is not null) continue;
-                    if (target.Index < 0) Enter(target);
+                    if (target.Index < 0) Enter(target, ref next, open, work);
                     else if (target.OnStack) node.Low = Math.Min(node.Low, target.Index);
                     continue;
                 }
@@ -134,7 +134,7 @@ public static partial class ZapParser
             }
         }
 
-        void Enter(StructNode node)
+        static void Enter(StructNode node, ref int next, Stack<StructNode> open, Stack<(StructNode Node, int Edge)> work)
         {
             node.Index = node.Low = next++;
             node.OnStack = true;
