@@ -364,4 +364,64 @@ public sealed class MatterComposedEndpointBatteryTests
         await restarted.DeliverSubscribeEventAsync(nodeId, endpointId: 2, PowerSource, attribute: 12, valueJson: "100");
         restarted.Sink.TypedStates.Should().ContainSingle(s => s.SourceId == $"{nodeId}:1");
     }
+
+    [Fact]
+    public async Task A_sleeping_battery_source_endpoint_of_a_stored_node_keeps_the_reconnect_open_until_it_answers()
+    {
+        const ulong nodeId = 316UL;
+        var harness = MatterStateHarness.Create();
+        harness.Adapter.SetClusterForEndpoint(1, BooleanState, """{"0": false}""");
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, $"{nodeId}:1", BooleanState, """{"0": false}""");
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, $"{nodeId}:2", PowerSource, """{"12":200,"14":0}""");
+        await harness.Plugin.FabricStore.SaveNodeAsync(LegacyNodeWithPowerSourceDevice(harness, nodeId), CancellationToken.None);
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(
+            "an endpoint that did not answer is not an endpoint without a battery");
+        MatterPluginTestSeam.NodeBatteryTargets(harness.Plugin, nodeId).Should().BeNull();
+
+        harness.Adapter.SetClusterForEndpoint(2, PowerSource, """{"0":1,"1":0,"12":200,"14":0,"31":[]}""");
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeTrue();
+        MatterPluginTestSeam.NodeBatteryTargets(harness.Plugin, nodeId).Should().BeEquivalentTo([$"{nodeId}:1"]);
+    }
+
+    [Fact]
+    public async Task An_older_builds_checkpoint_is_repointed_to_the_only_power_source_endpoint_without_reading_it()
+    {
+        const ulong nodeId = 317UL;
+        var harness = await DiscoverSensorWithBatteryEndpointAsync(nodeId, "[2]");
+        var checkpoint = await harness.Plugin.CreateCheckpointAsync(Instance, CancellationToken.None);
+        var olderBuild = System.Text.Json.Nodes.JsonNode.Parse(checkpoint!.Json)!.AsObject();
+        olderBuild.Remove("batterySourceEndpoints");
+
+        var restarted = MatterStateHarness.Create();
+        restarted.Adapter.SetClusterForEndpoint(1, BooleanState, """{"0": false}""");
+        await restarted.Plugin.FabricStore.SaveNodeAsync(
+            (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!, CancellationToken.None);
+        await restarted.Plugin.RestoreCheckpointAsync(Instance, olderBuild.ToJsonString(), CancellationToken.None);
+        await restarted.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        restarted.Sink.TypedStates.Clear();
+        await restarted.DeliverSubscribeEventAsync(nodeId, endpointId: 2, PowerSource, attribute: 12, valueJson: "100");
+        restarted.Sink.TypedStates.Should().ContainSingle(s => s.SourceId == $"{nodeId}:1");
+    }
+
+    [Fact]
+    public async Task A_node_stored_with_its_power_source_as_an_application_endpoint_stops_polling_it_after_the_reconnect()
+    {
+        const ulong nodeId = 318UL;
+        var harness = await LegacyStoredNodeAsync(nodeId, WiredPowerSourceJson);
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        var stored = (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!;
+        stored.Endpoints.Should().BeEquivalentTo(new ushort[] { 1 });
+        harness.Sink.Removed.Where(id => id == $"{nodeId}:2").Should().HaveCount(1);
+
+        await harness.Plugin.RefreshNodeStateAsync(stored, CancellationToken.None);
+        MatterPluginTestSeam.AccumulatorSnapshot(harness.Plugin, $"{nodeId}:2").Should().BeEmpty();
+    }
 }

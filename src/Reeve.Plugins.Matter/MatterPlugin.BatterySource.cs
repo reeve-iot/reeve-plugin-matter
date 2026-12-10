@@ -68,6 +68,7 @@ public sealed partial class MatterPlugin
     private void SetBatteryTargets(ulong nodeId, IReadOnlyList<string> targets, ushort sourceEndpoint = RootEndpointId)
     {
         _nodeBatteryTargets[nodeId] = targets;
+        _nodesAwaitingBatterySource.TryRemove(nodeId, out _);
         if (sourceEndpoint == RootEndpointId)
             _nodeBatterySourceEndpoints.TryRemove(nodeId, out _);
         else
@@ -77,6 +78,7 @@ public sealed partial class MatterPlugin
     private void ClearBatteryTargets(ulong nodeId)
     {
         _nodeBatteryTargets.TryRemove(nodeId, out _);
+        _nodesAwaitingBatterySource.TryRemove(nodeId, out _);
         _nodeBatterySourceEndpoints.TryRemove(nodeId, out _);
     }
 
@@ -90,11 +92,41 @@ public sealed partial class MatterPlugin
             .Concat(PowerSourceInterviews(node, interviews))
             .ToList();
 
-    private async Task<BatterySource?> ReadUtilityBatterySourceAsync(
+    private readonly record struct UtilityBatteryRead(BatterySource? Source, bool Answered);
+
+    private async Task<UtilityBatteryRead> ReadUtilityBatterySourceAsync(
         ulong nodeId, StoredEndpointInterview interview, CancellationToken ct)
     {
         var json = await ReadClusterOrNullAsync(nodeId, interview.EndpointId, MatterClusterMapper.ClusterPowerSource, ct);
-        return MatterClusterMapper.PowerSourceHasBattery(json) ? new BatterySource(interview.EndpointId, json!) : null;
+        var source = MatterClusterMapper.PowerSourceHasBattery(json) ? new BatterySource(interview.EndpointId, json!) : (BatterySource?)null;
+        return new UtilityBatteryRead(source, MatterClusterMapper.HasAnyAttribute(json));
+    }
+
+    private void RepointRememberedBatterySource(StoredNode node, IReadOnlyList<StoredEndpointInterview> sourceInterviews)
+    {
+        if (sourceInterviews is not [{ EndpointId: not RootEndpointId } only]
+            || BatterySourceEndpointOf(node.NodeId) != RootEndpointId
+            || !_nodeBatteryTargets.TryGetValue(node.NodeId, out var targets))
+            return;
+
+        SetBatteryTargets(node.NodeId, targets, only.EndpointId);
+    }
+
+    private async Task DropPowerSourceEndpointsFromApplicationEndpointsAsync(
+        StoredNode node, IEnumerable<StoredEndpointInterview> interviews, CancellationToken ct)
+    {
+        var powerSources = PowerSourceInterviews(node, interviews).Select(iv => iv.EndpointId).ToHashSet();
+        if (powerSources.Count == 0 || node.Endpoints?.Any(powerSources.Contains) != true) return;
+
+        await _fabricStore.UpdateNodeAsync(node.NodeId, stored => stored with
+        {
+            Endpoints = stored.Endpoints?.Where(ep => !powerSources.Contains(ep)).ToArray(),
+            EndpointStructure = stored.EndpointStructure?
+                .Select(row => powerSources.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device
+                    ? row with { Outcome = MatterEndpointOutcomes.PowerSource }
+                    : row)
+                .ToArray(),
+        }, createIfNeverHere: node, ct: ct);
     }
 
     internal async Task RetirePowerSourceEndpointDeviceAsync(string sourceId, CancellationToken ct)

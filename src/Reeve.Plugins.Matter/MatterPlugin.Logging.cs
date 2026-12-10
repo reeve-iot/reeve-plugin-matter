@@ -174,8 +174,8 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect (stored interview): node {NodeId} endpoint {EndpointId} re-emitted as {DeviceType}.")]
     private static partial void LogReconnectEndpointReEmitted(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId, string deviceType);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect (stored interview): self-healed EP0 battery association for node {NodeId} onto {TargetCount} app endpoint(s).")]
-    private static partial void LogBatteryAssociationSelfHealed(ILogger logger, Guid instanceId, ulong nodeId, int targetCount);
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect (stored interview): self-healed the battery association for node {NodeId} from the power source on endpoint {SourceEndpointId} onto {TargetCount} app endpoint(s).")]
+    private static partial void LogBatteryAssociationSelfHealed(ILogger logger, Guid instanceId, ulong nodeId, ushort sourceEndpointId, int targetCount);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: the retry of the discovery re-emit failed.")]
     private static partial void LogStatePollReEmitRetryFailed(ILogger logger, Exception exception, Guid instanceId);

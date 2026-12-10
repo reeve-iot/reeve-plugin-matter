@@ -433,6 +433,7 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<ulong, IReadOnlyList<string>> _nodeBatteryTargets;
     private readonly CheckpointMap<ulong, ushort> _nodeBatterySourceEndpoints;
+    private readonly ConcurrentDictionary<ulong, byte> _nodesAwaitingBatterySource = new();
 
     private static readonly TimeSpan PartsListDebounceWindow = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<ulong, (ITimer Timer, string? LatestValueJson)> _partsListDebounce = new();
@@ -3865,10 +3866,11 @@ public sealed partial class MatterPlugin
                 continue;
             }
 
-            if (isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId))
+            var batterySourceUnanswered = _nodesAwaitingBatterySource.ContainsKey(node.NodeId);
+            if ((isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId)) || batterySourceUnanswered)
             {
                 RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
-                LogBatteryTargetNotEstablished(_logger, _instanceId, node.NodeId, RootEndpointId);
+                LogBatteryTargetNotEstablished(_logger, _instanceId, node.NodeId, BatterySourceEndpointOf(node.NodeId));
                 continue;
             }
 
@@ -4017,9 +4019,14 @@ public sealed partial class MatterPlugin
             await RetractNoUsableEndpointsIssueAsync(node.NodeId, ct);
 
         if (!unreachable)
+        {
             await RetirePowerSourceEndpointDevicesAsync(node, interviews, ct);
+            await DropPowerSourceEndpointsFromApplicationEndpointsAsync(node, interviews, ct);
+        }
 
         var batterySourceInterviews = unreachable ? [] : BatterySourceInterviewsOf(node, interviews);
+        if (batterySourceInterviews.All(iv => iv.EndpointId != RootEndpointId))
+            RepointRememberedBatterySource(node, batterySourceInterviews);
         if (batterySourceInterviews.Count > 0
             && (!_nodeBatteryTargets.ContainsKey(node.NodeId)
                 || batterySourceInterviews.All(iv => iv.EndpointId != BatterySourceEndpointOf(node.NodeId))))
@@ -4050,6 +4057,7 @@ public sealed partial class MatterPlugin
         StoredNode node, string friendlyName, StoredEndpointInterview[] interviews,
         IReadOnlyList<StoredEndpointInterview> sourceInterviews, CancellationToken ct)
     {
+        _nodesAwaitingBatterySource.TryRemove(node.NodeId, out _);
         BatterySource? read;
         if (sourceInterviews[0].EndpointId == RootEndpointId)
         {
@@ -4060,10 +4068,16 @@ public sealed partial class MatterPlugin
         else
         {
             var utilitySources = new List<BatterySource>();
+            var unanswered = false;
             foreach (var interview in sourceInterviews)
-                if (await ReadUtilityBatterySourceAsync(node.NodeId, interview, ct) is { } utilitySource)
-                    utilitySources.Add(utilitySource);
+            {
+                var utilityRead = await ReadUtilityBatterySourceAsync(node.NodeId, interview, ct);
+                unanswered |= !utilityRead.Answered;
+                if (utilityRead.Source is { } utilitySource) utilitySources.Add(utilitySource);
+            }
+
             read = ChooseBatterySource(utilitySources);
+            if (read is null && unanswered) _nodesAwaitingBatterySource[node.NodeId] = 0;
         }
 
         if (read is not { } source)
@@ -4095,7 +4109,7 @@ public sealed partial class MatterPlugin
         if (batteryTargets.Count > 0)
         {
             SetBatteryTargets(node.NodeId, batteryTargets, source.EndpointId);
-            LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, batteryTargets.Count);
+            LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, source.EndpointId, batteryTargets.Count);
         }
     }
 
