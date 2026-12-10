@@ -21,7 +21,8 @@ public sealed record MatterValueView(
     bool OwnerPaused,
     DateTimeOffset NowUtc,
     IReadOnlyDictionary<ulong, DateTimeOffset> LastReportUtc,
-    IReadOnlyDictionary<ulong, string> RootPowerSourceHolder,
+    IReadOnlyDictionary<ulong, string> BatteryHolder,
+    IReadOnlyDictionary<ulong, ushort> BatterySourceEndpoint,
     Func<string, IReadOnlyDictionary<uint, string>> Snapshot);
 
 public static partial class MatterEndpointView
@@ -89,8 +90,9 @@ public static partial class MatterEndpointView
             if (clusterId > ushort.MaxValue) continue;
 
             var attributes = held.GetValueOrDefault(clusterId);
-            if (attributes is null && endpoint.EndpointId == RootEndpointId && clusterId == PowerSourceCluster
-                && values.RootPowerSourceHolder.TryGetValue(node.NodeId, out var holder))
+            if (attributes is null && clusterId == PowerSourceCluster
+                && endpoint.EndpointId == values.BatterySourceEndpoint.GetValueOrDefault(node.NodeId, (ushort)RootEndpointId)
+                && values.BatteryHolder.TryGetValue(node.NodeId, out var holder))
                 attributes = values.Snapshot(holder).GetValueOrDefault(clusterId);
             if (attributes is null) continue;
 

@@ -229,11 +229,11 @@ public sealed partial class MatterPlugin
             {
                 _attributes[MatterClusterMapper.ClusterPowerSource] = ep0PowerSourceJson;
                 _plugin._stateAccumulator.SeedCluster(_sourceId, MatterClusterMapper.ClusterPowerSource, ep0PowerSourceJson);
-                _plugin._nodeBatteryTargets[NodeId] = new[] { _sourceId };
+                _plugin.SetBatteryTargets(NodeId, new[] { _sourceId });
             }
             else if (!_plugin.NodeHasFoldedSceneControllerAggregate(_node))
             {
-                _plugin._nodeBatteryTargets.TryRemove(NodeId, out _);
+                _plugin.ClearBatteryTargets(NodeId);
             }
         }
 

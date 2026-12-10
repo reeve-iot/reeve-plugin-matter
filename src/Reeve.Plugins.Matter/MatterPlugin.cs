@@ -209,6 +209,7 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodeFreshReadGeneration);
         ForgetAbsent(_nodeAnsweredGeneration);
         ForgetAbsent(_nodeBatteryTargets);
+        ForgetAbsent(_nodeBatterySourceEndpoints);
         ForgetAbsent(_foldedAggregatesEmitted);
         ForgetAbsent(_buttonEndpointOrdinals);
         ForgetAbsent(_vendorPlans);
@@ -268,7 +269,7 @@ public sealed partial class MatterPlugin
         _checkinResubscribesWithoutProof.TryRemove(nodeId, out _);
         _lastCheckinResubscribeAt.TryRemove(nodeId, out _);
         _nodeLastRealReadAt.TryRemove(nodeId, out _);
-        _nodeBatteryTargets.TryRemove(nodeId, out _);
+        ClearBatteryTargets(nodeId);
         _foldedAggregatesEmitted.TryRemove(nodeId, out _);
         if (_buttonEndpointOrdinals.TryRemove(nodeId, out var buttons))
             foreach (var endpoint in buttons)
@@ -431,6 +432,8 @@ public sealed partial class MatterPlugin
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _nodeLastRealReadAt = new();
 
     private readonly CheckpointMap<ulong, IReadOnlyList<string>> _nodeBatteryTargets;
+    private readonly CheckpointMap<ulong, ushort> _nodeBatterySourceEndpoints;
+    private readonly ConcurrentDictionary<ulong, ushort> _nodesAwaitingBatterySource = new();
 
     private static readonly TimeSpan PartsListDebounceWindow = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<ulong, (ITimer Timer, string? LatestValueJson)> _partsListDebounce = new();
@@ -576,6 +579,7 @@ public sealed partial class MatterPlugin
         _deviceTypeIds = new(MarkObservationCheckpointChanged, StringComparer.Ordinal);
         _nodeGrantedMaxInterval = new(MarkObservationCheckpointChanged);
         _nodeBatteryTargets = new(MarkObservationCheckpointChanged);
+        _nodeBatterySourceEndpoints = new(MarkObservationCheckpointChanged);
         _lastSwitchEventNumber = new(MarkObservationCheckpointChanged);
         _switchFeatureMap = new(MarkObservationCheckpointChanged);
         _buttonEndpointOrdinals = new(MarkObservationCheckpointChanged);
@@ -2947,7 +2951,7 @@ public sealed partial class MatterPlugin
         try
         {
             var ps = await ReadClusterAsync(nodeId, RootEndpointId, MatterClusterMapper.ClusterPowerSource, ct);
-            if (MatterClusterMapper.PowerSourceHasBatPercent(ps) || MatterClusterMapper.PowerSourceHasBatChargeLevel(ps))
+            if (MatterClusterMapper.PowerSourceHasBattery(ps))
                 return ps;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
@@ -3384,7 +3388,7 @@ public sealed partial class MatterPlugin
             ep0PowerSourceJson, ordinalsAreAuthoritative: false, ct);
 
         if (ep0PowerSourceJson != null)
-            _nodeBatteryTargets[node.NodeId] = new[] { folded.SourceId };
+            SetBatteryTargets(node.NodeId, new[] { folded.SourceId });
 
         if (!node.IsIcd && advertised.Contains(MatterClusterMapper.ClusterIcdManagement))
             node = node with { IsIcd = true };
@@ -3805,8 +3809,7 @@ public sealed partial class MatterPlugin
 
             var isBatteryNode = node.EndpointInterviews is { Length: > 0 } storedInterviews
                 && storedInterviews.Any(iv =>
-                    iv.EndpointId == RootEndpointId
-                    && iv.ServerList.Contains(MatterClusterMapper.ClusterPowerSource));
+                    iv.EndpointId == RootEndpointId && iv.ServerList.Contains(MatterClusterMapper.ClusterPowerSource));
 
             try
             {
@@ -3863,10 +3866,12 @@ public sealed partial class MatterPlugin
                 continue;
             }
 
-            if (isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId))
+            var batterySourceUnanswered = _nodesAwaitingBatterySource.TryGetValue(node.NodeId, out var unansweredEndpoint);
+            if ((isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId)) || batterySourceUnanswered)
             {
                 RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
-                LogBatteryTargetNotEstablished(_logger, _instanceId, node.NodeId);
+                LogBatteryTargetNotEstablished(
+                    _logger, _instanceId, node.NodeId, batterySourceUnanswered ? unansweredEndpoint : RootEndpointId);
                 continue;
             }
 
@@ -3929,7 +3934,7 @@ public sealed partial class MatterPlugin
     {
         if (node.EndpointInterviews is not { Length: > 0 } interviews) return;
         var friendlyName = FriendlyNameFor(node);
-        foreach (var interview in interviews.Where(iv => iv.EndpointId != RootEndpointId))
+        foreach (var interview in ApplicationInterviews(node, interviews))
         {
             var sourceId = DeviceSourceId(node.NodeId, interview.EndpointId);
             var deviceTypes = interview.DeviceTypes;
@@ -3944,7 +3949,7 @@ public sealed partial class MatterPlugin
         StoredNode node, string friendlyName, StoredEndpointInterview[] interviews, CancellationToken ct,
         bool withhold = false)
     {
-        var appInterviews = interviews.Where(iv => iv.EndpointId != RootEndpointId).ToArray();
+        var appInterviews = ApplicationInterviews(node, interviews).ToArray();
 
         var accumulatorIsCold = appInterviews.Any(iv => CarriesNoMappedState(node.NodeId, iv));
 
@@ -4014,13 +4019,24 @@ public sealed partial class MatterPlugin
         if (!unreachable && appInterviews.Length > 0)
             await RetractNoUsableEndpointsIssueAsync(node.NodeId, ct);
 
-        var ep0AdvertisedBattery = !unreachable && interviews.Any(iv =>
-            iv.EndpointId == RootEndpointId && iv.ServerList.Contains(MatterClusterMapper.ClusterPowerSource));
-        if (ep0AdvertisedBattery && !_nodeBatteryTargets.ContainsKey(node.NodeId))
+        if (!unreachable)
+        {
+            await RetirePowerSourceEndpointDevicesAsync(node, interviews, ct);
+            await DropPowerSourceEndpointsFromApplicationEndpointsAsync(node, interviews, ct);
+        }
+
+        var batterySourceInterviews = unreachable ? [] : BatterySourceInterviewsOf(node, interviews);
+        if (batterySourceInterviews.All(iv => iv.EndpointId != RootEndpointId))
+            RepointRememberedBatterySource(node, batterySourceInterviews);
+        if (!unreachable && batterySourceInterviews.Count == 0)
+            _nodesAwaitingBatterySource.TryRemove(node.NodeId, out _);
+        if (batterySourceInterviews.Count > 0
+            && (!_nodeBatteryTargets.ContainsKey(node.NodeId)
+                || batterySourceInterviews.All(iv => iv.EndpointId != BatterySourceEndpointOf(node.NodeId))))
         {
             try
             {
-                await SelfHealBatteryFromEp0OnReconnectAsync(node, friendlyName, interviews, ct);
+                await SelfHealBatteryOnReconnectAsync(node, friendlyName, interviews, batterySourceInterviews, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -4029,7 +4045,7 @@ public sealed partial class MatterPlugin
             catch (Exception ex)
             {
                 _logger.LogWarning(ex,
-                    "[MatterPlugin:{InstanceId}] Reconnect (stored interview): EP0 battery self-heal failed for node "
+                    "[MatterPlugin:{InstanceId}] Reconnect (stored interview): battery self-heal failed for node "
                     + "{NodeId}; continuing so the node still subscribes (battery recovers on the next reconnect).",
                     _instanceId, node.NodeId);
             }
@@ -4040,29 +4056,48 @@ public sealed partial class MatterPlugin
         if (!withhold) MarkNodeReinterviewReady(node.NodeId);
     }
 
-    private async Task SelfHealBatteryFromEp0OnReconnectAsync(
-        StoredNode node, string friendlyName, StoredEndpointInterview[] interviews, CancellationToken ct)
+    private async Task SelfHealBatteryOnReconnectAsync(
+        StoredNode node, string friendlyName, StoredEndpointInterview[] interviews,
+        IReadOnlyList<StoredEndpointInterview> sourceInterviews, CancellationToken ct)
     {
-        var ep0Interview = interviews.First(iv =>
-            iv.EndpointId == RootEndpointId && iv.ServerList.Contains(MatterClusterMapper.ClusterPowerSource));
-        var ep0PowerSourceJson = await ReadEp0BatteryPowerSourceAsync(
-            node.NodeId, ep0Interview.ServerList, ep0Interview.DeviceTypes, ct);
-        if (ep0PowerSourceJson is null)
+        _nodesAwaitingBatterySource.TryRemove(node.NodeId, out _);
+        BatterySource? read;
+        if (sourceInterviews[0].EndpointId == RootEndpointId)
+        {
+            var rootJson = await ReadEp0BatteryPowerSourceAsync(
+                node.NodeId, sourceInterviews[0].ServerList, sourceInterviews[0].DeviceTypes, ct);
+            read = rootJson is null ? null : new BatterySource(RootEndpointId, rootJson);
+        }
+        else
+        {
+            var utilitySources = new List<BatterySource>();
+            ushort? unansweredEndpoint = null;
+            foreach (var interview in sourceInterviews)
+            {
+                var utilityRead = await ReadUtilityBatterySourceAsync(node.NodeId, interview, ct);
+                if (!utilityRead.Answered) unansweredEndpoint ??= interview.EndpointId;
+                if (utilityRead.Source is { } utilitySource) utilitySources.Add(utilitySource);
+            }
+
+            read = ChooseBatterySource(utilitySources);
+            if (read is null && unansweredEndpoint is { } waitingOn) _nodesAwaitingBatterySource[node.NodeId] = waitingOn;
+        }
+
+        if (read is not { } source)
             return;
 
-        var batteryTargets = new List<string>();
-        foreach (var interview in interviews)
-        {
-            if (interview.EndpointId == RootEndpointId)
-                continue;
-            var sourceId = DeviceSourceId(node.NodeId, interview.EndpointId);
-            var snapshot = _stateAccumulator.Snapshot(sourceId);
-            if (snapshot.Count == 0)
-                continue;
-            if (interview.ServerList.Contains(MatterClusterMapper.ClusterPowerSource))
-                continue;
+        var candidates = ApplicationInterviews(node, interviews)
+            .Where(iv => _stateAccumulator.Snapshot(DeviceSourceId(node.NodeId, iv.EndpointId)).Count > 0)
+            .ToList();
+        var targetEndpoints = BatteryTargetEndpoints(
+            source, candidates.Select(iv => new BatteryCandidate(
+                iv.EndpointId, iv.ServerList.Contains(MatterClusterMapper.ClusterPowerSource))).ToList());
 
-            _stateAccumulator.SeedCluster(sourceId, MatterClusterMapper.ClusterPowerSource, ep0PowerSourceJson);
+        var batteryTargets = new List<string>();
+        foreach (var interview in candidates.Where(iv => targetEndpoints.Contains(iv.EndpointId)))
+        {
+            var sourceId = DeviceSourceId(node.NodeId, interview.EndpointId);
+            _stateAccumulator.SeedCluster(sourceId, MatterClusterMapper.ClusterPowerSource, source.PowerSourceJson);
             batteryTargets.Add(sourceId);
 
             var deviceTypes = interview.DeviceTypes;
@@ -4076,8 +4111,8 @@ public sealed partial class MatterPlugin
 
         if (batteryTargets.Count > 0)
         {
-            _nodeBatteryTargets[node.NodeId] = batteryTargets;
-            LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, batteryTargets.Count);
+            SetBatteryTargets(node.NodeId, batteryTargets, source.EndpointId);
+            LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, source.EndpointId, batteryTargets.Count);
         }
     }
 
@@ -5198,7 +5233,7 @@ public sealed partial class MatterPlugin
         var targets = foldedTargets is not null
             ? foldedTargets
             : evt.ClusterId == MatterClusterMapper.ClusterPowerSource
-            && evt.EndpointId == RootEndpointId
+            && evt.EndpointId == BatterySourceEndpointOf(evt.NodeId)
             && _nodeBatteryTargets.TryGetValue(evt.NodeId, out var powerSourceTargets)
             && powerSourceTargets.Count > 0
                 ? powerSourceTargets
@@ -5360,6 +5395,10 @@ public sealed partial class MatterPlugin
         var added = WalkableParts(newParts).Except(knownParts).ToList();
         var pastCeiling = CountPastWalkCeiling(newParts);
         var ceilingChanged = pastCeiling != (storedNode.EndpointsPastWalkCeiling ?? 0);
+        var unlistedInterviews = (storedNode.EndpointInterviews ?? [])
+            .Where(iv => iv.EndpointId != RootEndpointId && !newPartsSet.Contains(iv.EndpointId))
+            .Select(iv => iv.EndpointId)
+            .ToHashSet();
         var lostChannel = vanished.Any(strip.Contains);
         var lostFoldPart = KnownMeasurementFold(storedNode) is { } measurementFold
             && measurementFold.Members.Append(measurementFold.Anchor).Any(ep => !newPartsSet.Contains(ep));
@@ -5368,16 +5407,22 @@ public sealed partial class MatterPlugin
             LogPartsListEndpointsAdded(_logger, _instanceId, added.Count, nodeId);
             await EmitDiscoveryForNodeAsync(storedNode, FriendlyNameFor(storedNode), ct);
         }
-        else if (vanished.Count > 0 || ceilingChanged)
+        else if (vanished.Count > 0 || ceilingChanged || unlistedInterviews.Count > 0)
         {
-            var trimmedEndpoints = currentEndpoints.Except(vanished).ToArray();
-            var trimmedKnown = knownParts.Intersect(newPartsSet).ToArray();
             try
             {
                 await _fabricStore.UpdateNodeAsync(nodeId, current => current with
                 {
-                    Endpoints = trimmedEndpoints,
-                    KnownPartsList = trimmedKnown,
+                    Endpoints = (current.Endpoints is { Length: > 0 } fresh ? fresh : [DefaultApplicationEndpointId])
+                        .Except(vanished).ToArray(),
+                    EndpointInterviews = current.EndpointInterviews?
+                        .Where(iv => !unlistedInterviews.Contains(iv.EndpointId)).ToArray() is { Length: > 0 } kept
+                        ? kept
+                        : null,
+                    KnownPartsList = (current.KnownPartsList is { Length: > 0 } freshKnown
+                            ? freshKnown
+                            : knownParts.ToArray())
+                        .Intersect(newPartsSet).ToArray(),
                     EndpointsPastWalkCeiling = pastCeiling > 0 ? pastCeiling : null,
                 }, ct: ct);
             }

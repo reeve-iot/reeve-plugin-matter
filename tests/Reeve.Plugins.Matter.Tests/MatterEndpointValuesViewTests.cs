@@ -274,7 +274,7 @@ public sealed class MatterEndpointValuesViewTests
         }).ToArray();
         var values = new MatterValueView(
             MatterValueSource.HoldsSession, Complete: true, OwnerPaused: false, ReceivedAt,
-            new Dictionary<ulong, DateTimeOffset>(), new Dictionary<ulong, string>(),
+            new Dictionary<ulong, DateTimeOffset>(), new Dictionary<ulong, string>(), new Dictionary<ulong, ushort>(),
             _ => new Dictionary<uint, string> { [MatterClusterMapper.ClusterThermostat] = thermostat });
 
         var payload = MatterEndpointView.Render(nodes, packs: null, values);
