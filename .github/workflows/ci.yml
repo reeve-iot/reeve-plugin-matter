@@ -97,6 +97,9 @@ jobs:
       - name: End-to-end tests (real mDNS, real commissioning)
         if: matrix.arch == 'amd64'
         run: npm run test:e2e
+      - name: SDK device tests (CHIP example apps, arm64 image)
+        if: matrix.arch == 'arm64'
+        run: npm run test:chip
       - name: Bundle and run the end-to-end process test against it
         if: matrix.arch == 'amd64'
         run: |
