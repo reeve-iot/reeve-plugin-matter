@@ -1,27 +1,32 @@
-import { writeFileSync } from 'node:fs';
-
-import { Matter } from '@matter/model';
+import { Specification } from '@matter/model';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned, type EmittedFrame } from './AdapterRig.js';
+import { AdapterRig, type Commissioned } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
-
-const CAPTURE_ENV = 'MATTER_CHIP_CAPTURE';
-
-const ROOT_ENDPOINT = 0;
-const DESCRIPTOR = 0x001d;
-const DESCRIPTOR_DEVICE_TYPE_LIST = 0x0000;
-const DESCRIPTOR_SERVER_LIST = 0x0001;
-const DESCRIPTOR_PARTS_LIST = 0x0003;
-const DEVICE_TYPE_STRUCT_DEVICE_TYPE = '0';
+import {
+  NodeCapture,
+  type NodeActivity,
+  ROOT_ENDPOINT,
+  clientsIn,
+  definedBySpecification,
+  deviceTypesIn,
+  eventFields,
+  isEvent,
+  isReport,
+  partsIn,
+  required,
+  serversIn,
+  specDeviceType,
+  valueOf,
+} from './nodeModel.js';
 
 const IDENTIFY = 0x0003;
 const POWER_SOURCE_DEVICE_TYPE = 0x0011;
 const IDENTIFY_TIME = 0x0000;
 const IDENTIFY_COMMAND = 0x00;
-const IDENTIFY_SECONDS = 5;
+const IDENTIFY_SECONDS = 60;
 
 const ON_OFF = 0x0006;
 const ON_OFF_ATTRIBUTE = 0x0000;
@@ -64,11 +69,14 @@ const SETPOINT_STEP_HUNDREDTHS = 100;
 
 const FAN_CONTROL = 0x0202;
 const FAN_MODE = 0x0000;
+const FAN_MODE_MEDIUM = 2;
 const FAN_MODE_HIGH = 3;
 
 const VALVE = 0x0081;
 const VALVE_CURRENT_STATE = 0x0004;
 const VALVE_OPEN = 0x00;
+const VALVE_CLOSE = 0x01;
+const VALVE_STATE_CLOSED = 0;
 const VALVE_STATE_OPEN = 1;
 
 const CHIME = 0x0556;
@@ -79,14 +87,8 @@ const SWITCH = 0x003b;
 const SWITCH_INITIAL_PRESS = 0x01;
 const INITIAL_PRESS_NEW_POSITION = '0';
 
-const GENERAL_DIAGNOSTICS = 0x0033;
-const NETWORK_INTERFACES = 0x0000;
-
 const BRIDGED_DEVICE_BASIC_INFORMATION = 0x0039;
 const BRIDGED_REACHABLE = 0x0011;
-
-const REPORT = 'matterClusterSubscribeEvent';
-const EVENT = 'matterClusterEvent';
 
 type Action = (endpointId: number) => Promise<void>;
 
@@ -106,14 +108,8 @@ const teardown: Closeable[] = [];
 let device: ChipDevice;
 let rig: AdapterRig;
 let commissioned: Commissioned;
-interface Capture {
-  readonly reads: Record<string, Record<string, unknown>>;
-  readonly reports: Record<string, string>;
-}
-
-const captures: Record<string, Capture> = {};
-
-const valueOf = (values: Record<string, unknown>, attributeId: number): unknown => values[String(attributeId)];
+let capture: NodeCapture;
+let activity: NodeActivity;
 
 async function read(endpointId: number, clusterId: number, attributeId: number): Promise<unknown> {
   return valueOf(await rig.read(commissioned.nodeId, endpointId, clusterId, [attributeId]), attributeId);
@@ -128,21 +124,6 @@ async function invoke(
   const result = await rig.invoke(commissioned.nodeId, endpointId, clusterId, commandId, fields);
   expect(result.success, result.errorMessage).toBe(true);
 }
-
-const isReport = (endpointId: number, clusterId: number, attributeId: number, valueJson: string) =>
-  (frame: EmittedFrame): boolean =>
-    frame.dataKind === REPORT
-    && frame.payload['endpointId'] === endpointId
-    && frame.payload['clusterId'] === clusterId
-    && frame.payload['attributeId'] === attributeId
-    && frame.payload['valueJson'] === valueJson;
-
-const isEvent = (endpointId: number, clusterId: number, eventId: number) =>
-  (frame: EmittedFrame): boolean =>
-    frame.dataKind === EVENT
-    && frame.payload['endpointId'] === endpointId
-    && frame.payload['clusterId'] === clusterId
-    && frame.payload['eventId'] === eventId;
 
 async function expectReport(
   change: () => Promise<void>,
@@ -241,9 +222,10 @@ const changesModeOnTheDevice: Action = async endpointId => {
 };
 
 const goesToALiftPercentage: Action = async endpointId => {
+  const target = (await read(endpointId, WINDOW_COVERING, TARGET_POSITION_LIFT_PERCENT_100THS)) === 5000 ? 2500 : 5000;
   await expectReport(
-    () => invoke(endpointId, WINDOW_COVERING, GO_TO_LIFT_PERCENTAGE, { 0: 5000 }),
-    endpointId, WINDOW_COVERING, TARGET_POSITION_LIFT_PERCENT_100THS, 5000,
+    () => invoke(endpointId, WINDOW_COVERING, GO_TO_LIFT_PERCENTAGE, { 0: target }),
+    endpointId, WINDOW_COVERING, TARGET_POSITION_LIFT_PERCENT_100THS, target,
   );
 };
 
@@ -259,16 +241,23 @@ const raisesTheHeatingSetpoint: Action = async endpointId => {
 };
 
 const takesAFanModeWrite: Action = async endpointId => {
+  const target = (await read(endpointId, FAN_CONTROL, FAN_MODE)) === FAN_MODE_HIGH ? FAN_MODE_MEDIUM : FAN_MODE_HIGH;
   await expectReport(
     async () => {
-      const result = await rig.write(commissioned.nodeId, endpointId, FAN_CONTROL, FAN_MODE, FAN_MODE_HIGH);
+      const result = await rig.write(commissioned.nodeId, endpointId, FAN_CONTROL, FAN_MODE, target);
       expect(result.success, result.errorMessage).toBe(true);
     },
-    endpointId, FAN_CONTROL, FAN_MODE, FAN_MODE_HIGH,
+    endpointId, FAN_CONTROL, FAN_MODE, target,
   );
 };
 
 const opensTheValve: Action = async endpointId => {
+  if ((await read(endpointId, VALVE, VALVE_CURRENT_STATE)) === VALVE_STATE_OPEN) {
+    await expectReport(
+      () => invoke(endpointId, VALVE, VALVE_CLOSE),
+      endpointId, VALVE, VALVE_CURRENT_STATE, VALVE_STATE_CLOSED,
+    );
+  }
   await expectReport(
     () => invoke(endpointId, VALVE, VALVE_OPEN),
     endpointId, VALVE, VALVE_CURRENT_STATE, VALVE_STATE_OPEN,
@@ -285,7 +274,7 @@ const reportsADoorbellPress: Action = async endpointId => {
   const mark = rig.frames.length;
   await device.pipe({ Name: 'ShortPress', EndpointId: endpointId });
   const event = await rig.waitForFrame(isEvent(endpointId, SWITCH, SWITCH_INITIAL_PRESS), 'the InitialPress event', mark);
-  const fields = JSON.parse(event.payload['payloadJson'] as string) as Record<string, unknown>;
+  const fields = eventFields(event);
   expect(fields[INITIAL_PRESS_NEW_POSITION]).toBe(1);
 };
 
@@ -359,79 +348,6 @@ const endpointOf = (index: number): number => index + 1;
 const AGGREGATOR_ENDPOINT = DEVICE_TYPES.length + 1;
 const BRIDGED_NODE_ENDPOINT = AGGREGATOR_ENDPOINT + 1;
 
-function specDeviceType(name: string) {
-  const deviceType = Matter.deviceTypes.find(candidate => candidate.name === name);
-  expect(deviceType, `the device type ${name} in the Matter specification model`).toBeDefined();
-  return deviceType!;
-}
-
-function mandatory(name: string, element: 'serverCluster' | 'deviceType'): number[] {
-  return specDeviceType(name).requirements
-    .filter(requirement => requirement.element === element && requirement.conformance.toString() === 'M')
-    .map(requirement => Number(requirement.id));
-}
-
-async function descriptorOf(endpointId: number): Promise<Record<string, unknown>> {
-  return rig.read(commissioned.nodeId, endpointId, DESCRIPTOR);
-}
-
-function deviceTypesIn(descriptor: Record<string, unknown>): number[] {
-  const list = valueOf(descriptor, DESCRIPTOR_DEVICE_TYPE_LIST) as Record<string, unknown>[];
-  return list.map(entry => Number(entry[DEVICE_TYPE_STRUCT_DEVICE_TYPE]));
-}
-
-const serversIn = (descriptor: Record<string, unknown>): number[] =>
-  valueOf(descriptor, DESCRIPTOR_SERVER_LIST) as number[];
-
-const partsIn = (descriptor: Record<string, unknown>): number[] =>
-  valueOf(descriptor, DESCRIPTOR_PARTS_LIST) as number[];
-
-async function endpointTree(endpointId: number): Promise<Map<number, Record<string, unknown>>> {
-  const tree = new Map<number, Record<string, unknown>>();
-  const pending = [endpointId];
-  while (pending.length > 0) {
-    const next = pending.shift()!;
-    if (tree.has(next)) continue;
-    const descriptor = await descriptorOf(next);
-    tree.set(next, descriptor);
-    pending.push(...partsIn(descriptor));
-  }
-  return tree;
-}
-
-const describesTheHost = (clusterId: unknown, attributeId: unknown): boolean =>
-  clusterId === GENERAL_DIAGNOSTICS && attributeId === NETWORK_INTERFACES;
-
-function reportsOf(tree: Map<number, Record<string, unknown>>): Record<string, string> {
-  const reports: Record<string, string> = {};
-  for (const frame of rig.frames) {
-    const endpointId = frame.payload['endpointId'];
-    if (frame.dataKind !== REPORT || typeof endpointId !== 'number' || !tree.has(endpointId)) continue;
-    if (describesTheHost(frame.payload['clusterId'], frame.payload['attributeId'])) continue;
-    reports[`${endpointId}/${String(frame.payload['clusterId'])}/${String(frame.payload['attributeId'])}`] =
-      frame.payload['valueJson'] as string;
-  }
-  return reports;
-}
-
-async function capture(tree: Map<number, Record<string, unknown>>): Promise<Capture> {
-  return { reads: await readEveryCluster(tree), reports: reportsOf(tree) };
-}
-
-async function readEveryCluster(tree: Map<number, Record<string, unknown>>): Promise<Record<string, Record<string, unknown>>> {
-  const values: Record<string, Record<string, unknown>> = {};
-  for (const [endpointId, descriptor] of tree) {
-    for (const clusterId of serversIn(descriptor)) {
-      const attributes = await rig.read(commissioned.nodeId, endpointId, clusterId);
-      expect(Object.keys(attributes).length, `endpoint ${endpointId} cluster ${clusterId} answered a read`).toBeGreaterThan(0);
-      values[`${endpointId}/${clusterId}`] = Object.fromEntries(
-        Object.entries(attributes).filter(([attributeId]) => !describesTheHost(clusterId, Number(attributeId))),
-      );
-    }
-  }
-  return values;
-}
-
 beforeAll(async () => {
   device = await ChipDevice.start({
     app: 'all-devices-app',
@@ -445,42 +361,49 @@ beforeAll(async () => {
   teardown.push({ what: `the CHIP device ${device.container}`, close: () => device.remove() });
   rig = await AdapterRig.start(teardown);
   commissioned = await rig.commission(device.qrPayload);
+  capture = new NodeCapture(rig, commissioned.nodeId);
+  activity = await capture.activity();
   const subscribed = await rig.subscribeAll(commissioned.nodeId);
   expect(subscribed.success, subscribed.errorMessage).toBe(true);
 });
 
 afterAll(async () => {
-  const capturePath = process.env[CAPTURE_ENV];
-  if (capturePath !== undefined && capturePath !== '') {
-    writeFileSync(capturePath, `${JSON.stringify(captures, null, 2)}\n`);
-  }
   await closeAll(teardown);
+  capture?.writeIfRequested('all-devices-app');
 }, 120_000);
 
 describe('every device type of the SDK all-devices-app on one node, through the adapter handlers', () => {
-  it('lists every requested endpoint in the root PartsList of a Root Node (Core 9.5)', async () => {
-    const root = await descriptorOf(ROOT_ENDPOINT);
+  it('is a Root Node with its required clusters, listing every requested endpoint (Core 9.5)', async () => {
+    const root = await capture.descriptorOf(ROOT_ENDPOINT);
     expect(deviceTypesIn(root)).toContain(specDeviceType('RootNode').id);
+    expect(serversIn(root)).toEqual(expect.arrayContaining(required('RootNode', 'serverCluster', activity)));
     expect(partsIn(root)).toEqual(expect.arrayContaining(
       [...DEVICE_TYPES.map((_, index) => endpointOf(index)), AGGREGATOR_ENDPOINT, BRIDGED_NODE_ENDPOINT],
     ));
-    captures['root-node'] = await capture(new Map([[ROOT_ENDPOINT, root]]));
+    await capture.record('root-node', new Map([[ROOT_ENDPOINT, root]]));
   });
 
   DEVICE_TYPES.forEach((type, index) => {
     const endpointId = endpointOf(index);
-    const spec = type.spec === undefined ? 'a type the Matter 1.6.1 model does not define' : `${type.spec} (Device Library)`;
+    const spec = type.spec === undefined
+      ? `a type the Matter ${Specification.REVISION} model does not define`
+      : `${type.spec} (Device Library)`;
 
     it(`${type.app} on endpoint ${endpointId}: ${spec}`, async () => {
-      const tree = await endpointTree(endpointId);
+      const tree = await capture.tree(endpointId);
       const own = tree.get(endpointId)!;
 
-      if (type.spec !== undefined) {
+      if (type.spec === undefined) {
+        expect(deviceTypesIn(own).filter(id => !definedBySpecification(id)), 'a device type the model lacks')
+          .not.toHaveLength(0);
+      } else {
         const primary = specDeviceType(type.spec).id;
         expect(deviceTypesIn(own)).toContain(primary);
 
         const missingClusters = type.sdkDeviation?.missingClusters ?? [];
-        const requiredClusters = mandatory(type.spec, 'serverCluster');
+        expect(clientsIn(own)).toEqual(expect.arrayContaining(required(type.spec, 'clientCluster', activity)));
+
+        const requiredClusters = required(type.spec, 'serverCluster', activity);
         expect(serversIn(own)).toEqual(expect.arrayContaining(requiredClusters.filter(id => !missingClusters.includes(id))));
         for (const id of missingClusters) {
           expect(requiredClusters, `cluster ${id} is mandatory for ${type.spec}`).toContain(id);
@@ -489,7 +412,7 @@ describe('every device type of the SDK all-devices-app on one node, through the 
 
         const composedTypes = [...tree.values()].flatMap(deviceTypesIn).filter(id => id !== primary);
         const missingTypes = type.sdkDeviation?.missingDeviceTypes ?? [];
-        const requiredTypes = mandatory(type.spec, 'deviceType');
+        const requiredTypes = required(type.spec, 'deviceType', activity);
         expect(composedTypes).toEqual(expect.arrayContaining(requiredTypes.filter(id => !missingTypes.includes(id))));
         for (const id of missingTypes) {
           expect(requiredTypes, `device type ${id} is mandatory for ${type.spec}`).toContain(id);
@@ -497,7 +420,7 @@ describe('every device type of the SDK all-devices-app on one node, through the 
         }
       }
 
-      captures[type.app] = await capture(tree);
+      await capture.record(type.app, tree);
 
       if (serversIn(own).includes(IDENTIFY)) {
         await invoke(endpointId, IDENTIFY, IDENTIFY_COMMAND, { 0: IDENTIFY_SECONDS });
@@ -513,18 +436,20 @@ describe('every device type of the SDK all-devices-app on one node, through the 
   });
 
   it('bridges an on/off light behind an Aggregator as a reachable Bridged Node (Core 9.12, 9.13)', async () => {
-    expect(deviceTypesIn(await descriptorOf(AGGREGATOR_ENDPOINT))).toContain(specDeviceType('Aggregator').id);
+    const aggregator = await capture.descriptorOf(AGGREGATOR_ENDPOINT);
+    expect(deviceTypesIn(aggregator)).toContain(specDeviceType('Aggregator').id);
+    expect(partsIn(aggregator)).toContain(BRIDGED_NODE_ENDPOINT);
 
-    const bridged = await descriptorOf(BRIDGED_NODE_ENDPOINT);
+    const bridged = await capture.descriptorOf(BRIDGED_NODE_ENDPOINT);
     expect(deviceTypesIn(bridged)).toContain(specDeviceType('BridgedNode').id);
     expect(serversIn(bridged)).toContain(BRIDGED_DEVICE_BASIC_INFORMATION);
     expect(await read(BRIDGED_NODE_ENDPOINT, BRIDGED_DEVICE_BASIC_INFORMATION, BRIDGED_REACHABLE)).toBe(true);
 
-    const tree = await endpointTree(BRIDGED_NODE_ENDPOINT);
+    const tree = await capture.tree(BRIDGED_NODE_ENDPOINT);
     const light = [...tree.entries()]
       .find(([, descriptor]) => deviceTypesIn(descriptor).includes(specDeviceType('OnOffLight').id));
     expect(light, 'an On/Off Light endpoint under the Bridged Node').toBeDefined();
-    captures['bridged-on-off-light'] = await capture(tree);
+    await capture.record('bridged-on-off-light', tree);
 
     await turnsOnByCommand(light![0]);
   });
