@@ -28,6 +28,8 @@ public sealed class MatterCameraWebRtcSession(
 
     private const long NoSession = -1;
 
+    private const string UserHangupReason = "userHangup";
+
     private long _session = NoSession;
 
     private long _ended = NoSession;
@@ -114,7 +116,7 @@ public sealed class MatterCameraWebRtcSession(
         try
         {
             if (_disposed) return;
-            await CloseAsync("userHangup", CancellationToken.None).ConfigureAwait(false);
+            await CloseAsync(UserHangupReason, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -131,7 +133,7 @@ public sealed class MatterCameraWebRtcSession(
     {
         if (Volatile.Read(ref _session) is var previous && previous != NoSession)
         {
-            await CloseAsync("userHangup", cancellationToken).ConfigureAwait(false);
+            await CloseAsync(UserHangupReason, cancellationToken).ConfigureAwait(false);
             registry?.Forget(target.NodeId, (int)previous, this);
             Volatile.Write(ref _session, NoSession);
         }
@@ -176,7 +178,7 @@ public sealed class MatterCameraWebRtcSession(
 
         if (answer.WebRtcSessionId is { } stranded)
         {
-            await ReleaseAsync(stranded, "userHangup", cancellationToken).ConfigureAwait(false);
+            await ReleaseAsync(stranded, UserHangupReason, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -189,7 +191,7 @@ public sealed class MatterCameraWebRtcSession(
             var answered = await invoke.ConfigureAwait(false);
             if (answered.WebRtcSessionId is { } stranded)
             {
-                await ReleaseAsync(stranded, "userHangup", CancellationToken.None).ConfigureAwait(false);
+                await ReleaseAsync(stranded, UserHangupReason, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch (Exception)
@@ -239,7 +241,7 @@ public sealed class MatterCameraWebRtcSession(
 
     private static string MatterReasonFor(CameraEndReason reason) => reason switch
     {
-        CameraEndReason.HungUp => "userHangup",
+        CameraEndReason.HungUp => UserHangupReason,
         CameraEndReason.Busy => "userBusy",
         CameraEndReason.OutOfResources => "outOfResources",
         CameraEndReason.IceFailed => "iceFailed",
@@ -249,7 +251,7 @@ public sealed class MatterCameraWebRtcSession(
 
     private static CameraEndReason HostReasonFor(string? reason) => reason switch
     {
-        "userHangup" => CameraEndReason.HungUp,
+        UserHangupReason => CameraEndReason.HungUp,
         "userBusy" => CameraEndReason.Busy,
         "outOfResources" => CameraEndReason.OutOfResources,
         "iceFailed" => CameraEndReason.IceFailed,

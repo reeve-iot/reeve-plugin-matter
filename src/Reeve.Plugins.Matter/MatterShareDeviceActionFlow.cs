@@ -12,6 +12,8 @@ namespace Reeve.Plugins.Matter;
 
 public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
 {
+    private const string AuditEntityType = "PluginInstance";
+
     internal const string StepIntro = "share-device-intro";
     internal const string StepForm = "share-device-form";
     internal const string StepRun = "share-device-run";
@@ -33,7 +35,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
     public MatterShareDeviceActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
+        _logger = plugin.Logger;
     }
 
     public string ActionId => "share-device";
@@ -140,7 +142,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
         try
         {
             await audit.WriteAsync(
-                "matter.share.started", "PluginInstance", actorUserId: userId,
+                "matter.share.started", AuditEntityType, actorUserId: userId,
                 metadata: new { nodeId, flowId }, cancellationToken: ct);
 
             var response = await _plugin.SendOpenCommissioningWindowAsync(nodeId, ct);
@@ -155,7 +157,6 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
 
                 if (decision.MayClose)
                 {
-                    closure = Closure.Unknown;
                     closure = await CloseWindowAsync(nodeId, audit, userId, flowId, ct);
 
                     await Task.Delay(FailSafeSettleDelay, ct);
@@ -169,7 +170,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
             if (response.Success)
             {
                 await audit.WriteAsync(
-                    "matter.share.window-opened", "PluginInstance", actorUserId: userId,
+                    "matter.share.window-opened", AuditEntityType, actorUserId: userId,
                     metadata: new { nodeId, discriminator = response.Discriminator, flowId },
                     cancellationToken: ct);
 
@@ -185,7 +186,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
             }
 
             await audit.WriteAsync(
-                "matter.share.window-failed", "PluginInstance", actorUserId: userId,
+                "matter.share.window-failed", AuditEntityType, actorUserId: userId,
                 metadata: new { nodeId, errorMessage = response.ErrorMessage, flowId },
                 cancellationToken: ct);
 
@@ -307,7 +308,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
         catch (Exception ex)
         {
             await audit.WriteAsync(
-                "matter.share.stale-window-close-unknown", "PluginInstance", actorUserId: userId,
+                "matter.share.stale-window-close-unknown", AuditEntityType, actorUserId: userId,
                 metadata: new { nodeId, error = ex.GetType().Name, flowId },
                 cancellationToken: CancellationToken.None);
             if (ex is OperationCanceledException) throw;
@@ -323,7 +324,7 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
         var gone = revoked.Success || IsRefusal(revoked.Refusal, RefusalWindowNotOpen);
         await audit.WriteAsync(
             gone ? "matter.share.stale-window-closed" : "matter.share.stale-window-close-failed",
-            "PluginInstance",
+            AuditEntityType,
             actorUserId: userId,
             metadata: new { nodeId, errorMessage = revoked.ErrorMessage, refusal = revoked.Refusal, flowId },
             cancellationToken: CancellationToken.None);

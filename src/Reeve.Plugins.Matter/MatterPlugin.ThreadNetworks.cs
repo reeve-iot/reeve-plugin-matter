@@ -68,11 +68,9 @@ public sealed partial class MatterPlugin
             }
         }
         else if (read.Status != MatterImportedThreadNetworkReadStatus.StorageUnavailable
-            && Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 0) != 0)
-        {
-            if (!await ClearIssueSafelyAsync(ThreadNetworkUnreadableIssueId, ct).ConfigureAwait(false))
-                Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 1);
-        }
+            && Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 0) != 0
+            && !await ClearIssueSafelyAsync(ThreadNetworkUnreadableIssueId, ct).ConfigureAwait(false))
+            Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 1);
         if (read.Status == MatterImportedThreadNetworkReadStatus.StorageUnavailable)
             _logger.LogWarning("The imported Thread network store is temporarily unavailable.");
         return read;
@@ -96,8 +94,8 @@ public sealed partial class MatterPlugin
             var decision = MatterThreadAcceptDecision.Decide(configured,
                 stored.Status != MatterImportedThreadNetworkReadStatus.Missing, recent,
                 status?.BorderRouters is not null, seen);
-            if (replacing && decision == "network-present") decision = "accepted";
-            if (decision != "accepted")
+            if (replacing && decision == "network-present") decision = SharingCodeAccepted;
+            if (decision != SharingCodeAccepted)
             {
                 var meshes = decision == "mesh-not-seen"
                     ? status!.BorderRouters!.GroupBy(r => NormalizePanId(r.ExtendedPanId), StringComparer.OrdinalIgnoreCase)
@@ -109,7 +107,7 @@ public sealed partial class MatterPlugin
             ct.ThrowIfCancellationRequested();
             if (!TryCaptureLifetimeToken(out var commit)) return new(MatterThreadOutcomeText.Stopping);
             var send = await SendCommittedThreadNetworkAsync(tlv, stored.Network?.DatasetTlv, commit).ConfigureAwait(false);
-            if (send.Outcome != "accepted") return new(send.Outcome);
+            if (send.Outcome != SharingCodeAccepted) return new(send.Outcome);
             var record = new MatterImportedThreadNetwork(tlv, _timeProvider.GetUtcNow(), origin, actorUserId,
                 identity.NetworkName ?? "Thread network", identity.ExtendedPanId);
             try { await _importedThreadNetworkStore.WriteAsync(record, commit).ConfigureAwait(false); }
@@ -134,7 +132,7 @@ public sealed partial class MatterPlugin
                 entityId: _instanceId, actorUserId: actorUserId,
                 metadata: new { origin, networkName = record.NetworkName, extendedPanId = record.ExtendedPanId },
                 cancellationToken: tail)).ConfigureAwait(false);
-            return new("accepted");
+            return new(SharingCodeAccepted);
         }
         finally { _threadNetworkGate.Release(); }
     }
@@ -167,15 +165,15 @@ public sealed partial class MatterPlugin
         try
         {
             var (status, _) = await ThreadStatusForAcceptAsync(ct).ConfigureAwait(false);
-            if (MatterThreadAcceptDecision.SourceIsConfigured(status)) return "source-configured";
+            if (MatterThreadAcceptDecision.SourceIsConfigured(status)) return SourceConfiguredOutcome;
             var read = await ReadImportedThreadNetworkAsync(ct).ConfigureAwait(false);
             var record = read.Network;
             ct.ThrowIfCancellationRequested();
             if (!TryCaptureLifetimeToken(out var commit)) return MatterThreadOutcomeText.Stopping;
             var send = await SendCommittedThreadNetworkAsync(null, record?.DatasetTlv, commit).ConfigureAwait(false);
-            if (send.Response?.ErrorCode == MatterThreadNetworkErrorCodes.SourceConfigured) return "source-configured";
+            if (send.Response?.ErrorCode == MatterThreadNetworkErrorCodes.SourceConfigured) return SourceConfiguredOutcome;
             var unreadable = read.Status == MatterImportedThreadNetworkReadStatus.Unreadable;
-            if (send.Outcome is not "accepted" && !unreadable)
+            if (send.Outcome is not SharingCodeAccepted && !unreadable)
                 return send.Outcome;
             try { await _importedThreadNetworkStore.DeleteAsync(commit).ConfigureAwait(false); }
             catch (OperationCanceledException) when (commit.IsCancellationRequested)
@@ -238,7 +236,7 @@ public sealed partial class MatterPlugin
                 MatterAdapterSessionFrames.CommandKinds.SetThreadNetwork, correlation,
                 new MatterSetThreadNetworkRequest(correlation, tlv), Wire.MatterSetThreadNetworkRequest, Wire.MatterSetThreadNetworkResponse, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
             return response.Success || tlv is null && response.ErrorCode == MatterThreadNetworkErrorCodes.SourceConfigured
-                ? ("accepted", response) : (response.ErrorCode ?? "send-failed", response);
+                ? (SharingCodeAccepted, response) : (response.ErrorCode ?? "send-failed", response);
         }
         catch (MatterAdapterNotConnectedException) { return ("adapter-not-connected", null); }
         catch (TimeoutException) { return ("adapter-timeout", null); }
@@ -261,8 +259,8 @@ public sealed partial class MatterPlugin
             var read = await ReadImportedThreadNetworkAsync(ct).ConfigureAwait(false);
             if (read.Network is null) return;
             var send = await SendThreadNetworkAsync(read.Network.DatasetTlv, ct).ConfigureAwait(false);
-            if (send.Outcome is "source-configured") return;
-            if (send.Outcome is not "accepted")
+            if (send.Outcome is SourceConfiguredOutcome) return;
+            if (send.Outcome is not SharingCodeAccepted)
                 LogImportedThreadNetworkNotRestored(_logger, send.Outcome);
         }
         finally { _threadNetworkGate.Release(); }
@@ -354,7 +352,7 @@ public sealed partial class MatterPlugin
                 return;
 
             var outcome = await SendThreadNetworkAsync(read.Network?.DatasetTlv, ct).ConfigureAwait(false);
-            if (outcome.Outcome is "accepted" or "source-configured" or "invalid-dataset")
+            if (outcome.Outcome is SharingCodeAccepted or SourceConfiguredOutcome or "invalid-dataset")
             {
                 _lastThreadNetworkReconcileProcess = process;
                 _lastThreadNetworkReconcileTarget = target;
@@ -396,11 +394,8 @@ public sealed partial class MatterPlugin
     {
         await ClearStaleThreadNetworkIssueAsync(ct, force).ConfigureAwait(false);
         var unreadableRaised = Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 0) == 1;
-        if (unreadableRaised || force)
-        {
-            if (!await ClearIssueSafelyAsync(ThreadNetworkUnreadableIssueId, ct).ConfigureAwait(false))
-                Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 1);
-        }
+        if ((unreadableRaised || force) && !await ClearIssueSafelyAsync(ThreadNetworkUnreadableIssueId, ct).ConfigureAwait(false))
+            Interlocked.Exchange(ref _threadNetworkUnreadableIssueRaised, 1);
     }
 
     private async Task<bool> ClearIssueSafelyAsync(string issueId, CancellationToken ct)

@@ -17,12 +17,10 @@ public sealed class MatterFabricResetActionFlow : IInstanceActionFlow
     internal const string FieldConfirm = "Confirmed";
 
     private readonly MatterPlugin _plugin;
-    private readonly ILogger _logger;
 
     public MatterFabricResetActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
     }
 
     public string ActionId => "fabric-reset";

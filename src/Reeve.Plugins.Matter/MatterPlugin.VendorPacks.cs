@@ -48,7 +48,7 @@ public sealed partial class MatterPlugin
 
     private readonly VendorPackRegistry _vendorPacks = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _vendorPackCheckedAt = new(StringComparer.Ordinal);
-    private List<VendorPackSource> _vendorPackSources = [];
+    private List<VendorPackSource> _vendorPackSources;
     private IPluginConnectionLease? _vendorPackLease;
     private Task? _vendorPackTask;
 
@@ -337,10 +337,8 @@ public sealed partial class MatterPlugin
         if (!await StillHoldsVendorPackLeaseAsync(ct).ConfigureAwait(false)) return;
         try
         {
-            if (await store.TryReclaimBundleAsync(superseded, ct).ConfigureAwait(false))
-            {
-                if (_logger.IsEnabled(LogLevel.Debug)) LogSupersededBundleReclaimed(_logger, _instanceId, superseded[..12]);
-            }
+            if (await store.TryReclaimBundleAsync(superseded, ct).ConfigureAwait(false) && _logger.IsEnabled(LogLevel.Debug))
+                LogSupersededBundleReclaimed(_logger, _instanceId, superseded[..12]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

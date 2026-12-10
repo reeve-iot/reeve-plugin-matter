@@ -797,7 +797,7 @@ public sealed class MatterThreadNetworkServiceTests
 
     private static void SetAdapterProcessId(MatterStateHarness harness, string processId)
     {
-        var gate = typeof(MatterPlugin).GetField("_adapterStartedGate",
+        var gate = (System.Threading.Lock)typeof(MatterPlugin).GetField("_adapterStartedGate",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(harness.Plugin)!;
         lock (gate)
             typeof(MatterPlugin).GetField("_lastAdapterProcessId",

@@ -4,13 +4,16 @@ namespace Reeve.Plugins.Matter.VendorPacks;
 
 public static class ZapTypes
 {
+    private const string Uint8 = "uint8";
+    private const string Uint16 = "uint16";
+
     public const string ListBase = "list";
 
     internal static readonly IReadOnlyDictionary<string, string> Scalars = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["boolean"] = "bool",
-        ["int8u"] = "uint8",
-        ["int16u"] = "uint16",
+        ["int8u"] = Uint8,
+        ["int16u"] = Uint16,
         ["int24u"] = "uint24",
         ["int32u"] = "uint32",
         ["int64u"] = "uint64",
@@ -29,16 +32,16 @@ public static class ZapTypes
         ["bitmap8"] = "map8",
         ["bitmap16"] = "map16",
         ["bitmap32"] = "map32",
-        ["percent"] = "uint8",
-        ["percent100ths"] = "uint16",
+        ["percent"] = Uint8,
+        ["percent100ths"] = Uint16,
         ["epoch_s"] = "uint32",
         ["epoch_us"] = "uint64",
         ["utc"] = "uint32",
-        ["fabric_idx"] = "uint8",
-        ["vendor_id"] = "uint16",
+        ["fabric_idx"] = Uint8,
+        ["vendor_id"] = Uint16,
         ["node_id"] = "uint64",
-        ["endpoint_no"] = "uint16",
-        ["status"] = "uint8",
+        ["endpoint_no"] = Uint16,
+        ["status"] = Uint8,
     };
 
     public static string? Scalar(string zapType) => Scalars.GetValueOrDefault(zapType.ToLowerInvariant());

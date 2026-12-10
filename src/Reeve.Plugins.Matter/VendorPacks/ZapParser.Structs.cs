@@ -165,7 +165,7 @@ public static partial class ZapParser
         public VendorSchemaType? Resolve(XElement element, out string? error) =>
             ResolveType(element, _names, dropped, out error);
 
-        public List<VendorSchemaField> ReadFields(IEnumerable<XElement> elements, out string? error) =>
+        public List<VendorSchemaField> ReadCommandFields(IEnumerable<XElement> elements, out string? error) =>
             ZapParser.ReadFields(elements, _names, dropped, out error);
 
         public List<VendorSchemaStruct>? Carried(IEnumerable<VendorSchemaType> types, out string? refusal)

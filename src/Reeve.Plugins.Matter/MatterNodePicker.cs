@@ -29,10 +29,10 @@ internal static class MatterNodePicker
 
     private static PluginConfigFieldOption OptionFor(StoredNode node) =>
         new(node.NodeId.ToString(),
-            string.IsNullOrWhiteSpace(node.Label) ? node.NodeId.ToString() : $"{node.Label!.Trim()} ({node.NodeId})");
+            string.IsNullOrWhiteSpace(node.Label) ? node.NodeId.ToString() : $"{node.Label.Trim()} ({node.NodeId})");
 
     internal static string AnswerFor(StoredNode node) =>
-        !string.IsNullOrWhiteSpace(node.Label) ? node.Label! : node.NodeId.ToString();
+        !string.IsNullOrWhiteSpace(node.Label) ? node.Label : node.NodeId.ToString();
 
     internal static async Task<(ulong NodeId, string? Error)> ResolveAsync(
         MatterFabricStore store, string? answer, CancellationToken ct)

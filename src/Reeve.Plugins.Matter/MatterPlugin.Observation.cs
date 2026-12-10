@@ -45,11 +45,11 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
 
     private int _observationIncompleteEpoch;
 
-    private readonly object _observationGate = new();
+    private readonly Lock _observationGate = new();
 
     private int _observationStateRevision;
 
-    private readonly object _checkpointCacheGate = new();
+    private readonly Lock _checkpointCacheGate = new();
     private AdapterObservationCheckpoint? _lastObservationCheckpoint;
     private long _lastCheckpointAccumulatorVersion = -1;
     private long _observationCheckpointGeneration;

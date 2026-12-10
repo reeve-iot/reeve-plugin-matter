@@ -16,7 +16,7 @@ public static class VendorSchemaHash
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    public static int WireBytes(VendorSchemaCluster cluster) => Write(cluster).WireBytes;
+    public static int WireBytes(VendorSchemaCluster cluster) => Write(cluster).Length;
 
     private static Written Write(VendorSchemaCluster cluster)
     {
@@ -29,5 +29,5 @@ public static class VendorSchemaHash
         return written;
     }
 
-    private sealed record Written(int WireBytes, byte[] Digest);
+    private sealed record Written(int Length, byte[] Digest);
 }

@@ -30,6 +30,8 @@ public sealed class ZapBudget(int clusters, int structs)
 
 public static partial class ZapParser
 {
+    private const string ClusterElement = "cluster";
+
     private const int MaxCharacters = 1024 * 1024;
 
     private static readonly XmlReaderSettings Settings = new()
@@ -107,19 +109,19 @@ public static partial class ZapParser
         var clusters = new List<ZapCluster>();
         var ids = new HashSet<uint>();
         var names = new HashSet<string>(StringComparer.Ordinal);
-        var total = root.Elements("cluster").Count();
+        var total = root.Elements(ClusterElement).Count();
         var clusterLimit = Math.Min(MaxClustersPerFile, budget.Clusters);
         var structLimit = Math.Min(MaxCarriedStructs, budget.Structs);
         var read = 0;
         var carried = 0;
-        foreach (var element in root.Elements("cluster"))
+        foreach (var element in root.Elements(ClusterElement))
         {
             if (++read > clusterLimit)
             {
                 sink.FileIssue((clusterLimit < MaxClustersPerFile
                         ? $"the pack has room for only {clusterLimit} more clusters"
                         : $"the file defines more than {MaxClustersPerFile} clusters")
-                    + $"; {Label(element.Element("name")?.Value.Trim(), "cluster")} and the {total - read + 1} "
+                    + $"; {Label(element.Element("name")?.Value.Trim(), ClusterElement)} and the {total - read + 1} "
                     + "clusters from it on are dropped");
                 break;
             }
@@ -150,7 +152,7 @@ public static partial class ZapParser
     private static ZapCluster? ReadCluster(IssueSink sink, XElement element, StructTable structs)
     {
         var name = element.Element("name")?.Value.Trim();
-        var locator = $"{sink.File} › {Label(name, "cluster")}";
+        var locator = $"{sink.File} › {Label(name, ClusterElement)}";
         var code = Number(element.Element("code")?.Value);
         var manufacturer = Number((string?)element.Attribute("manufacturerCode"));
 
@@ -227,7 +229,7 @@ public static partial class ZapParser
             var source = (string?)c.Attribute("source");
             var direction = Is(source, "server") ? VendorSchemaDirections.Response : VendorSchemaDirections.Request;
             var id = ElementId((string?)c.Attribute("code"), vendor, MaxCommandSuffix, out var idError);
-            var fields = structs.ReadFields(c.Elements("arg"), out var fieldError);
+            var fields = structs.ReadCommandFields(c.Elements("arg"), out var fieldError);
             var error = name is null || !Identifier().IsMatch(name) ? "missing or invalid command name"
                 : source is not null && !Is(source, "client") && !Is(source, "server") ? $"unknown source '{Shown(source)}'"
                 : idError ?? fieldError

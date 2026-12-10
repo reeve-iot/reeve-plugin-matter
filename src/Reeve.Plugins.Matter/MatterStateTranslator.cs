@@ -240,221 +240,219 @@ public static class MatterStateTranslator
                 return BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
         }
 
+        bool anySensorCluster = false;
+        double? temperature  = null;
+        double? humidity     = null;
+        bool?   occupancy    = null;
+        double? illuminance  = null;
+        double? power        = null;
+        double? voltage      = null;
+        double? current      = null;
+        double? co2          = null;
+        double? pm25         = null;
+        double? formaldehyde = null;
+        double? pm1          = null;
+        double? pm10         = null;
+        double? voc          = null;
+        double? pressure     = null;
+        double? flow         = null;
+        double? soilMoisture = null;
+        double? carbonMonoxide  = null;
+        double? nitrogenDioxide = null;
+        double? ozone           = null;
+        double? radon           = null;
+
+        if (clusters.Contains(MatterClusterMapper.ClusterTemperatureMeasurement))
         {
-            bool anySensorCluster = false;
-            double? temperature  = null;
-            double? humidity     = null;
-            bool?   occupancy    = null;
-            double? illuminance  = null;
-            double? power        = null;
-            double? voltage      = null;
-            double? current      = null;
-            double? co2          = null;
-            double? pm25         = null;
-            double? formaldehyde = null;
-            double? pm1          = null;
-            double? pm10         = null;
-            double? voc          = null;
-            double? pressure     = null;
-            double? flow         = null;
-            double? soilMoisture = null;
-            double? carbonMonoxide  = null;
-            double? nitrogenDioxide = null;
-            double? ozone           = null;
-            double? radon           = null;
+            anySensorCluster = true;
+            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterTemperatureMeasurement, AttrMeasuredValue);
+            temperature = v is { } x ? x / CentiDegreePerDegree : null;
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterTemperatureMeasurement))
-            {
-                anySensorCluster = true;
-                var v = ReadNumber(snapshot, MatterClusterMapper.ClusterTemperatureMeasurement, AttrMeasuredValue);
-                temperature = v is { } x ? x / CentiDegreePerDegree : null;
-            }
+        if (clusters.Contains(MatterClusterMapper.ClusterRelativeHumidityMeasurement))
+        {
+            anySensorCluster = true;
+            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterRelativeHumidityMeasurement, AttrMeasuredValue);
+            humidity = v is { } x ? x / CentiDegreePerDegree : null;
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterRelativeHumidityMeasurement))
-            {
-                anySensorCluster = true;
-                var v = ReadNumber(snapshot, MatterClusterMapper.ClusterRelativeHumidityMeasurement, AttrMeasuredValue);
-                humidity = v is { } x ? x / CentiDegreePerDegree : null;
-            }
+        if (clusters.Contains(MatterClusterMapper.ClusterOccupancySensing))
+        {
+            anySensorCluster = true;
+            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterOccupancySensing, AttrOccupancy);
+            occupancy = v is { } x ? ((int)x & 0x1) != 0 : null;
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterOccupancySensing))
-            {
-                anySensorCluster = true;
-                var v = ReadNumber(snapshot, MatterClusterMapper.ClusterOccupancySensing, AttrOccupancy);
-                occupancy = v is { } x ? ((int)x & 0x1) != 0 : null;
-            }
+        if (clusters.Contains(MatterClusterMapper.ClusterIlluminanceMeasurement))
+        {
+            anySensorCluster = true;
+            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterIlluminanceMeasurement, AttrMeasuredValue);
+            illuminance = v is { } raw ? MatterIlluminanceToLux(raw) : null;
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterIlluminanceMeasurement))
-            {
-                anySensorCluster = true;
-                var v = ReadNumber(snapshot, MatterClusterMapper.ClusterIlluminanceMeasurement, AttrMeasuredValue);
-                illuminance = v is { } raw ? MatterIlluminanceToLux(raw) : null;
-            }
+        if (clusters.Contains(MatterClusterMapper.ClusterElectricalPowerMeasurement))
+        {
+            anySensorCluster = true;
+            var rawPower   = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower);
+            var rawVoltage = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage);
+            var rawCurrent = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent);
+            power   = rawPower   is { } pw ? pw   / 1000.0 : null;
+            voltage = rawVoltage is { } vt ? vt   / 1000.0 : null;
+            current = rawCurrent is { } cr ? cr   / 1000.0 : null;
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterElectricalPowerMeasurement))
-            {
-                anySensorCluster = true;
-                var rawPower   = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower);
-                var rawVoltage = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage);
-                var rawCurrent = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent);
-                power   = rawPower   is { } pw ? pw   / 1000.0 : null;
-                voltage = rawVoltage is { } vt ? vt   / 1000.0 : null;
-                current = rawCurrent is { } cr ? cr   / 1000.0 : null;
-            }
+        if (clusters.Contains(MatterClusterMapper.ClusterCarbonDioxideConcentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonDioxideConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonDioxideConcentration, AttrConcentrationMeasurementUnit);
+            co2 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: true) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterPm25Concentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm25Concentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm25Concentration, AttrConcentrationMeasurementUnit);
+            pm25 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterFormaldehydeConcentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterFormaldehydeConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterFormaldehydeConcentration, AttrConcentrationMeasurementUnit);
+            formaldehyde = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterPm1Concentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm1Concentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm1Concentration, AttrConcentrationMeasurementUnit);
+            pm1 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterPm10Concentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm10Concentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm10Concentration, AttrConcentrationMeasurementUnit);
+            pm10 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterTvocConcentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterTvocConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterTvocConcentration, AttrConcentrationMeasurementUnit);
+            voc = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterCarbonMonoxideConcentration)
+            && !clusters.Contains(MatterClusterMapper.ClusterSmokeCoAlarm))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasurementUnit);
+            carbonMonoxide = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: true) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterNitrogenDioxideConcentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterNitrogenDioxideConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterNitrogenDioxideConcentration, AttrConcentrationMeasurementUnit);
+            nitrogenDioxide = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterOzoneConcentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterOzoneConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterOzoneConcentration, AttrConcentrationMeasurementUnit);
+            ozone = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterRadonConcentration))
+        {
+            anySensorCluster = true;
+            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterRadonConcentration, AttrConcentrationMeasuredValue);
+            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterRadonConcentration, AttrConcentrationMeasurementUnit);
+            radon = rawVal is { } v ? RadonToCanonical(v, rawUnit is { } u ? (int)u : null) : null;
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterCarbonDioxideConcentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonDioxideConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonDioxideConcentration, AttrConcentrationMeasurementUnit);
-                co2 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: true) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterPm25Concentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm25Concentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm25Concentration, AttrConcentrationMeasurementUnit);
-                pm25 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterFormaldehydeConcentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterFormaldehydeConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterFormaldehydeConcentration, AttrConcentrationMeasurementUnit);
-                formaldehyde = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterPm1Concentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm1Concentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm1Concentration, AttrConcentrationMeasurementUnit);
-                pm1 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterPm10Concentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm10Concentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm10Concentration, AttrConcentrationMeasurementUnit);
-                pm10 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterTvocConcentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterTvocConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterTvocConcentration, AttrConcentrationMeasurementUnit);
-                voc = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterCarbonMonoxideConcentration)
-                && !clusters.Contains(MatterClusterMapper.ClusterSmokeCoAlarm))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasurementUnit);
-                carbonMonoxide = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: true) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterNitrogenDioxideConcentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterNitrogenDioxideConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterNitrogenDioxideConcentration, AttrConcentrationMeasurementUnit);
-                nitrogenDioxide = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterOzoneConcentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterOzoneConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterOzoneConcentration, AttrConcentrationMeasurementUnit);
-                ozone = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterRadonConcentration))
-            {
-                anySensorCluster = true;
-                var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterRadonConcentration, AttrConcentrationMeasuredValue);
-                var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterRadonConcentration, AttrConcentrationMeasurementUnit);
-                radon = rawVal is { } v ? RadonToCanonical(v, rawUnit is { } u ? (int)u : null) : null;
-            }
+        if (clusters.Contains(MatterClusterMapper.ClusterPressureMeasurement))
+        {
+            anySensorCluster = true;
+            pressure = ReadNumber(snapshot, MatterClusterMapper.ClusterPressureMeasurement, AttrMeasuredValue);
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterFlowMeasurement))
+        {
+            anySensorCluster = true;
+            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterFlowMeasurement, AttrMeasuredValue);
+            flow = v is { } x ? x / 10.0 : null;
+        }
+        if (clusters.Contains(MatterClusterMapper.ClusterSoilMeasurement))
+        {
+            anySensorCluster = true;
+            soilMoisture = ReadNumber(snapshot, MatterClusterMapper.ClusterSoilMeasurement, AttrSoilMoistureMeasuredValue);
+        }
 
-            if (clusters.Contains(MatterClusterMapper.ClusterPressureMeasurement))
-            {
-                anySensorCluster = true;
-                pressure = ReadNumber(snapshot, MatterClusterMapper.ClusterPressureMeasurement, AttrMeasuredValue);
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterFlowMeasurement))
-            {
-                anySensorCluster = true;
-                var v = ReadNumber(snapshot, MatterClusterMapper.ClusterFlowMeasurement, AttrMeasuredValue);
-                flow = v is { } x ? x / 10.0 : null;
-            }
-            if (clusters.Contains(MatterClusterMapper.ClusterSoilMeasurement))
-            {
-                anySensorCluster = true;
-                soilMoisture = ReadNumber(snapshot, MatterClusterMapper.ClusterSoilMeasurement, AttrSoilMoistureMeasuredValue);
-            }
+        double? energy = null;
+        if (clusters.Contains(MatterClusterMapper.ClusterElectricalEnergyMeasurement))
+        {
+            anySensorCluster = true;
+            energy = ReadEemCumulativeEnergyImported(ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement));
+        }
 
-            double? energy = null;
-            if (clusters.Contains(MatterClusterMapper.ClusterElectricalEnergyMeasurement))
-            {
-                anySensorCluster = true;
-                energy = ReadEemCumulativeEnergyImported(ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement));
-            }
+        int? airQualityEnumOrdinal = null;
+        if (clusters.Contains(MatterClusterMapper.ClusterAirQuality))
+        {
+            anySensorCluster = true;
+            var rawOrdinal = ReadNumber(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality);
+            if (rawOrdinal is { } ord && (int)ord >= 1 && (int)ord <= 6)
+                airQualityEnumOrdinal = (int)ord;
+        }
 
-            int? airQualityEnumOrdinal = null;
-            if (clusters.Contains(MatterClusterMapper.ClusterAirQuality))
-            {
-                anySensorCluster = true;
-                var rawOrdinal = ReadNumber(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality);
-                if (rawOrdinal is { } ord && (int)ord >= 1 && (int)ord <= 6)
-                    airQualityEnumOrdinal = (int)ord;
-            }
+        bool? contactOpen = null;
+        bool? leakDetected = null;
+        if (clusters.Contains(MatterClusterMapper.ClusterBooleanState) &&
+            deviceTypeId is MatterClusterMapper.DeviceTypeContactSensor or MatterClusterMapper.DeviceTypeWaterLeakDetector)
+        {
+            anySensorCluster = true;
+            var raw = ReadBool(snapshot, MatterClusterMapper.ClusterBooleanState, AttrBooleanStateValue);
+            if (deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor) contactOpen = raw is { } b ? !b : null;
+            else leakDetected = raw;
+        }
 
-            bool? contactOpen = null;
-            bool? leakDetected = null;
-            if (clusters.Contains(MatterClusterMapper.ClusterBooleanState) &&
-                deviceTypeId is MatterClusterMapper.DeviceTypeContactSensor or MatterClusterMapper.DeviceTypeWaterLeakDetector)
-            {
-                anySensorCluster = true;
-                var raw = ReadBool(snapshot, MatterClusterMapper.ClusterBooleanState, AttrBooleanStateValue);
-                if (deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor) contactOpen = raw is { } b ? !b : null;
-                else leakDetected = raw;
-            }
+        var sensorUnmapped = airQualityEnumOrdinal is { } aqOrd
+            ? FilterUnmapped(AppendAirQualityEnumUnmapped(unmapped, aqOrd))
+            : unmapped;
 
-            var sensorUnmapped = airQualityEnumOrdinal is { } aqOrd
-                ? FilterUnmapped(AppendAirQualityEnumUnmapped(unmapped, aqOrd))
-                : unmapped;
-
-            if (anySensorCluster)
+        if (anySensorCluster)
+        {
+            return new SensorDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
+                ContactOpen:      contactOpen,
+                LeakDetected:     leakDetected,
+                Temperature:      temperature,
+                Humidity:         humidity,
+                OccupancyDetected: occupancy,
+                Illuminance:      illuminance,
+                Power:            power,
+                Voltage:          voltage,
+                Current:          current,
+                Co2:              co2,
+                Pm25:             pm25,
+                Formaldehyde:     formaldehyde,
+                Pm1:              pm1,
+                Pm10:             pm10,
+                Voc:              voc,
+                UnmappedProperties: sensorUnmapped,
+                BatteryLevel:     batteryLevel,
+                BatteryLow:       batteryLow,
+                Energy:           energy,
+                Pressure:         pressure,
+                SoilMoisture:     soilMoisture,
+                AirQualityIndex:  null)
             {
-                return new SensorDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
-                    ContactOpen:      contactOpen,
-                    LeakDetected:     leakDetected,
-                    Temperature:      temperature,
-                    Humidity:         humidity,
-                    OccupancyDetected: occupancy,
-                    Illuminance:      illuminance,
-                    Power:            power,
-                    Voltage:          voltage,
-                    Current:          current,
-                    Co2:              co2,
-                    Pm25:             pm25,
-                    Formaldehyde:     formaldehyde,
-                    Pm1:              pm1,
-                    Pm10:             pm10,
-                    Voc:              voc,
-                    UnmappedProperties: sensorUnmapped,
-                    BatteryLevel:     batteryLevel,
-                    BatteryLow:       batteryLow,
-                    Energy:           energy,
-                    Pressure:         pressure,
-                    SoilMoisture:     soilMoisture,
-                    AirQualityIndex:  null)
-                {
-                    Flow            = flow,
-                    CarbonMonoxide  = carbonMonoxide,
-                    NitrogenDioxide = nitrogenDioxide,
-                    Ozone           = ozone,
-                    Radon           = radon,
-                };
-            }
+                Flow            = flow,
+                CarbonMonoxide  = carbonMonoxide,
+                NitrogenDioxide = nitrogenDioxide,
+                Ozone           = ozone,
+                Radon           = radon,
+            };
         }
 
         return null;
@@ -1218,27 +1216,6 @@ public static class MatterStateTranslator
             .Where(p => !p.Key.StartsWith("matter_cluster_", System.StringComparison.Ordinal))
             .ToList();
         return meaningful.Count > 0 ? meaningful : null;
-    }
-
-    private static List<CanonicalUnmappedProperty>? BuildUnmapped(
-        HashSet<uint> clusters, IReadOnlyDictionary<uint, string> snapshot)
-    {
-        List<CanonicalUnmappedProperty>? result = null;
-        foreach (var clusterId in clusters)
-        {
-            if (MatterClusterMapper.IsMappedCluster(clusterId)) continue;
-            result ??= new List<CanonicalUnmappedProperty>();
-            result.Add(new CanonicalUnmappedProperty(
-                Key: $"matter_cluster_0x{clusterId:X4}",
-                ValueType: UnmappedPropertyValueType.Json,
-                CurrentValue: snapshot.GetValueOrDefault(clusterId),
-                DisplayName: $"Matter Cluster 0x{clusterId:X4}",
-                AllowedValues: null,
-                Writable: false,
-                Unit: null,
-                Description: null));
-        }
-        return result;
     }
 
     private static IReadOnlyList<CanonicalUnmappedProperty>? AppendBatteryUnmapped(

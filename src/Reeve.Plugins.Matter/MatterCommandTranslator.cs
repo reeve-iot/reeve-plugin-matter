@@ -296,18 +296,19 @@ public static class MatterCommandTranslator
             }
         }
 
-        var ordered = invokes.OrderBy(invoke => invoke.ClusterId switch
+        static int Rank(ClusterInvoke invoke) => invoke.ClusterId switch
         {
             MatterClusterMapper.ClusterServiceArea => 0,
             MatterClusterMapper.ClusterRvcCleanMode => 1,
             _ => 2,
-        });
+        };
 
-        if (haltsToIdle)
-        {
-            ordered = ordered.OrderBy(invoke => invoke.ClusterId is MatterClusterMapper.ClusterServiceArea
-                or MatterClusterMapper.ClusterRvcCleanMode ? 1 : 0);
-        }
+        static int HaltRank(ClusterInvoke invoke) => invoke.ClusterId is MatterClusterMapper.ClusterServiceArea
+            or MatterClusterMapper.ClusterRvcCleanMode ? 1 : 0;
+
+        var ordered = haltsToIdle
+            ? invokes.OrderBy(HaltRank).ThenBy(Rank)
+            : invokes.OrderBy(Rank);
 
         return (ordered.ToArray(), withheld);
     }
@@ -559,14 +560,8 @@ public static class MatterCommandTranslator
         if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return AttrOccupiedHeatingSetpoint;
 
         uint featureMap = 0;
-        if (root.TryGetProperty("65532", out var fmEl))
-        {
-            if (!fmEl.TryGetUInt32(out featureMap))
-            {
-                if (fmEl.TryGetDouble(out var d) && d >= 0 && d <= uint.MaxValue)
-                    featureMap = (uint)d;
-            }
-        }
+        if (root.TryGetProperty("65532", out var fmEl) && !fmEl.TryGetUInt32(out featureMap) && fmEl.TryGetDouble(out var d) && d >= 0 && d <= uint.MaxValue)
+            featureMap = (uint)d;
 
         bool supportsHeat = (featureMap & ThermostatFeatureMapHeat) != 0;
         bool supportsCool = (featureMap & ThermostatFeatureMapCool) != 0;

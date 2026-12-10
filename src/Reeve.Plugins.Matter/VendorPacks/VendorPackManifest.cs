@@ -32,6 +32,16 @@ public sealed record VendorPackState(string Attribute);
 
 public static partial class VendorPackManifestReader
 {
+    private const string StateKey = "state";
+    private const string NameKey = "name";
+    private const string ScaleKey = "scale";
+    private const string TableKey = "table";
+    private const string AttributeKey = "attribute";
+    private const string CommandKey = "command";
+    private const string ClusterKey = "cluster";
+    private const string CanonicalKey = "canonical";
+    private const string FieldsKey = "fields";
+
     public const int SupportedPackFormat = 1;
 
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}\\z")] private static partial Regex NamePattern();
@@ -87,10 +97,10 @@ public static partial class VendorPackManifestReader
     private static VendorPackManifest ReadManifest(JsonElement root)
     {
         var at = ManifestPath.Root;
-        Shape(root, at, ["packFormat", "name", "version", "vendorId", "zap", "bindings"], ["profiles"]);
+        Shape(root, at, ["packFormat", NameKey, "version", "vendorId", "zap", "bindings"], ["profiles"]);
         if (!TryInteger(root.GetProperty("packFormat"), out var format) || format != SupportedPackFormat)
             throw Fail(at.Key("packFormat"), $"expected packFormat {SupportedPackFormat}");
-        var name = Text(root.GetProperty("name"), at.Key("name"), NamePattern());
+        var name = Text(root.GetProperty(NameKey), at.Key(NameKey), NamePattern());
         var version = Text(root.GetProperty("version"), at.Key("version"), null, 64);
         var vendor = (ushort)Integer(root.GetProperty("vendorId"), at.Key("vendorId"), 1, 0xFFF4);
         var zapAt = at.Key("zap");
@@ -108,7 +118,7 @@ public static partial class VendorPackManifestReader
         Shape(element, at, ["selector", "entries"], []);
         var selector = element.GetProperty("selector");
         var selectorAt = at.Key("selector");
-        Shape(selector, selectorAt, ["cluster", "attribute"], []);
+        Shape(selector, selectorAt, [ClusterKey, AttributeKey], []);
         var entries = element.GetProperty("entries");
         var entriesAt = at.Key("entries");
         if (entries.ValueKind != JsonValueKind.Object) throw Fail(entriesAt, "expected an object");
@@ -121,14 +131,14 @@ public static partial class VendorPackManifestReader
         }
         return new VendorPackProfiles(
             new VendorPackSelector(
-                Text(selector.GetProperty("cluster"), selectorAt.Key("cluster"), IdentifierPattern()),
-                Text(selector.GetProperty("attribute"), selectorAt.Key("attribute"), IdentifierPattern())),
+                Text(selector.GetProperty(ClusterKey), selectorAt.Key(ClusterKey), IdentifierPattern()),
+                Text(selector.GetProperty(AttributeKey), selectorAt.Key(AttributeKey), IdentifierPattern())),
             profiles);
     }
 
     private static VendorPackProfile ReadProfile(JsonElement element, ManifestPath at)
     {
-        Shape(element, at, ["name"], ["sku", "tables", "labels"]);
+        Shape(element, at, [NameKey], ["sku", "tables", "labels"]);
         var skuAt = at.Key("sku");
         List<string> sku = element.TryGetProperty("sku", out var s)
             ? Items(s, skuAt, 0, int.MaxValue).Select((e, i) => Text(e, skuAt.Item(i), null)).ToList()
@@ -162,65 +172,65 @@ public static partial class VendorPackManifestReader
             foreach (var label in Members(l, labelsAt, TokenPattern(), TokenLength))
                 labels[label.Name] = Text(label.Value, labelsAt.Key(label.Name), null, DisplayLength, allowEmpty: true);
         return new VendorPackProfile(
-            Text(element.GetProperty("name"), at.Key("name"), null, DisplayLength), sku, tables, labels);
+            Text(element.GetProperty(NameKey), at.Key(NameKey), null, DisplayLength), sku, tables, labels);
     }
 
     private static VendorPackBinding ReadBinding(JsonElement element, ManifestPath at)
     {
-        Shape(element, at, ["canonical", "cluster", "command"], ["table", "scale", "state", "clear"]);
-        if (element.TryGetProperty("table", out _) && element.TryGetProperty("scale", out _))
+        Shape(element, at, [CanonicalKey, ClusterKey, CommandKey], [TableKey, ScaleKey, StateKey, "clear"]);
+        if (element.TryGetProperty(TableKey, out _) && element.TryGetProperty(ScaleKey, out _))
             throw Fail(at, "a binding has a table or a scale, not both");
 
-        var command = element.GetProperty("command");
-        var commandAt = at.Key("command");
-        Shape(command, commandAt, ["name", "fields"], []);
-        var fields = ReadFields(command.GetProperty("fields"), commandAt.Key("fields"));
+        var command = element.GetProperty(CommandKey);
+        var commandAt = at.Key(CommandKey);
+        Shape(command, commandAt, [NameKey, FieldsKey], []);
+        var fields = ReadFields(command.GetProperty(FieldsKey), commandAt.Key(FieldsKey));
 
         VendorPackScale? scale = null;
-        if (element.TryGetProperty("scale", out var s))
+        if (element.TryGetProperty(ScaleKey, out var s))
         {
-            var scaleAt = at.Key("scale");
-            Shape(s, scaleAt, ["canonical", "device"], []);
-            var canonical = Range(s.GetProperty("canonical"), scaleAt.Key("canonical"));
+            var scaleAt = at.Key(ScaleKey);
+            Shape(s, scaleAt, [CanonicalKey, "device"], []);
+            var canonical = Range(s.GetProperty(CanonicalKey), scaleAt.Key(CanonicalKey));
             var device = Range(s.GetProperty("device"), scaleAt.Key("device"));
             scale = new VendorPackScale(canonical[0], canonical[1], device[0], device[1]);
         }
 
         VendorPackState? state = null;
-        if (element.TryGetProperty("state", out var st))
+        if (element.TryGetProperty(StateKey, out var st))
         {
-            var stateAt = at.Key("state");
-            Shape(st, stateAt, ["attribute"], []);
-            state = new VendorPackState(Text(st.GetProperty("attribute"), stateAt.Key("attribute"), IdentifierPattern()));
+            var stateAt = at.Key(StateKey);
+            Shape(st, stateAt, [AttributeKey], []);
+            state = new VendorPackState(Text(st.GetProperty(AttributeKey), stateAt.Key(AttributeKey), IdentifierPattern()));
         }
 
         VendorPackClear? clear = null;
         if (element.TryGetProperty("clear", out var cl))
         {
             var clearAt = at.Key("clear");
-            Shape(cl, clearAt, ["command"], ["fields", "state"]);
-            var clearFields = cl.TryGetProperty("fields", out var cf)
-                ? ReadFields(cf, clearAt.Key("fields"))
+            Shape(cl, clearAt, [CommandKey], [FieldsKey, StateKey]);
+            var clearFields = cl.TryGetProperty(FieldsKey, out var cf)
+                ? ReadFields(cf, clearAt.Key(FieldsKey))
                 : [];
             long[] states = [];
-            if (cl.TryGetProperty("state", out var cs))
+            if (cl.TryGetProperty(StateKey, out var cs))
             {
-                var stateAt = clearAt.Key("state");
+                var stateAt = clearAt.Key(StateKey);
                 states = cs.ValueKind == JsonValueKind.Array
                     ? Items(cs, stateAt, 1, MaxTableRowValues)
                         .Select((e, i) => Integer(e, stateAt.Item(i), -MaxSafeInteger, MaxSafeInteger)).ToArray()
                     : [Integer(cs, stateAt, -MaxSafeInteger, MaxSafeInteger)];
             }
             clear = new VendorPackClear(
-                Text(cl.GetProperty("command"), clearAt.Key("command"), IdentifierPattern()), clearFields, states);
+                Text(cl.GetProperty(CommandKey), clearAt.Key(CommandKey), IdentifierPattern()), clearFields, states);
         }
 
         return new VendorPackBinding(
-            Text(element.GetProperty("canonical"), at.Key("canonical"), CanonicalPattern(), CanonicalLength),
-            Text(element.GetProperty("cluster"), at.Key("cluster"), IdentifierPattern()),
-            element.TryGetProperty("table", out var t) ? Text(t, at.Key("table"), IdentifierPattern()) : null,
+            Text(element.GetProperty(CanonicalKey), at.Key(CanonicalKey), CanonicalPattern(), CanonicalLength),
+            Text(element.GetProperty(ClusterKey), at.Key(ClusterKey), IdentifierPattern()),
+            element.TryGetProperty(TableKey, out var t) ? Text(t, at.Key(TableKey), IdentifierPattern()) : null,
             scale,
-            new VendorPackCommand(Text(command.GetProperty("name"), commandAt.Key("name"), IdentifierPattern()), fields),
+            new VendorPackCommand(Text(command.GetProperty(NameKey), commandAt.Key(NameKey), IdentifierPattern()), fields),
             state, clear);
     }
 

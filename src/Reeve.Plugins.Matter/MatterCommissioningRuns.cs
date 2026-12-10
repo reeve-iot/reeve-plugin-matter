@@ -63,12 +63,12 @@ internal sealed class MatterCommissioningRuns(Func<DateTimeOffset>? now = null)
 
     public bool HasRunWithin(TimeSpan grace)
     {
-        var now = _now();
+        var utcNow = _now();
         foreach (var run in _runs.Values)
         {
             var completed = run.CompletedAtTicks;
             if (completed == 0) return true;
-            if (!run.Reported && now.UtcTicks - completed <= grace.Ticks) return true;
+            if (!run.Reported && utcNow.UtcTicks - completed <= grace.Ticks) return true;
         }
         return false;
     }
@@ -151,14 +151,14 @@ internal sealed class MatterCommissioningRuns(Func<DateTimeOffset>? now = null)
 
     private void Prune(string keep)
     {
-        var now = _now();
+        var utcNow = _now();
         foreach (var (flowId, endedAt) in _endedFlows)
-            if (now.UtcTicks - endedAt > Retention.Ticks) _endedFlows.TryRemove(flowId, out _);
+            if (utcNow.UtcTicks - endedAt > Retention.Ticks) _endedFlows.TryRemove(flowId, out _);
         foreach (var (flowId, run) in _runs)
         {
             if (string.Equals(flowId, keep, StringComparison.Ordinal)) continue;
             var completed = run.CompletedAtTicks;
-            if (completed != 0 && now.UtcTicks - completed > Retention.Ticks) _runs.TryRemove(flowId, out _);
+            if (completed != 0 && utcNow.UtcTicks - completed > Retention.Ticks) _runs.TryRemove(flowId, out _);
         }
     }
 }

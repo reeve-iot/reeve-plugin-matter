@@ -40,7 +40,7 @@ public sealed partial class MatterManageAdminsActionFlow : IInstanceActionFlow
     public MatterManageAdminsActionFlow(MatterPlugin plugin)
     {
         _plugin = plugin;
-        _logger = plugin.HostLogger;
+        _logger = plugin.Logger;
     }
 
     public string ActionId => "manage-admins";
@@ -67,7 +67,7 @@ public sealed partial class MatterManageAdminsActionFlow : IInstanceActionFlow
         {
             StepIntro => HandleIntroAsync(cancellationToken),
             StepNodeForm => HandleNodeFormAsync(answers, cancellationToken),
-            StepList => HandleListAsync(answers, context, cancellationToken),
+            StepList => HandleListAsync(context, cancellationToken),
             StepRemoveForm => HandleRemoveFormAsync(answers, context, cancellationToken),
             StepRemoveRun => HandleRemoveRunAsync(context, cancellationToken),
             _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
@@ -159,7 +159,6 @@ public sealed partial class MatterManageAdminsActionFlow : IInstanceActionFlow
     }
 
     private async Task<ConfigFlowResult> HandleListAsync(
-        IReadOnlyDictionary<string, object?> answers,
         InstanceActionContext context,
         CancellationToken ct)
     {

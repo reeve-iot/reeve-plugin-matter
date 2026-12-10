@@ -6,6 +6,8 @@ internal enum MatterThreadSourceKind { NotConfigured, Dataset, Imported, Externa
 
 internal static class MatterThreadStatusView
 {
+    private const string UnknownSource = "unknown";
+
     private static readonly string RemediesLine =
         $"- Import your hub's Thread network first: choose **{MatterSharingCodeActionFlow.FlowLabel}** on this instance's actions. "
         + "Or choose a **threadSource** on the Matter adapter and fill in **threadBorderRouterUrl** (your Thread border "
@@ -21,7 +23,7 @@ internal static class MatterThreadStatusView
         _ => MatterThreadSourceKind.Unrecognised,
     };
 
-    public static string SourceName(MatterThreadStatusEvent status) => status.Source ?? "unknown";
+    public static string SourceName(MatterThreadStatusEvent status) => status.Source ?? UnknownSource;
 
     public static string? DegradedMessage(MatterThreadStatusEvent status) => Classify(status) switch
     {
@@ -35,7 +37,7 @@ internal static class MatterThreadStatusView
         kind is MatterThreadSourceKind.ExternalBorderRouter;
 
     public static string BorderRouterStatus(MatterThreadStatusEvent? status) =>
-        status is null ? "unknown"
+        status is null ? UnknownSource
         : AuditsBorderRouterTransitions(Classify(status)) ? (status.IsOnline ? "online" : "offline")
         : "none";
 
@@ -130,7 +132,7 @@ internal static class MatterThreadStatusView
 
     internal static string RoutePrefix(string? prefix)
     {
-        if (string.IsNullOrWhiteSpace(prefix) || prefix == "unknown") return "unknown";
+        if (string.IsNullOrWhiteSpace(prefix) || prefix == UnknownSource) return UnknownSource;
         var parts = prefix.Split('/', 2);
         if (parts.Length == 2 && System.Net.IPAddress.TryParse(parts[0], out var address)
             && int.TryParse(parts[1], out var length))
