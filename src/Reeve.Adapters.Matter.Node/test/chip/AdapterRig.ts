@@ -47,7 +47,7 @@ function nodeIdOf(payloadJson: string): bigint {
 export class AdapterRig {
   readonly frames: EmittedFrame[] = [];
   #sequence = 0;
-  #frameWaiters = new Set<() => void>();
+  readonly #frameWaiters = new Set<() => void>();
 
   private constructor(
     readonly controller: MatterController,
@@ -128,7 +128,7 @@ export class AdapterRig {
         emitData: async (payload, dataKind) => {
           serializeDataEnvelope(SessionProtocol.createData(payload, dataKind));
           this.frames.push({ dataKind, payload: payload as Record<string, unknown> });
-          for (const wake of [...this.#frameWaiters]) wake();
+          for (const wake of this.#frameWaiters) wake();
           return true;
         },
         log: () => {},
