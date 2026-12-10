@@ -75,12 +75,14 @@ pinned specification does not define gets the reads only, and the test fails onc
 transitions and LockOperation events, and, through the app pipe, a lock turned by hand, the door position sensor and a
 jammed bolt alarm.
 
-`MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is a device
-(an endpoint and its descendants): every cluster read, and every subscription report and event the run received for those
-endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no data and
-reports are the changes the run caused. `tests/fixtures/chip/` holds these captures for the pinned image,
-for tests that map SDK device data; regenerate them with the image pin. Certificates, unique ids and times differ on every
-run, and the host's network interfaces are left out.
+`MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
+endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
+received for those endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no
+attribute data, only the events the device buffered since boot; the reports are the changes the run caused. A suite that
+failed, or ran only some of its tests, refuses to write its file. `tests/fixtures/chip/` holds these captures for the pinned
+image, for tests that map SDK device data; regenerate them with the image pin. Certificates, unique ids and times differ on
+every run. What describes the host the device shares its network with, its interfaces, network names and traffic counters,
+is left out.
 
 ## Images
 

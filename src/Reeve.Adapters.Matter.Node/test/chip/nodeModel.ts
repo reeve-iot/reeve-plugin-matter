@@ -17,8 +17,13 @@ const DESCRIPTOR_PARTS_LIST = 0x0003;
 const DEVICE_TYPE_STRUCT_DEVICE_TYPE = '0';
 
 const ICD_MANAGEMENT = 0x0046;
+const NETWORK_COMMISSIONING = 0x0031;
+const NETWORKS = 0x0001;
+const LAST_NETWORK_ID = 0x0006;
 const GENERAL_DIAGNOSTICS = 0x0033;
 const NETWORK_INTERFACES = 0x0000;
+const ETHERNET_NETWORK_DIAGNOSTICS = 0x0037;
+const ETHERNET_TRAFFIC_COUNTERS = [0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0008];
 
 export const REPORT = 'matterClusterSubscribeEvent';
 export const EVENT = 'matterClusterEvent';
@@ -93,13 +98,20 @@ export const isEvent = (endpointId: number, clusterId: number, eventId: number) 
 export const eventFields = (frame: EmittedFrame): Record<string, unknown> =>
   JSON.parse(frame.payload['payloadJson'] as string) as Record<string, unknown>;
 
+const HOST_ATTRIBUTES = new Map<number, readonly number[]>([
+  [NETWORK_COMMISSIONING, [NETWORKS, LAST_NETWORK_ID]],
+  [GENERAL_DIAGNOSTICS, [NETWORK_INTERFACES]],
+  [ETHERNET_NETWORK_DIAGNOSTICS, ETHERNET_TRAFFIC_COUNTERS],
+]);
+
 const describesTheHost = (clusterId: unknown, attributeId: unknown): boolean =>
-  clusterId === GENERAL_DIAGNOSTICS && attributeId === NETWORK_INTERFACES;
+  HOST_ATTRIBUTES.get(Number(clusterId))?.includes(Number(attributeId)) ?? false;
 
 export class NodeCapture {
   readonly #rig: AdapterRig;
   readonly #nodeId: bigint;
   readonly #entries = new Map<string, Recorded>();
+  #failed = false;
 
   constructor(rig: AdapterRig, nodeId: bigint) {
     this.#rig = rig;
@@ -133,9 +145,20 @@ export class NodeCapture {
     this.#entries.set(name, { endpoints: new Set(tree.keys()), reads: await this.#readEveryCluster(tree) });
   }
 
-  writeIfRequested(suite: string): void {
+  noteFailure(): void {
+    this.#failed = true;
+  }
+
+  writeIfRequested(suite: string, expected: readonly string[]): void {
     const directory = process.env[CAPTURE_DIRECTORY_ENV];
     if (directory === undefined || directory === '') return;
+    if (this.#failed) throw new Error(`the ${suite} capture was not written because a test failed`);
+    const missing = expected.filter(name => !this.#entries.has(name));
+    if (missing.length > 0) {
+      throw new Error(
+        `the ${suite} capture was not written: ${missing.length} of ${expected.length} entries not recorded; run the whole suite`,
+      );
+    }
     const captures: Record<string, Capture> = {};
     for (const [name, recorded] of this.#entries) {
       captures[name] = { reads: recorded.reads, ...this.#dataOn(recorded.endpoints) };

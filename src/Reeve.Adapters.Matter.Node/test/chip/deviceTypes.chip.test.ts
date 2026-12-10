@@ -1,5 +1,5 @@
 import { Specification } from '@matter/model';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
@@ -89,6 +89,9 @@ const INITIAL_PRESS_NEW_POSITION = '0';
 
 const BRIDGED_DEVICE_BASIC_INFORMATION = 0x0039;
 const BRIDGED_REACHABLE = 0x0011;
+
+const ROOT_NODE_ENTRY = 'root-node';
+const BRIDGED_LIGHT_ENTRY = 'bridged-on-off-light';
 
 type Action = (endpointId: number) => Promise<void>;
 
@@ -367,9 +370,16 @@ beforeAll(async () => {
   expect(subscribed.success, subscribed.errorMessage).toBe(true);
 });
 
+beforeEach(({ onTestFailed }) => {
+  onTestFailed(() => capture.noteFailure());
+});
+
 afterAll(async () => {
   await closeAll(teardown);
-  capture?.writeIfRequested('all-devices-app');
+  capture?.writeIfRequested(
+    'all-devices-app',
+    [ROOT_NODE_ENTRY, ...DEVICE_TYPES.map(type => type.app), BRIDGED_LIGHT_ENTRY],
+  );
 }, 120_000);
 
 describe('every device type of the SDK all-devices-app on one node, through the adapter handlers', () => {
@@ -380,7 +390,7 @@ describe('every device type of the SDK all-devices-app on one node, through the 
     expect(partsIn(root)).toEqual(expect.arrayContaining(
       [...DEVICE_TYPES.map((_, index) => endpointOf(index)), AGGREGATOR_ENDPOINT, BRIDGED_NODE_ENDPOINT],
     ));
-    await capture.record('root-node', new Map([[ROOT_ENDPOINT, root]]));
+    await capture.record(ROOT_NODE_ENTRY, new Map([[ROOT_ENDPOINT, root]]));
   });
 
   DEVICE_TYPES.forEach((type, index) => {
@@ -449,7 +459,7 @@ describe('every device type of the SDK all-devices-app on one node, through the 
     const light = [...tree.entries()]
       .find(([, descriptor]) => deviceTypesIn(descriptor).includes(specDeviceType('OnOffLight').id));
     expect(light, 'an On/Off Light endpoint under the Bridged Node').toBeDefined();
-    await capture.record('bridged-on-off-light', tree);
+    await capture.record(BRIDGED_LIGHT_ENTRY, tree);
 
     await turnsOnByCommand(light![0]);
   });
