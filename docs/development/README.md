@@ -60,6 +60,19 @@ for linux/arm64 only. `all-devices-app` in it selects device types at start-up (
 runtime commands on the pipe given with `--app-pipe`, which `ChipDevice.pipe` writes to; which commands a device type accepts
 depends on its translators in connectedhomeip `examples/all-devices-app`.
 
+`test/chip/deviceTypes.chip.test.ts` starts every device type of `all-devices-app` on one node, one endpoint per type in table
+order, plus an Aggregator with a bridged On/Off Light, because one node commissions and reads in a few seconds where a
+container per type would take minutes. Per type it checks the Descriptor against the device type, its mandatory server clusters
+and its mandatory composed device types from the Matter model in `@matter/model`, reads every cluster of the type's endpoints,
+runs Identify where the endpoint has it, and drives the type's command, attribute write or pipe change to the subscription
+report the specification says follows. Where the SDK example itself omits something the specification makes mandatory, the
+table names it as an SDK deviation and the test fails once the SDK adds it, so the entry can go. Types the model of the
+pinned specification does not define get the reads only.
+
+`MATTER_CHIP_CAPTURE=<file> npx vitest run --config vitest.chip.config.ts test/chip/deviceTypes.chip.test.ts` writes what the
+run read and every subscription report per type to `<file>`. `tests/fixtures/chip/all-devices-app.json` is that capture for the
+pinned image, for tests that map SDK device data; regenerate it with the image pin.
+
 ## Images
 
 Both images build from `src/Reeve.Adapters.Matter.Node` on `node:26-slim`; the build commands are in

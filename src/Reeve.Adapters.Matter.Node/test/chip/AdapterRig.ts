@@ -6,6 +6,7 @@ import { createControllerNode } from '../../src/matter/controllerNode.js';
 import { serializeDataEnvelope } from '../../src/session/dataEnvelopeJson.js';
 import { createClusterInvokeHandler } from '../../src/session/handlers/clusterInvoke.js';
 import { createClusterReadHandler } from '../../src/session/handlers/clusterRead.js';
+import { createClusterWriteHandler } from '../../src/session/handlers/clusterWrite.js';
 import { SubscriptionRegistry, createClusterSubscribeHandler } from '../../src/session/handlers/clusterSubscribe.js';
 import { createCommissionHandler, createDecommissionHandler } from '../../src/session/handlers/commissioning.js';
 import type { Closeable } from '../e2e/teardown.js';
@@ -116,6 +117,25 @@ export class AdapterRig {
         clusterId,
         commandId,
         commandJson: JSON.stringify(fields),
+      }),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async write(
+    nodeId: bigint,
+    endpointId: number,
+    clusterId: number,
+    attributeId: number,
+    value: unknown,
+  ): Promise<HandlerResult> {
+    return (await createClusterWriteHandler(() => this.controller)(
+      this.#command('matter.cluster.write', {
+        nodeId,
+        endpointId,
+        clusterId,
+        attributeId,
+        valueJson: JSON.stringify(value),
       }),
       new AbortController().signal,
     )) as HandlerResult;
