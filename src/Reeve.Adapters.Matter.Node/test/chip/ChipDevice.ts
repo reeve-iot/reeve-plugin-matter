@@ -151,7 +151,7 @@ export class ChipDevice {
   async pipe(command: Readonly<Record<string, unknown>>): Promise<void> {
     if (!this.hasPipe) throw new Error(`${this.container} was started without an app pipe`);
     await run('docker', [
-      'exec', this.container, 'sh', '-c', `printf '%s\\n' "$1" > ${PIPE_PATH}`, 'sh', JSON.stringify(command),
+      'exec', this.container, 'sh', '-c', String.raw`printf '%s\n' "$1" > ${PIPE_PATH}`, 'sh', JSON.stringify(command),
     ]);
   }
 
@@ -165,7 +165,7 @@ export class ChipDevice {
   }
 
   #notify(): void {
-    for (const wake of [...this.#waiters]) wake();
+    for (const wake of this.#waiters) wake();
   }
 
   #nextOutput(timeoutMs: number): Promise<void> {
