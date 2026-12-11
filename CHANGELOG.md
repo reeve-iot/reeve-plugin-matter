@@ -33,6 +33,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   settings those features make mandatory, and the camera refused it with `INVALID_COMMAND`.
 - Live view starts on a camera that sends its `Answer` before the controller has handled the `ProvideOffer` response. The
   answer was refused as belonging to an unknown session, and the viewer never got a picture.
+- The cognitive complexity rule (S3776) is on in SonarQube Cloud for C# and TypeScript, and no production method is above
+  the limit of 15.
 
 ## [2.1.4] - 2026-12-11
 
