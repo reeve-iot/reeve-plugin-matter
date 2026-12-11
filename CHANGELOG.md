@@ -33,6 +33,10 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ### Fixed
 
+- A Matter speaker appears as a media player with volume and mute instead of a dimmable light.
+- A command the device does not list in its accepted commands or attributes is refused before it is sent, with the
+  command named. An off-only switch, such as a cook surface, was sent `On` and refused it, and a thermostat without a
+  setpoint was written one.
 - Live view starts on a camera with the Watermark or On-Screen Display feature. Its video stream allocation left out the
   settings those features make mandatory, and the camera refused it with `INVALID_COMMAND`.
 - Live view starts on a camera that sends its `Answer` before the controller has handled the `ProvideOffer` response. The

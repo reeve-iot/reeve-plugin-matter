@@ -252,6 +252,19 @@ public sealed partial class MatterPlugin
                 $"'{deviceSourceId}' is a channel of '{anchorSource}' now; address that device. Nothing was sent.");
 
         var targets = MatterStrips.ResolveCommand(command, members);
+        var refusals = targets
+            .SelectMany(target => MatterWireConformance.Refusals(
+                [new MatterCommandTranslator.ClusterWrite(MatterClusterMapper.ClusterOnOff, 0, target.On ? "true" : "false")],
+                [],
+                colorIsTemperatureOnly: false,
+                _stateAccumulator.Snapshot(DeviceSourceId(nodeId, target.EndpointId)))
+                .Select(refusal => $"endpoint {target.EndpointId}: {refusal}"))
+            .ToArray();
+        if (refusals.Length > 0)
+            throw new MatterCommandNotTranslatableException(
+                $"Typed command for {deviceSourceId} needs {string.Join("; ", refusals)}. The device does not offer it, "
+                + "so none of the command's standard values was sent.");
+
         foreach (var (endpointId, on) in targets)
             await WriteClusterAttributeAsync(nodeId, endpointId, MatterClusterMapper.ClusterOnOff, 0, on ? "true" : "false", ct);
 

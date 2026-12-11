@@ -219,6 +219,7 @@ public static class MatterClusterMapper
     public const uint DeviceTypeSmokeCoAlarm         = 0x0076;
     public const uint DeviceTypeWaterValve           = 0x0042;
     public const uint DeviceTypePump                 = 0x0303;
+    public const uint DeviceTypeSpeaker              = 0x0022;
     public const uint DeviceTypeMountedOnOffControl  = 0x010F;
     public const uint DeviceTypeMountedDimmableLoadControl = 0x0110;
 
@@ -236,6 +237,7 @@ public static class MatterClusterMapper
             [DeviceTypeFloodlightCamera]      = DeviceClass.Camera,
             [DeviceTypeSnapshotCamera]        = DeviceClass.Camera,
             [DeviceTypeRoboticVacuumCleaner]  = DeviceClass.Vacuum,
+            [DeviceTypeSpeaker]               = DeviceClass.Speaker,
             [DeviceTypePump]                  = DeviceClass.Switch,
             [DeviceTypeMountedOnOffControl]   = DeviceClass.Switch,
             [DeviceTypeMountedDimmableLoadControl] = DeviceClass.Switch,
@@ -247,7 +249,7 @@ public static class MatterClusterMapper
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -982,6 +984,7 @@ public static class MatterClusterMapper
             DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
                 FilterUnmapped(unmapped, ClusterSwitch),
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
@@ -1303,6 +1306,26 @@ public static class MatterClusterMapper
             UnmappedProperties: FilterUnmapped(unmapped, ClusterFanControl),
             Direction: direction,
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
+    }
+
+    private static DiscoveredMediaPlayerDevice MapAsSpeaker(
+        IReadOnlySet<uint> clusterIds,
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        if (clusterIds.Contains(ClusterPowerSource)) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
+        var volume = clusterIds.Contains(ClusterLevelControl)
+            ? new DiscoveredNumericFeature(CurrentLevelFeatureId, "Volume", true, 0, 100, 1, "%")
+            : null;
+        var isMuted = clusterIds.Contains(ClusterOnOff)
+            ? new DiscoveredToggleFeature(OnOffFeatureId, "Muted", true)
+            : null;
+        return new DiscoveredMediaPlayerDevice(sourceId, friendlyName, null,
+            Volume: volume,
+            IsMuted: isMuted,
+            UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
     }
 
     private static DiscoveredValveDevice MapAsValve(
