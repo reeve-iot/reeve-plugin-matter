@@ -3,7 +3,7 @@
   <Property Name="sonar.coverage.exclusions">tests/**,src/Reeve.Adapters.Matter.Node/test/**,src/Reeve.Adapters.Matter.Node/scripts/**,src/Reeve.Adapters.Matter.Node/*.config.ts,src/Reeve.Adapters.Matter.Node/src/main.ts,src/Reeve.Adapters.Matter.Node/src/bleProxyMain.ts</Property>
   <Property Name="sonar.javascript.lcov.reportPaths">src/Reeve.Adapters.Matter.Node/coverage/lcov.info</Property>
   <Property Name="sonar.cs.opencover.reportsPaths">**/TestResults/**/coverage.opencover.xml</Property>
-  <Property Name="sonar.issue.ignore.multicriteria">emptyblock,linqloop,nestedternary,makestatic,flagsenum,forcounter,publicexception,hardcodedpath,emptyclass,testassertion,callerinfo,catchlogging,complexity,parameters,tsnestedternary,tscomplexity,tsreadonlyprops,shelllocals,workflowshelllocals,scriptspathinjection</Property>
+  <Property Name="sonar.issue.ignore.multicriteria">emptyblock,linqloop,nestedternary,makestatic,flagsenum,forcounter,publicexception,hardcodedpath,emptyclass,testassertion,callerinfo,catchlogging,parameters,tsnestedternary,tsreadonlyprops,shelllocals,workflowshelllocals,scriptspathinjection</Property>
   <Property Name="sonar.issue.ignore.multicriteria.emptyblock.ruleKey">csharpsquid:S108</Property>
   <Property Name="sonar.issue.ignore.multicriteria.emptyblock.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.linqloop.ruleKey">csharpsquid:S3267</Property>
@@ -28,14 +28,10 @@
   <Property Name="sonar.issue.ignore.multicriteria.callerinfo.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.catchlogging.ruleKey">csharpsquid:S6667</Property>
   <Property Name="sonar.issue.ignore.multicriteria.catchlogging.resourceKey">**/*</Property>
-  <Property Name="sonar.issue.ignore.multicriteria.complexity.ruleKey">csharpsquid:S3776</Property>
-  <Property Name="sonar.issue.ignore.multicriteria.complexity.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.parameters.ruleKey">csharpsquid:S107</Property>
   <Property Name="sonar.issue.ignore.multicriteria.parameters.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.tsnestedternary.ruleKey">typescript:S3358</Property>
   <Property Name="sonar.issue.ignore.multicriteria.tsnestedternary.resourceKey">**/*</Property>
-  <Property Name="sonar.issue.ignore.multicriteria.tscomplexity.ruleKey">typescript:S3776</Property>
-  <Property Name="sonar.issue.ignore.multicriteria.tscomplexity.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.tsreadonlyprops.ruleKey">typescript:S6759</Property>
   <Property Name="sonar.issue.ignore.multicriteria.tsreadonlyprops.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.shelllocals.ruleKey">shell:S7679</Property>
