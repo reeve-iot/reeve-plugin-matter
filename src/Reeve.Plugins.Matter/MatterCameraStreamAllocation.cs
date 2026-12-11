@@ -93,15 +93,26 @@ internal static class MatterCameraStreamAllocation
 
         foreach (var entry in list.EnumerateArray())
         {
-            if (entry.ValueKind != JsonValueKind.Object) continue;
-            if (!entry.TryGetProperty("0", out var c) || !c.TryGetInt32(out var codec)) continue;
-            if (!entry.TryGetProperty("1", out var res) || res.ValueKind != JsonValueKind.Object) continue;
-            if (!res.TryGetProperty("0", out var w) || !w.TryGetInt32(out var width)) continue;
-            if (!res.TryGetProperty("1", out var h) || !h.TryGetInt32(out var height)) continue;
-            var rate = entry.TryGetProperty("2", out var b) && b.TryGetInt64(out var min) ? min : 0;
-            points.Add(new MatterCameraRatePoint(codec, width, height, rate));
+            if (ReadPoint(entry) is { } point) points.Add(point);
         }
         return points;
+    }
+
+    private static MatterCameraRatePoint? ReadPoint(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object) return null;
+        if (!TryReadInt32(entry, "0", out var codec)) return null;
+        if (!entry.TryGetProperty("1", out var resolution) || resolution.ValueKind != JsonValueKind.Object) return null;
+        if (!TryReadInt32(resolution, "0", out var width)) return null;
+        if (!TryReadInt32(resolution, "1", out var height)) return null;
+        var rate = entry.TryGetProperty("2", out var bitRate) && bitRate.TryGetInt64(out var min) ? min : 0;
+        return new MatterCameraRatePoint(codec, width, height, rate);
+    }
+
+    private static bool TryReadInt32(JsonElement element, string name, out int value)
+    {
+        value = 0;
+        return element.TryGetProperty(name, out var property) && property.TryGetInt32(out value);
     }
 
     internal static (int Width, int Height) SmallestListed(

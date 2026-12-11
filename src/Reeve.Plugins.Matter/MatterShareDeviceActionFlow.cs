@@ -138,85 +138,118 @@ public sealed class MatterShareDeviceActionFlow : IInstanceActionFlow
             return new ConfigFlowResult.Error(resolutionError);
         }
 
-        var closure = Closure.None;
+        var run = new ShareRun();
         try
         {
-            await audit.WriteAsync(
-                "matter.share.started", AuditEntityType, actorUserId: userId,
-                metadata: new { nodeId, flowId }, cancellationToken: ct);
-
-            var response = await _plugin.SendOpenCommissioningWindowAsync(nodeId, ct);
-
-            if (!response.Success && IsRefusal(response.Refusal, RefusalBusy))
-            {
-                var decision = await DecideOnOpenWindowAsync(nodeId, closingForeignWindowAllowed, ct);
-                if (decision.Confirm is not null)
-                {
-                    return decision.Confirm;
-                }
-
-                if (decision.MayClose)
-                {
-                    closure = await CloseWindowAsync(nodeId, audit, userId, flowId, ct);
-
-                    await Task.Delay(FailSafeSettleDelay, ct);
-
-                    response = await _plugin.SendOpenCommissioningWindowAsync(nodeId, ct);
-
-                    if (response.Success) closure = Closure.Closed;
-                }
-            }
-
-            if (response.Success)
-            {
-                await audit.WriteAsync(
-                    "matter.share.window-opened", AuditEntityType, actorUserId: userId,
-                    metadata: new { nodeId, discriminator = response.Discriminator, flowId },
-                    cancellationToken: ct);
-
-                return new ConfigFlowResult.Finish(new Dictionary<string, object?>
-                {
-                    ["Success"] = true,
-                    ["NodeId"] = nodeId.ToString(),
-                    ["Discriminator"] = response.Discriminator?.ToString(),
-                    ["ManualCode"] = response.ManualCode,
-                    ["QrCode"] = response.QrCode,
-                    ["Description"] = SuccessDescription(response, closure),
-                });
-            }
-
-            await audit.WriteAsync(
-                "matter.share.window-failed", AuditEntityType, actorUserId: userId,
-                metadata: new { nodeId, errorMessage = response.ErrorMessage, flowId },
-                cancellationToken: ct);
-
-            return new ConfigFlowResult.Error(
-                $"The device rejected the commissioning window request: {response.ErrorMessage ?? "unknown error"}. "
-                + ClosureNotice(closure)
-                + "Ensure the device is online and reachable, then retry.");
-        }
-        catch (MatterAdapterNotConnectedException)
-        {
-            return new ConfigFlowResult.Error(
-                "Cannot reach the Matter adapter. Ensure the adapter workload is running. " + ClosureNotice(closure));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return new ConfigFlowResult.Error(
-                "Opening the commissioning window was cancelled before the adapter responded. " + ClosureNotice(closure));
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
-        {
-            return new ConfigFlowResult.Error(
-                "The adapter did not respond to the commissioning window request (timeout). "
-                + "The device may be offline or unresponsive. " + ClosureNotice(closure)
-                + "Check the adapter logs and retry.");
+            return await OpenShareWindowAsync(nodeId, closingForeignWindowAllowed, audit, userId, flowId, run, ct);
         }
         catch (Exception ex)
         {
-            return new ConfigFlowResult.Error(
-                $"Opening the commissioning window encountered an unexpected error: {ex.Message} " + ClosureNotice(closure));
+            return ShareFailure(ex, run.Closure, ct);
         }
+    }
+
+    private async Task<ConfigFlowResult> OpenShareWindowAsync(
+        ulong nodeId,
+        bool closingForeignWindowAllowed,
+        IPluginAuditSink audit,
+        Guid? userId,
+        string flowId,
+        ShareRun run,
+        CancellationToken ct)
+    {
+        await audit.WriteAsync(
+            "matter.share.started", AuditEntityType, actorUserId: userId,
+            metadata: new { nodeId, flowId }, cancellationToken: ct);
+
+        var response = await _plugin.SendOpenCommissioningWindowAsync(nodeId, ct);
+
+        if (!response.Success && IsRefusal(response.Refusal, RefusalBusy))
+        {
+            var decision = await DecideOnOpenWindowAsync(nodeId, closingForeignWindowAllowed, ct);
+            if (decision.Confirm is not null)
+            {
+                return decision.Confirm;
+            }
+
+            if (decision.MayClose)
+            {
+                response = await CloseAndReopenAsync(nodeId, audit, userId, flowId, run, ct);
+            }
+        }
+
+        return await ReportShareOutcomeAsync(nodeId, response, run.Closure, audit, userId, flowId, ct);
+    }
+
+    private async Task<MatterOpenCommissioningWindowResponse> CloseAndReopenAsync(
+        ulong nodeId, IPluginAuditSink audit, Guid? userId, string flowId, ShareRun run, CancellationToken ct)
+    {
+        run.Closure = await CloseWindowAsync(nodeId, audit, userId, flowId, ct);
+
+        await Task.Delay(FailSafeSettleDelay, ct);
+
+        var response = await _plugin.SendOpenCommissioningWindowAsync(nodeId, ct);
+
+        if (response.Success) run.Closure = Closure.Closed;
+        return response;
+    }
+
+    private static async Task<ConfigFlowResult> ReportShareOutcomeAsync(
+        ulong nodeId,
+        MatterOpenCommissioningWindowResponse response,
+        Closure closure,
+        IPluginAuditSink audit,
+        Guid? userId,
+        string flowId,
+        CancellationToken ct)
+    {
+        if (response.Success)
+        {
+            await audit.WriteAsync(
+                "matter.share.window-opened", AuditEntityType, actorUserId: userId,
+                metadata: new { nodeId, discriminator = response.Discriminator, flowId },
+                cancellationToken: ct);
+
+            return new ConfigFlowResult.Finish(new Dictionary<string, object?>
+            {
+                ["Success"] = true,
+                ["NodeId"] = nodeId.ToString(),
+                ["Discriminator"] = response.Discriminator?.ToString(),
+                ["ManualCode"] = response.ManualCode,
+                ["QrCode"] = response.QrCode,
+                ["Description"] = SuccessDescription(response, closure),
+            });
+        }
+
+        await audit.WriteAsync(
+            "matter.share.window-failed", AuditEntityType, actorUserId: userId,
+            metadata: new { nodeId, errorMessage = response.ErrorMessage, flowId },
+            cancellationToken: ct);
+
+        return new ConfigFlowResult.Error(
+            $"The device rejected the commissioning window request: {response.ErrorMessage ?? "unknown error"}. "
+            + ClosureNotice(closure)
+            + "Ensure the device is online and reachable, then retry.");
+    }
+
+    private static ConfigFlowResult.Error ShareFailure(Exception ex, Closure closure, CancellationToken ct) =>
+        ex switch
+        {
+            MatterAdapterNotConnectedException => new ConfigFlowResult.Error(
+                "Cannot reach the Matter adapter. Ensure the adapter workload is running. " + ClosureNotice(closure)),
+            OperationCanceledException when ct.IsCancellationRequested => new ConfigFlowResult.Error(
+                "Opening the commissioning window was cancelled before the adapter responded. " + ClosureNotice(closure)),
+            OperationCanceledException or TimeoutException => new ConfigFlowResult.Error(
+                "The adapter did not respond to the commissioning window request (timeout). "
+                + "The device may be offline or unresponsive. " + ClosureNotice(closure)
+                + "Check the adapter logs and retry."),
+            _ => new ConfigFlowResult.Error(
+                $"Opening the commissioning window encountered an unexpected error: {ex.Message} " + ClosureNotice(closure)),
+        };
+
+    private sealed class ShareRun
+    {
+        public Closure Closure { get; set; }
     }
 
     private enum Closure
