@@ -211,45 +211,59 @@ function pascalOwner(datatype: Element): string {
   return datatype.parent?.name ?? '';
 }
 
-export function buildModelTable(): ModelTable {
-  const owners = new Map<string, Element[]>();
-  const refs = new Map<Element, string>();
-  const clusters: Record<string, TableCluster> = {};
+type PendingCluster = { id: number; cluster: ClusterModel; attributes: [number, Element, Found][] };
 
+function collectRawClusters(): Map<number, ClusterModel> {
   const rawClusters = new Map<number, ClusterModel>();
   for (const child of MatterModel.standard.children) {
     if (child instanceof ClusterModel && child.id !== undefined && !rawClusters.has(child.id)) {
       rawClusters.set(child.id, child);
     }
   }
+  return rawClusters;
+}
 
-  const pending: { id: number; cluster: ClusterModel; attributes: [number, Element, Found][] }[] = [];
+function shapeOf(attribute: Element, cluster: ClusterModel): Found | undefined {
+  if (attribute.id === undefined || META_ATTRIBUTES.has(attribute.id) || !isDisplayable(attribute)) {
+    return undefined;
+  }
+  return attribute.id === FEATURE_MAP ? { kind: 'featureMap' } : attributeShape(attribute, cluster as unknown as Element);
+}
 
+function registerOwner(owners: Map<string, Element[]>, owner: Element): void {
+  const known = owners.get(owner.name) ?? [];
+  if (!known.includes(owner)) {
+    known.push(owner);
+  }
+  owners.set(owner.name, known);
+}
+
+function collectPending(rawClusters: Map<number, ClusterModel>, owners: Map<string, Element[]>): PendingCluster[] {
+  const pending: PendingCluster[] = [];
   for (const [id, cluster] of [...rawClusters].sort((a, b) => a[0] - b[0])) {
     if (EXCLUDED_CLUSTERS.includes(id)) {
       continue;
     }
     const attributes: [number, Element, Found][] = [];
     for (const attribute of cluster.attributes as unknown as Element[]) {
-      if (attribute.id === undefined || META_ATTRIBUTES.has(attribute.id) || !isDisplayable(attribute)) {
-        continue;
-      }
-      const shape: Found | undefined = attribute.id === FEATURE_MAP ? { kind: 'featureMap' } : attributeShape(attribute, cluster as unknown as Element);
+      const shape = shapeOf(attribute, cluster);
       if (shape === undefined) {
         continue;
       }
       if (shape.owner !== undefined) {
-        const known = owners.get(shape.owner.name) ?? [];
-        if (!known.includes(shape.owner)) {
-          known.push(shape.owner);
-        }
-        owners.set(shape.owner.name, known);
+        registerOwner(owners, shape.owner);
       }
-      attributes.push([attribute.id, attribute, shape]);
+      attributes.push([attribute.id!, attribute, shape]);
     }
     pending.push({ id, cluster, attributes });
   }
+  return pending;
+}
 
+function nameOwners(
+  owners: Map<string, Element[]>,
+): { refs: Map<Element, string>; enums: ModelTable['enums']; bitmaps: ModelTable['bitmaps'] } {
+  const refs = new Map<Element, string>();
   const enums: ModelTable['enums'] = {};
   const bitmaps: ModelTable['bitmaps'] = {};
   for (const [name, elements] of [...owners].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -264,54 +278,76 @@ export function buildModelTable(): ModelTable {
       }
     }
   }
+  return { refs, enums, bitmaps };
+}
 
-  for (const { id, cluster, attributes } of pending) {
-    const entries: Record<string, TableAttribute> = {};
-    for (const [attributeId, attribute, shape] of attributes) {
-      const entry: TableAttribute = { name: attribute.name, kind: shape.kind };
-      if (shape.list) {
-        entry.list = true;
-      }
-      if (shape.owner !== undefined) {
-        entry.ref = refs.get(shape.owner)!;
-      }
-      if (shape.unit !== undefined) {
-        entry.unit = shape.unit;
-      }
-      if (shape.div !== undefined) {
-        entry.div = shape.div;
-      }
-      if (shape.format !== undefined) {
-        entry.format = shape.format;
-      }
-      entries[String(attributeId)] = entry;
-    }
-
-    const features: Record<string, string> = {};
-    for (const feature of cluster.features as unknown as Element[]) {
-      const bit = bitIndex(feature.constraint?.value);
-      if (bit !== undefined) {
-        features[String(bit)] = feature.title ?? feature.name;
-      }
-    }
-
-    const entry: TableCluster = { name: cluster.name, attributes: entries };
-    if (Object.keys(features).length > 0) {
-      entry.features = features;
-    }
-    clusters[String(id)] = entry;
+function tableAttribute(attribute: Element, shape: Found, refs: Map<Element, string>): TableAttribute {
+  const entry: TableAttribute = { name: attribute.name, kind: shape.kind };
+  if (shape.list) {
+    entry.list = true;
   }
+  if (shape.owner !== undefined) {
+    entry.ref = refs.get(shape.owner)!;
+  }
+  if (shape.unit !== undefined) {
+    entry.unit = shape.unit;
+  }
+  if (shape.div !== undefined) {
+    entry.div = shape.div;
+  }
+  if (shape.format !== undefined) {
+    entry.format = shape.format;
+  }
+  return entry;
+}
 
-  applyOverrides(clusters);
+function featureNames(cluster: ClusterModel): Record<string, string> {
+  const features: Record<string, string> = {};
+  for (const feature of cluster.features as unknown as Element[]) {
+    const bit = bitIndex(feature.constraint?.value);
+    if (bit !== undefined) {
+      features[String(bit)] = feature.title ?? feature.name;
+    }
+  }
+  return features;
+}
 
+function tableCluster({ cluster, attributes }: PendingCluster, refs: Map<Element, string>): TableCluster {
+  const entries: Record<string, TableAttribute> = {};
+  for (const [attributeId, attribute, shape] of attributes) {
+    entries[String(attributeId)] = tableAttribute(attribute, shape, refs);
+  }
+  const features = featureNames(cluster);
+  const entry: TableCluster = { name: cluster.name, attributes: entries };
+  if (Object.keys(features).length > 0) {
+    entry.features = features;
+  }
+  return entry;
+}
+
+function collectDevices(): Record<string, string> {
   const devices: Record<string, string> = {};
   for (const child of MatterModel.standard.children as unknown as Element[]) {
     if (child.tag === 'deviceType' && child.id !== undefined && !(String(child.id) in devices)) {
       devices[String(child.id)] = child.name;
     }
   }
+  return devices;
+}
 
-  return { devices, enums, bitmaps, clusters };
+export function buildModelTable(): ModelTable {
+  const owners = new Map<string, Element[]>();
+  const pending = collectPending(collectRawClusters(), owners);
+  const { refs, enums, bitmaps } = nameOwners(owners);
+
+  const clusters: Record<string, TableCluster> = {};
+  for (const entry of pending) {
+    clusters[String(entry.id)] = tableCluster(entry, refs);
+  }
+
+  applyOverrides(clusters);
+
+  return { devices: collectDevices(), enums, bitmaps, clusters };
 }
 
 export function danglingOverrides(clusters: ModelTable['clusters']): string[] {
@@ -327,23 +363,27 @@ export function danglingOverrides(clusters: ModelTable['clusters']): string[] {
   return missing;
 }
 
+function overrideAttribute(attribute: TableAttribute, override: (typeof UNIT_OVERRIDES)[number]): void {
+  delete attribute.unit;
+  delete attribute.div;
+  delete attribute.format;
+  if (override.unit !== undefined) {
+    attribute.unit = override.unit;
+  }
+  if (override.div !== undefined) {
+    attribute.div = override.div;
+  }
+  if (override.format !== undefined) {
+    attribute.format = override.format;
+  }
+}
+
 function applyOverrides(clusters: Record<string, TableCluster>): void {
   for (const override of UNIT_OVERRIDES) {
     const cluster = clusters[String(override.cluster)];
     for (const attribute of Object.values(cluster?.attributes ?? {})) {
       if (override.attributes.includes(attribute.name)) {
-        delete attribute.unit;
-        delete attribute.div;
-        delete attribute.format;
-        if (override.unit !== undefined) {
-          attribute.unit = override.unit;
-        }
-        if (override.div !== undefined) {
-          attribute.div = override.div;
-        }
-        if (override.format !== undefined) {
-          attribute.format = override.format;
-        }
+        overrideAttribute(attribute, override);
       }
     }
   }
@@ -353,29 +393,38 @@ function isPlain(value: unknown): boolean {
   return value === null || typeof value !== 'object';
 }
 
+function renderArray(value: unknown[], indent: string): string {
+  if (value.length === 0) {
+    return '[]';
+  }
+  const inner = `${indent}  `;
+  return `[\n${value.map(item => inner + renderValue(item, inner)).join(',\n')}\n${indent}]`;
+}
+
+function renderObject(value: Record<string, unknown>, indent: string): string {
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    return '{}';
+  }
+  if (entries.length <= 6 && entries.every(([, item]) => isPlain(item))) {
+    const fields = entries.map(([key, item]) => [JSON.stringify(key), JSON.stringify(item)].join(': '));
+    return `{ ${fields.join(', ')} }`;
+  }
+  const inner = `${indent}  `;
+  const fields = entries.map(([key, item]) => inner + JSON.stringify(key) + ': ' + renderValue(item, inner));
+  return `{\n${fields.join(',\n')}\n${indent}}`;
+}
+
+function renderValue(value: unknown, indent: string): string {
+  if (isPlain(value)) {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return renderArray(value, indent);
+  }
+  return renderObject(value as Record<string, unknown>, indent);
+}
+
 export function serializeModelTable(table: ModelTable): string {
-  const lines = (value: unknown, indent: string): string => {
-    if (isPlain(value)) {
-      return JSON.stringify(value);
-    }
-    if (Array.isArray(value)) {
-      if (value.length === 0) {
-        return '[]';
-      }
-      const inner = `${indent}  `;
-      return `[\n${value.map(item => inner + lines(item, inner)).join(',\n')}\n${indent}]`;
-    }
-    const entries = Object.entries(value as Record<string, unknown>);
-    if (entries.length === 0) {
-      return '{}';
-    }
-    if (entries.length <= 6 && entries.every(([, item]) => isPlain(item))) {
-      const fields = entries.map(([key, item]) => [JSON.stringify(key), JSON.stringify(item)].join(': '));
-      return `{ ${fields.join(', ')} }`;
-    }
-    const inner = `${indent}  `;
-    const fields = entries.map(([key, item]) => inner + JSON.stringify(key) + ': ' + lines(item, inner));
-    return `{\n${fields.join(',\n')}\n${indent}}`;
-  };
-  return `${lines(table, '')}\n`;
+  return `${renderValue(table, '')}\n`;
 }

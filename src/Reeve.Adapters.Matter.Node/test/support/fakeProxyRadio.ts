@@ -141,80 +141,100 @@ export class FakeProxyRadio implements ProxySocket {
             radioState: this.#options.radioState ?? 'poweredOn',
           });
         case 'scan.start':
-          if (this.#options.refuseScan !== undefined) return this.#fail(frame.requestId, this.#options.refuseScan, 'failed');
-          this.scanning = true;
-          return this.#reply(frame.requestId, {});
+          return this.#serveScanStart(frame.requestId);
         case 'scan.stop':
           this.scanning = false;
           return this.#reply(frame.requestId, {});
-        case 'connect': {
-          const live = this.#live(frame.peripheral);
-          if (live.connected) {
-            return this.#fail(frame.requestId, `${frame.peripheral} is already connected`, 'failed');
-          }
-          live.connectAttempts++;
-          if (live.connectAttempts <= (live.spec.failConnects ?? 0)) {
-            return this.#fail(frame.requestId, 'connection failed to be established', 'disconnected');
-          }
-          live.connected = true;
-          return this.#reply(frame.requestId, { attMtu: live.spec.attMtu ?? 247 });
-        }
-        case 'disconnect': {
-          const live = this.#peripherals.get(frame.peripheral);
-          if (live !== undefined) {
-            live.connected = false;
-            live.subscribed = false;
-            live.btp = undefined;
-          }
-          return this.#reply(frame.requestId, {});
-        }
-        case 'discover': {
-          const live = this.#connected(frame.peripheral);
-          live.discoverAttempts++;
-          if (live.discoverAttempts <= (live.spec.failDiscovers ?? 0)) {
-            return this.#fail(frame.requestId, 'service discovery failed', 'failed');
-          }
-          return this.#reply(frame.requestId, {
-            characteristics: live.spec.characteristics ?? [
-              MatterBle.C1_CHARACTERISTIC_UUID,
-              MatterBle.C2_CHARACTERISTIC_UUID,
-            ],
-          });
-        }
-        case 'read': {
-          this.#connected(frame.peripheral);
-          if (normalizeBleUuid(frame.characteristic) !== C3) {
-            return this.#fail(frame.requestId, 'not a readable characteristic', 'notFound');
-          }
-          return this.#reply(frame.requestId, { data: new Uint8Array([0xde, 0xad]) });
-        }
-        case 'subscribe': {
-          const live = this.#connected(frame.peripheral);
-          if (normalizeBleUuid(frame.characteristic) !== C2) {
-            return this.#fail(frame.requestId, 'only C2 is subscribable', 'notFound');
-          }
-          live.subscribed = true;
-          this.#reply(frame.requestId, {});
-          const held = live.pending.splice(0);
-          for (const data of held) this.#notifyC2(live, data);
-          return;
-        }
+        case 'connect':
+          return this.#serveConnect(frame.requestId, frame.peripheral);
+        case 'disconnect':
+          return this.#serveDisconnect(frame.requestId, frame.peripheral);
+        case 'discover':
+          return this.#serveDiscover(frame.requestId, frame.peripheral);
+        case 'read':
+          return this.#serveRead(frame.requestId, frame.peripheral, frame.characteristic);
+        case 'subscribe':
+          return this.#serveSubscribe(frame.requestId, frame.peripheral, frame.characteristic);
         case 'unsubscribe':
           this.#connected(frame.peripheral).subscribed = false;
           return this.#reply(frame.requestId, {});
-        case 'write': {
-          const live = this.#connected(frame.peripheral);
-          if (normalizeBleUuid(frame.characteristic) !== C1) {
-            return this.#fail(frame.requestId, 'only C1 is writable', 'notFound');
-          }
-          this.#reply(frame.requestId, {});
-          await this.#writeToC1(live, frame.data);
-          return;
-        }
+        case 'write':
+          return await this.#serveWrite(frame.requestId, frame.peripheral, frame.characteristic, frame.data);
       }
     } catch (error) {
       this.#fail(frame.requestId, String(error), 'failed');
     }
+  }
+
+  #serveScanStart(requestId: number): void {
+    if (this.#options.refuseScan !== undefined) return this.#fail(requestId, this.#options.refuseScan, 'failed');
+    this.scanning = true;
+    return this.#reply(requestId, {});
+  }
+
+  #serveConnect(requestId: number, peripheral: string): void {
+    const live = this.#live(peripheral);
+    if (live.connected) {
+      return this.#fail(requestId, `${peripheral} is already connected`, 'failed');
+    }
+    live.connectAttempts++;
+    if (live.connectAttempts <= (live.spec.failConnects ?? 0)) {
+      return this.#fail(requestId, 'connection failed to be established', 'disconnected');
+    }
+    live.connected = true;
+    return this.#reply(requestId, { attMtu: live.spec.attMtu ?? 247 });
+  }
+
+  #serveDisconnect(requestId: number, peripheral: string): void {
+    const live = this.#peripherals.get(peripheral);
+    if (live !== undefined) {
+      live.connected = false;
+      live.subscribed = false;
+      live.btp = undefined;
+    }
+    return this.#reply(requestId, {});
+  }
+
+  #serveDiscover(requestId: number, peripheral: string): void {
+    const live = this.#connected(peripheral);
+    live.discoverAttempts++;
+    if (live.discoverAttempts <= (live.spec.failDiscovers ?? 0)) {
+      return this.#fail(requestId, 'service discovery failed', 'failed');
+    }
+    return this.#reply(requestId, {
+      characteristics: live.spec.characteristics ?? [
+        MatterBle.C1_CHARACTERISTIC_UUID,
+        MatterBle.C2_CHARACTERISTIC_UUID,
+      ],
+    });
+  }
+
+  #serveRead(requestId: number, peripheral: string, characteristic: string): void {
+    this.#connected(peripheral);
+    if (normalizeBleUuid(characteristic) !== C3) {
+      return this.#fail(requestId, 'not a readable characteristic', 'notFound');
+    }
+    return this.#reply(requestId, { data: new Uint8Array([0xde, 0xad]) });
+  }
+
+  #serveSubscribe(requestId: number, peripheral: string, characteristic: string): void {
+    const live = this.#connected(peripheral);
+    if (normalizeBleUuid(characteristic) !== C2) {
+      return this.#fail(requestId, 'only C2 is subscribable', 'notFound');
+    }
+    live.subscribed = true;
+    this.#reply(requestId, {});
+    const held = live.pending.splice(0);
+    for (const data of held) this.#notifyC2(live, data);
+  }
+
+  async #serveWrite(requestId: number, peripheral: string, characteristic: string, data: Uint8Array): Promise<void> {
+    const live = this.#connected(peripheral);
+    if (normalizeBleUuid(characteristic) !== C1) {
+      return this.#fail(requestId, 'only C1 is writable', 'notFound');
+    }
+    this.#reply(requestId, {});
+    await this.#writeToC1(live, data);
   }
 
   #notifyC2(live: Live, data: Uint8Array): void {
