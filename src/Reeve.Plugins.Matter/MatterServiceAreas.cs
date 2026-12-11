@@ -34,34 +34,45 @@ public static class MatterServiceAreas
         if (entries.Count == 0) return MatterServiceAreaMap.Empty;
 
         var tokens = entries.Select(e => e.Name ?? $"Area {e.Id}").ToArray();
+        DisambiguateById(tokens, entries);
+        FallBackToGeneratedNames(tokens, entries);
+
+        var idByToken = new Dictionary<string, uint>(StringComparer.Ordinal);
+        for (var i = 0; i < tokens.Length; i++) idByToken.TryAdd(tokens[i], entries[i].Id);
+        return new MatterServiceAreaMap(tokens, idByToken);
+    }
+
+    private static void DisambiguateById(string[] tokens, IReadOnlyList<(uint Id, string? Name)> entries)
+    {
         for (var pass = 0; pass < DisambiguationPasses; pass++)
         {
-            var duplicated = tokens.GroupBy(t => t).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            var duplicated = DuplicatedTokens(tokens);
             if (duplicated.Count == 0) break;
             for (var i = 0; i < tokens.Length; i++)
             {
                 if (duplicated.Contains(tokens[i])) tokens[i] = $"{tokens[i]} ({entries[i].Id})";
             }
         }
-
-        var unsettled = tokens.GroupBy(t => t).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-        if (unsettled.Count > 0)
-        {
-            var taken = new HashSet<string>(tokens.Where(t => !unsettled.Contains(t)), StringComparer.Ordinal);
-            for (var i = 0; i < tokens.Length; i++)
-            {
-                if (!unsettled.Contains(tokens[i])) continue;
-
-                var fallback = $"Area {entries[i].Id}";
-                while (!taken.Add(fallback)) fallback = $"{fallback} #{entries[i].Id}";
-                tokens[i] = fallback;
-            }
-        }
-
-        var idByToken = new Dictionary<string, uint>(StringComparer.Ordinal);
-        for (var i = 0; i < tokens.Length; i++) idByToken.TryAdd(tokens[i], entries[i].Id);
-        return new MatterServiceAreaMap(tokens, idByToken);
     }
+
+    private static void FallBackToGeneratedNames(string[] tokens, IReadOnlyList<(uint Id, string? Name)> entries)
+    {
+        var unsettled = DuplicatedTokens(tokens);
+        if (unsettled.Count == 0) return;
+
+        var taken = new HashSet<string>(tokens.Where(t => !unsettled.Contains(t)), StringComparer.Ordinal);
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            if (!unsettled.Contains(tokens[i])) continue;
+
+            var fallback = $"Area {entries[i].Id}";
+            while (!taken.Add(fallback)) fallback = $"{fallback} #{entries[i].Id}";
+            tokens[i] = fallback;
+        }
+    }
+
+    private static HashSet<string> DuplicatedTokens(string[] tokens)
+        => tokens.GroupBy(t => t).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
 
     public static IReadOnlyList<uint>? ReadSelectedAreaIds(string? serviceAreaJson)
     {

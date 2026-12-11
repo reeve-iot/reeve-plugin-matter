@@ -45,21 +45,27 @@ internal static class MatterValueDecoder
                 return single is null ? null : new MatterDisplayRow(name, single, raw, attribute.Kind == MatterValueKind.Text);
             }
 
-            if (root.ValueKind != JsonValueKind.Array) return null;
-
-            var shown = new List<string>();
-            var count = 0;
-            foreach (var item in root.EnumerateArray())
-            {
-                var text = item.ValueKind == JsonValueKind.Null ? "unknown" : DecodeScalar(table, clusterId, attribute, item);
-                if (text is null) return null;
-                if (count++ < MaxListItems) shown.Add(text);
-            }
-
-            var value = count == 0 ? "none" : string.Join(", ", shown);
-            if (count > MaxListItems) value += $", +{count - MaxListItems} more";
-            return new MatterDisplayRow(name, value, raw, attribute.Kind == MatterValueKind.Text && count > 0);
+            return DecodeList(table, clusterId, attribute, root, name, raw);
         }
+    }
+
+    private static MatterDisplayRow? DecodeList(
+        MatterModelTable table, uint clusterId, MatterTableAttribute attribute, JsonElement root, string name, string raw)
+    {
+        if (root.ValueKind != JsonValueKind.Array) return null;
+
+        var shown = new List<string>();
+        var count = 0;
+        foreach (var item in root.EnumerateArray())
+        {
+            var text = item.ValueKind == JsonValueKind.Null ? "unknown" : DecodeScalar(table, clusterId, attribute, item);
+            if (text is null) return null;
+            if (count++ < MaxListItems) shown.Add(text);
+        }
+
+        var value = count == 0 ? "none" : string.Join(", ", shown);
+        if (count > MaxListItems) value += $", +{count - MaxListItems} more";
+        return new MatterDisplayRow(name, value, raw, attribute.Kind == MatterValueKind.Text && count > 0);
     }
 
     public static bool IsShown(uint clusterId, uint attributeId) =>
@@ -90,29 +96,44 @@ internal static class MatterValueDecoder
                 return value.ValueKind == JsonValueKind.Number ? DecodeNumber(value, attribute) : null;
 
             case MatterValueKind.Enum:
-                if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var enumValue) || enumValue < 0) return null;
-                return (attribute.Ref is null ? null : table.EnumName(attribute.Ref, enumValue)) is { } enumName
-                    ? MatterNames.Humanize(enumName)
-                    : $"Unknown ({enumValue.ToString(CultureInfo.InvariantCulture)})";
+                return DecodeEnum(table, attribute, value);
 
             case MatterValueKind.Bitmap:
-                if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt64(out var bitmap)) return null;
-                return NamedBits(
-                    bitmap,
-                    (attribute.Ref is null ? [] : table.Bits(attribute.Ref)).Select(b => (b.Low, b.High, MatterNames.Humanize(b.Name))));
+                return DecodeBitmap(table, attribute, value);
 
             case MatterValueKind.FeatureMap:
-                if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt64(out var features)) return null;
-                return NamedBits(
-                    features,
-                    Enumerable.Range(0, 64)
-                        .Select(bit => (Bit: bit, Name: table.FeatureName(clusterId, bit)))
-                        .Where(f => f.Name is not null)
-                        .Select(f => (f.Bit, f.Bit, MatterNames.Humanize(f.Name!))));
+                return DecodeFeatureMap(table, clusterId, value);
 
             default:
                 return null;
         }
+    }
+
+    private static string? DecodeEnum(MatterModelTable table, MatterTableAttribute attribute, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var enumValue) || enumValue < 0) return null;
+        return (attribute.Ref is null ? null : table.EnumName(attribute.Ref, enumValue)) is { } enumName
+            ? MatterNames.Humanize(enumName)
+            : $"Unknown ({enumValue.ToString(CultureInfo.InvariantCulture)})";
+    }
+
+    private static string? DecodeBitmap(MatterModelTable table, MatterTableAttribute attribute, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt64(out var bitmap)) return null;
+        return NamedBits(
+            bitmap,
+            (attribute.Ref is null ? [] : table.Bits(attribute.Ref)).Select(b => (b.Low, b.High, MatterNames.Humanize(b.Name))));
+    }
+
+    private static string? DecodeFeatureMap(MatterModelTable table, uint clusterId, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt64(out var features)) return null;
+        return NamedBits(
+            features,
+            Enumerable.Range(0, 64)
+                .Select(bit => (Bit: bit, Name: table.FeatureName(clusterId, bit)))
+                .Where(f => f.Name is not null)
+                .Select(f => (f.Bit, f.Bit, MatterNames.Humanize(f.Name!))));
     }
 
     private static string? DecodeNumber(JsonElement value, MatterTableAttribute attribute)

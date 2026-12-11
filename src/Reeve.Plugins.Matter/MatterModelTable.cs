@@ -51,41 +51,49 @@ internal sealed class MatterModelTable
             table._devices[uint.Parse(device.Name)] = device.Value.GetString()!;
 
         foreach (var set in root.GetProperty("enums").EnumerateObject())
-        {
-            var values = new Dictionary<long, string>();
-            foreach (var value in set.Value.EnumerateObject())
-                values[long.Parse(value.Name)] = value.Value.GetString()!;
-            table._enums[set.Name] = values;
-        }
+            table._enums[set.Name] = ReadEnum(set.Value);
 
         foreach (var set in root.GetProperty("bitmaps").EnumerateObject())
-        {
-            var bits = new List<MatterTableBit>();
-            foreach (var bit in set.Value.EnumerateArray())
-            {
-                var low = bit.GetProperty("bit").GetInt32();
-                var high = bit.TryGetProperty("to", out var to) ? to.GetInt32() : low;
-                bits.Add(new MatterTableBit(low, high, bit.GetProperty("name").GetString()!));
-            }
-            table._bitmaps[set.Name] = bits;
-        }
+            table._bitmaps[set.Name] = ReadBits(set.Value);
 
         foreach (var cluster in root.GetProperty("clusters").EnumerateObject())
-        {
-            var features = new Dictionary<int, string>();
-            if (cluster.Value.TryGetProperty("features", out var featureNames))
-                foreach (var feature in featureNames.EnumerateObject())
-                    features[int.Parse(feature.Name)] = feature.Value.GetString()!;
-
-            var attributes = new Dictionary<uint, MatterTableAttribute>();
-            foreach (var attribute in cluster.Value.GetProperty("attributes").EnumerateObject())
-                attributes[uint.Parse(attribute.Name)] = ReadAttribute(attribute.Value);
-
-            table._clusters[uint.Parse(cluster.Name)] =
-                new ClusterEntry(cluster.Value.GetProperty("name").GetString()!, features, attributes);
-        }
+            table._clusters[uint.Parse(cluster.Name)] = ReadCluster(cluster.Value);
 
         return table;
+    }
+
+    private static Dictionary<long, string> ReadEnum(JsonElement set)
+    {
+        var values = new Dictionary<long, string>();
+        foreach (var value in set.EnumerateObject())
+            values[long.Parse(value.Name)] = value.Value.GetString()!;
+        return values;
+    }
+
+    private static List<MatterTableBit> ReadBits(JsonElement set)
+    {
+        var bits = new List<MatterTableBit>();
+        foreach (var bit in set.EnumerateArray())
+        {
+            var low = bit.GetProperty("bit").GetInt32();
+            var high = bit.TryGetProperty("to", out var to) ? to.GetInt32() : low;
+            bits.Add(new MatterTableBit(low, high, bit.GetProperty("name").GetString()!));
+        }
+        return bits;
+    }
+
+    private static ClusterEntry ReadCluster(JsonElement cluster)
+    {
+        var features = new Dictionary<int, string>();
+        if (cluster.TryGetProperty("features", out var featureNames))
+            foreach (var feature in featureNames.EnumerateObject())
+                features[int.Parse(feature.Name)] = feature.Value.GetString()!;
+
+        var attributes = new Dictionary<uint, MatterTableAttribute>();
+        foreach (var attribute in cluster.GetProperty("attributes").EnumerateObject())
+            attributes[uint.Parse(attribute.Name)] = ReadAttribute(attribute.Value);
+
+        return new ClusterEntry(cluster.GetProperty("name").GetString()!, features, attributes);
     }
 
     private static MatterTableAttribute ReadAttribute(JsonElement element)

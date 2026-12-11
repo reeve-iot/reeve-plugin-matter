@@ -89,11 +89,7 @@ public static partial class MatterEndpointView
         {
             if (clusterId > ushort.MaxValue) continue;
 
-            var attributes = held.GetValueOrDefault(clusterId);
-            if (attributes is null && clusterId == PowerSourceCluster
-                && endpoint.EndpointId == values.BatterySourceEndpoint.GetValueOrDefault(node.NodeId, (ushort)RootEndpointId)
-                && values.BatteryHolder.TryGetValue(node.NodeId, out var holder))
-                attributes = values.Snapshot(holder).GetValueOrDefault(clusterId);
+            var attributes = ClusterAttributes(held, clusterId, node, endpoint, values);
             if (attributes is null) continue;
 
             var (rows, hidden) = Decode(clusterId, attributes);
@@ -103,26 +99,44 @@ public static partial class MatterEndpointView
             unlisted += rows.Count - listed;
             if (listed == 0) continue;
 
-            var name = MatterValueDecoder.ClusterDisplayName(clusterId) ?? "Cluster";
-            sb.AppendLine(CultureInfo.InvariantCulture, $"**{Cell(Shown(name))}** (0x{clusterId:X4})");
-            sb.AppendLine();
-            sb.AppendLine("| Attribute | Raw | Readable |");
-            sb.AppendLine("|---|---|---|");
-            foreach (var row in rows.Take(listed))
-                sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"| {Cell(Shown(row.Name))} | {Cell(row.DeviceText ? Code(row.Raw) : Shown(row.Raw))} "
-                    + $"| {ReadableCell(row)} |");
-            sb.AppendLine();
-
-            if (hidden > 0)
-            {
-                sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"Not shown: {hidden} {(hidden == 1 ? "attribute" : "attributes")} (lists, records, raw bytes or restricted)");
-                sb.AppendLine();
-            }
+            RenderClusterTable(sb, clusterId, rows.Take(listed), hidden);
         }
 
         return unlisted;
+    }
+
+    private static string? ClusterAttributes(
+        IReadOnlyDictionary<uint, string> held, uint clusterId, StoredNode node, StoredEndpointStructure endpoint,
+        MatterValueView values)
+    {
+        var attributes = held.GetValueOrDefault(clusterId);
+        if (attributes is null && clusterId == PowerSourceCluster
+            && endpoint.EndpointId == values.BatterySourceEndpoint.GetValueOrDefault(node.NodeId, (ushort)RootEndpointId)
+            && values.BatteryHolder.TryGetValue(node.NodeId, out var holder))
+            attributes = values.Snapshot(holder).GetValueOrDefault(clusterId);
+        return attributes;
+    }
+
+    private static void RenderClusterTable(
+        StringBuilder sb, uint clusterId, IEnumerable<MatterDisplayRow> rows, int hidden)
+    {
+        var name = MatterValueDecoder.ClusterDisplayName(clusterId) ?? "Cluster";
+        sb.AppendLine(CultureInfo.InvariantCulture, $"**{Cell(Shown(name))}** (0x{clusterId:X4})");
+        sb.AppendLine();
+        sb.AppendLine("| Attribute | Raw | Readable |");
+        sb.AppendLine("|---|---|---|");
+        foreach (var row in rows)
+            sb.AppendLine(CultureInfo.InvariantCulture,
+                $"| {Cell(Shown(row.Name))} | {Cell(row.DeviceText ? Code(row.Raw) : Shown(row.Raw))} "
+                + $"| {ReadableCell(row)} |");
+        sb.AppendLine();
+
+        if (hidden > 0)
+        {
+            sb.AppendLine(CultureInfo.InvariantCulture,
+                $"Not shown: {hidden} {(hidden == 1 ? "attribute" : "attributes")} (lists, records, raw bytes or restricted)");
+            sb.AppendLine();
+        }
     }
 
     private static string ReadableCell(MatterDisplayRow row) =>
