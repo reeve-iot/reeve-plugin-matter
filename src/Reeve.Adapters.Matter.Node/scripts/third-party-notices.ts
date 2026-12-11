@@ -185,7 +185,7 @@ function addText(texts: Map<string, LicenceText>, title: string, file: string, u
   texts.set(key, text);
 }
 
-function renderNotices(image: Image, packageDirectories: string[]): string {
+function shippedPackagesOf(packageDirectories: string[]): ShippedPackage[] {
   const packages = new Map<string, ShippedPackage>();
   for (const directory of packageDirectories) {
     if (!existsSync(join(directory, 'package.json'))) {
@@ -195,16 +195,21 @@ function renderNotices(image: Image, packageDirectories: string[]): string {
     if (EXCLUDED_SCOPES.some((scope) => pkg.name.startsWith(scope))) continue;
     packages.set(`${pkg.name}@${pkg.version}`, pkg);
   }
-  const shipped = [...packages.values()].sort((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version));
+  return [...packages.values()].sort((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version));
+}
 
-  const texts = new Map<string, LicenceText>();
+function lacksLicenceText(pkg: ShippedPackage, files: string[], supplement: string | undefined): boolean {
+  return supplement === undefined && !files.some((f) => LICENCE_FILE.test(basename(f))) && !LICENCES_NEEDING_NO_TEXT.has(pkg.licence);
+}
+
+function addPackageTexts(texts: Map<string, LicenceText>, shipped: ShippedPackage[]): void {
   const missing: string[] = [];
   for (const pkg of shipped) {
     const label = `\`${pkg.name}\` ${pkg.version}`;
     const files = noticeFilesOf(pkg.directory).map((f) => join(pkg.directory, f));
     const supplement = SUPPLEMENTARY_LICENCES[pkg.name];
     if (supplement !== undefined) files.push(join(dirname(fileURLToPath(import.meta.url)), 'licenses', supplement));
-    if (supplement === undefined && !files.some((f) => LICENCE_FILE.test(basename(f))) && !LICENCES_NEEDING_NO_TEXT.has(pkg.licence)) {
+    if (lacksLicenceText(pkg, files, supplement)) {
       missing.push(`${pkg.name} ${pkg.version} (${pkg.licence || 'no licence field'})`);
     }
     for (const file of files) {
@@ -217,7 +222,9 @@ function renderNotices(image: Image, packageDirectories: string[]): string {
       `Third-party notices: these shipped packages carry no licence file: ${missing.join(', ')}. Give each one a text in scripts/licenses and an entry in SUPPLEMENTARY_LICENCES.`,
     );
   }
+}
 
+function addWorkTexts(texts: Map<string, LicenceText>, image: Image, shipped: ShippedPackage[]): string[] {
   const workRows: string[] = [];
   for (const work of image.works) {
     const containers = shipped.filter((p) => p.name === work.inPackage);
@@ -234,6 +241,24 @@ function renderNotices(image: Image, packageDirectories: string[]): string {
     }
     workRows.push(`| ${cell(work.name)} | ${cell(work.version)} | ${cell(work.licence)} | inside \`${work.inPackage}\` | ${cell(work.source)} |`);
   }
+  return workRows;
+}
+
+function textSections(texts: Map<string, LicenceText>): string[] {
+  const lines: string[] = [];
+  for (const text of [...texts.values()].sort((a, b) => byCodePoint(a.title, b.title))) {
+    const fence = '~'.repeat(Math.max(3, longestRun(text.content, '~') + 1));
+    lines.push('', `### ${text.title}`, '', `Applies to: ${[...text.users].sort(byCodePoint).join(', ')}`, '', `${fence}text`, text.content, fence);
+  }
+  return lines;
+}
+
+function renderNotices(image: Image, packageDirectories: string[]): string {
+  const shipped = shippedPackagesOf(packageDirectories);
+
+  const texts = new Map<string, LicenceText>();
+  addPackageTexts(texts, shipped);
+  const workRows = addWorkTexts(texts, image, shipped);
 
   const lines = [
     `# Third-party notices: ${image.artefact}`,
@@ -261,11 +286,7 @@ function renderNotices(image: Image, packageDirectories: string[]): string {
   if (image.alsoShipped.length > 0) {
     lines.push('', '## Also in this image', '', ...image.alsoShipped.map((line) => `- ${line}`));
   }
-  lines.push('', '## Licence and notice texts');
-  for (const text of [...texts.values()].sort((a, b) => byCodePoint(a.title, b.title))) {
-    const fence = '~'.repeat(Math.max(3, longestRun(text.content, '~') + 1));
-    lines.push('', `### ${text.title}`, '', `Applies to: ${[...text.users].sort(byCodePoint).join(', ')}`, '', `${fence}text`, text.content, fence);
-  }
+  lines.push('', '## Licence and notice texts', ...textSections(texts));
   return `${lines.join('\n')}\n`;
 }
 

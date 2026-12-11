@@ -169,36 +169,114 @@ function noBleSessionNote(kind: BleRadioKind | undefined): string {
   return [NO_BLE_SESSION_NOTE, recovery, SCAN_DIAGNOSTIC].filter(part => part !== undefined).join(' ');
 }
 
+interface CommissionRequest {
+  readonly correlationId: string;
+  readonly setupPayload: string;
+  readonly timeoutSeconds: number;
+  readonly wifiSsid: string | undefined;
+  readonly wifiPassphrase: string | undefined;
+}
+
+function parseCommissionRequest(payloadJson: string | undefined): CommissionRequest {
+  const payload = parsePayload(payloadJson);
+  const correlationId = readString(payload, 'correlationId');
+  const setupPayload = readString(payload, 'setupPayload');
+  const timeoutSeconds = readOptionalUint(
+    payload,
+    'timeoutSeconds',
+    MAX_TIMEOUT_SECONDS,
+    DEFAULT_COMMISSION_TIMEOUT_SECONDS,
+  );
+  const wifiSsid = optionalString(payload, 'wifiSsid');
+  const wifiPassphrase = optionalString(payload, 'wifiPassphrase');
+  return { correlationId, setupPayload, timeoutSeconds, wifiSsid, wifiPassphrase };
+}
+
+async function bleOnlyFaultOf(
+  bleOnlyFault: (() => Promise<string | undefined>) | undefined,
+  setupPayload: string,
+): Promise<string | undefined> {
+  if (bleOnlyFault === undefined || !(await isBleOnly(setupPayload))) return undefined;
+  return bleOnlyFault();
+}
+
+async function threadAnswerOf(
+  readThreadDataset: () => Promise<ThreadDatasetAnswer>,
+): Promise<ThreadDatasetAnswer> {
+  try {
+    return await readThreadDataset();
+  } catch (error) {
+    return { kind: 'unavailable', reason: safeMessage(error, 'the Thread source failed') };
+  }
+}
+
+function credentialsOf(request: CommissionRequest, threadOperationalDataset: string | undefined): NetworkCredentials {
+  const { wifiSsid, wifiPassphrase } = request;
+  return {
+    ...(wifiSsid === undefined || wifiPassphrase === undefined
+      ? {}
+      : { wifi: { ssid: wifiSsid, passphrase: wifiPassphrase } }),
+    ...(threadOperationalDataset === undefined ? {} : { threadOperationalDataset }),
+  };
+}
+
+interface CommissionFailureContext {
+  readonly command: AdapterCommand;
+  readonly request: CommissionRequest;
+  readonly signal: AbortSignal | undefined;
+  readonly startedAt: number;
+  readonly answer: ThreadDatasetAnswer;
+  readonly threadOperationalDataset: string | undefined;
+  readonly bleAttempt: ReturnType<BleChannelWitness['beginAttempt']> | undefined;
+  readonly options: CommissionHandlerOptions;
+}
+
+async function commissionFailureResponse(
+  error: unknown,
+  context: CommissionFailureContext,
+): Promise<AdapterCommandResponse> {
+  const { command, request, signal, startedAt, answer, threadOperationalDataset, bleAttempt, options } = context;
+  const { correlationId, setupPayload, wifiPassphrase } = request;
+  if (isThreadDatasetUnavailable(error)) {
+    return typedFailure(correlationId, {}, THREAD_DATASET_UNAVAILABLE, threadDatasetMissingMessage(answer), startedAt);
+  }
+  if (stopCaused(signal, error)) return canceled(correlationId, startedAt);
+  const noBleSession = bleAttempt !== undefined && !bleAttempt.sawChannelActivity();
+  const sessionNote = noBleSession ? noBleSessionNote(options.bleRadioKind?.()) : undefined;
+  const passcode = await setupPasscode(setupPayload);
+  if (sessionNote !== undefined) options.log?.('warn', sessionNote, { commandKind: command.commandKind });
+  return typedFailure(
+    correlationId,
+    {},
+    commissioningFailureKind(error) ?? COMMISSION_FAILED,
+    redactCommissioningSecrets(
+      safeMessage(error, 'commissioning failed') + (sessionNote === undefined ? '' : ` — ${sessionNote}`),
+      setupPayload,
+      ...(passcode === undefined ? [] : [passcode]),
+      ...(wifiPassphrase === undefined ? [] : [wifiPassphrase]),
+      ...(threadOperationalDataset === undefined ? [] : [threadOperationalDataset]),
+    ),
+    startedAt,
+  );
+}
+
 export function createCommissionHandler(
   getController: Get,
   options: CommissionHandlerOptions = {},
 ): MatterCommandHandler {
   const readThreadDataset = options.readThreadDataset ?? (async () => ({ kind: 'not-configured' as const }));
-  const { bleChannelWitness, bleRadioKind, bleOnlyFault, log, persist } = options;
+  const { bleChannelWitness, bleOnlyFault, persist } = options;
 
   return async (command: AdapterCommand, signal?: AbortSignal): Promise<AdapterCommandResponse> => {
     const startedAt = performance.now();
 
-    let correlationId: string;
-    let setupPayload: string;
-    let timeoutSeconds: number;
-    let wifiSsid: string | undefined;
-    let wifiPassphrase: string | undefined;
+    let request: CommissionRequest;
     try {
-      const payload = parsePayload(command.payloadJson);
-      correlationId = readString(payload, 'correlationId');
-      setupPayload = readString(payload, 'setupPayload');
-      timeoutSeconds = readOptionalUint(
-        payload,
-        'timeoutSeconds',
-        MAX_TIMEOUT_SECONDS,
-        DEFAULT_COMMISSION_TIMEOUT_SECONDS,
-      );
-      wifiSsid = optionalString(payload, 'wifiSsid');
-      wifiPassphrase = optionalString(payload, 'wifiPassphrase');
+      request = parseCommissionRequest(command.payloadJson);
     } catch (error) {
       return invalidPayload(command, error, 'commission', startedAt);
     }
+    const { correlationId, setupPayload, timeoutSeconds } = request;
 
     const controller = getController();
     if (controller === undefined) {
@@ -207,27 +285,15 @@ export function createCommissionHandler(
 
     if (wasStopped(signal)) return canceled(correlationId, startedAt);
 
-    if (bleOnlyFault !== undefined && (await isBleOnly(setupPayload))) {
-      const fault = await bleOnlyFault();
-      if (fault !== undefined) {
-        return typedFailure(correlationId, {}, BLE_RADIO_NOT_POWERED, fault, startedAt);
-      }
+    const fault = await bleOnlyFaultOf(bleOnlyFault, setupPayload);
+    if (fault !== undefined) {
+      return typedFailure(correlationId, {}, BLE_RADIO_NOT_POWERED, fault, startedAt);
     }
 
-    let answer: ThreadDatasetAnswer;
-    try {
-      answer = await readThreadDataset();
-    } catch (error) {
-      answer = { kind: 'unavailable', reason: safeMessage(error, 'the Thread source failed') };
-    }
+    const answer = await threadAnswerOf(readThreadDataset);
     const threadOperationalDataset = answer.kind === 'dataset' ? answer.operationalDatasetTlv : undefined;
 
-    const credentials: NetworkCredentials = {
-      ...(wifiSsid === undefined || wifiPassphrase === undefined
-        ? {}
-        : { wifi: { ssid: wifiSsid, passphrase: wifiPassphrase } }),
-      ...(threadOperationalDataset === undefined ? {} : { threadOperationalDataset }),
-    };
+    const credentials = credentialsOf(request, threadOperationalDataset);
 
     const bleAttempt = bleChannelWitness?.()?.beginAttempt();
     let device: CommissionedDevice;
@@ -242,27 +308,16 @@ export function createCommissionHandler(
         signal,
       );
     } catch (error) {
-      if (isThreadDatasetUnavailable(error)) {
-        return typedFailure(correlationId, {}, THREAD_DATASET_UNAVAILABLE, threadDatasetMissingMessage(answer), startedAt);
-      }
-      if (stopCaused(signal, error)) return canceled(correlationId, startedAt);
-      const noBleSession = bleAttempt !== undefined && !bleAttempt.sawChannelActivity();
-      const sessionNote = noBleSession ? noBleSessionNote(bleRadioKind?.()) : undefined;
-      const passcode = await setupPasscode(setupPayload);
-      if (sessionNote !== undefined) log?.('warn', sessionNote, { commandKind: command.commandKind });
-      return typedFailure(
-        correlationId,
-        {},
-        commissioningFailureKind(error) ?? COMMISSION_FAILED,
-        redactCommissioningSecrets(
-          safeMessage(error, 'commissioning failed') + (sessionNote === undefined ? '' : ` — ${sessionNote}`),
-          setupPayload,
-          ...(passcode === undefined ? [] : [passcode]),
-          ...(wifiPassphrase === undefined ? [] : [wifiPassphrase]),
-          ...(threadOperationalDataset === undefined ? [] : [threadOperationalDataset]),
-        ),
+      return commissionFailureResponse(error, {
+        command,
+        request,
+        signal,
         startedAt,
-      );
+        answer,
+        threadOperationalDataset,
+        bleAttempt,
+        options,
+      });
     }
     return persistedAnswer(correlationId, device, startedAt, persist);
   };

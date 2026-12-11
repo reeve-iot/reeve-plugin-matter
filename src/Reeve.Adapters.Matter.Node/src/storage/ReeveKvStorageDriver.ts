@@ -192,60 +192,78 @@ export class ReeveKvStore {
     }
 
     for (let attempt = 0; ; attempt++) {
-      this.dirty = false;
-      const significant = sha256(this.encode(withoutIncidentalKeys));
-      if (!this.closing && significant === this.persisted?.significant) {
+      if ((await this.saveAttempt(attempt)) === 'finished') {
         return;
-      }
-      const bytes = this.encode();
-      const digests = { full: sha256(bytes), significant };
-      if (this.closing && digests.full === this.persisted?.full) {
-        return;
-      }
-      try {
-        this.generation = await this.options.rpc.save(this.generation, bytes);
-        this.persisted = digests;
-        if (this.closing && this.dirty) {
-          continue;
-        }
-        return;
-      } catch (error) {
-        this.dirty = true;
-        this.persisted = undefined;
-
-        if (error instanceof MatterKvConflictError) {
-          if (sameGuid(error.actualWriterId, this.options.rpc.writerId)) {
-            this.options.log?.('warn', 'kv save conflicted with our own earlier write; adopting generation', {
-              from: error.expectedGeneration,
-              to: error.actualGeneration,
-            });
-            this.generation = error.actualGeneration;
-            continue;
-          }
-          this.raiseFatal(error);
-          return;
-        }
-
-        if (error instanceof MatterKvUnavailableError) {
-          this.raiseFatal(error);
-          return;
-        }
-
-        const delay = this.retryDelaysMs[Math.min(attempt, this.retryDelaysMs.length - 1)] ?? 15_000;
-        this.options.log?.('warn', 'kv save failed; retrying', {
-          attempt: attempt + 1,
-          delayMs: delay,
-          error: String(error),
-        });
-        if (this.closing) {
-          this.options.log?.('error', 'kv save still failing at shutdown; the last changes are lost', {
-            error: String(error),
-          });
-          return;
-        }
-        await sleep(delay);
       }
     }
+  }
+
+  private async saveAttempt(attempt: number): Promise<'finished' | 'again'> {
+    this.dirty = false;
+    const significant = sha256(this.encode(withoutIncidentalKeys));
+    if (!this.closing && significant === this.persisted?.significant) {
+      return 'finished';
+    }
+    const bytes = this.encode();
+    const digests = { full: sha256(bytes), significant };
+    if (this.closing && digests.full === this.persisted?.full) {
+      return 'finished';
+    }
+    try {
+      this.generation = await this.options.rpc.save(this.generation, bytes);
+      this.persisted = digests;
+      return this.closing && this.dirty ? 'again' : 'finished';
+    } catch (error) {
+      this.dirty = true;
+      this.persisted = undefined;
+
+      const next = this.onSaveFailed(error, attempt);
+      if (next === 'stop') {
+        return 'finished';
+      }
+      if (next !== 'again') {
+        await sleep(next);
+      }
+      return 'again';
+    }
+  }
+
+  private onSaveFailed(error: unknown, attempt: number): 'stop' | 'again' | number {
+    if (error instanceof MatterKvConflictError) {
+      return this.onSaveConflict(error);
+    }
+
+    if (error instanceof MatterKvUnavailableError) {
+      this.raiseFatal(error);
+      return 'stop';
+    }
+
+    const delay = this.retryDelaysMs[Math.min(attempt, this.retryDelaysMs.length - 1)] ?? 15_000;
+    this.options.log?.('warn', 'kv save failed; retrying', {
+      attempt: attempt + 1,
+      delayMs: delay,
+      error: String(error),
+    });
+    if (this.closing) {
+      this.options.log?.('error', 'kv save still failing at shutdown; the last changes are lost', {
+        error: String(error),
+      });
+      return 'stop';
+    }
+    return delay;
+  }
+
+  private onSaveConflict(error: MatterKvConflictError): 'stop' | 'again' {
+    if (sameGuid(error.actualWriterId, this.options.rpc.writerId)) {
+      this.options.log?.('warn', 'kv save conflicted with our own earlier write; adopting generation', {
+        from: error.expectedGeneration,
+        to: error.actualGeneration,
+      });
+      this.generation = error.actualGeneration;
+      return 'again';
+    }
+    this.raiseFatal(error);
+    return 'stop';
   }
 
   private queueProbe(): void {

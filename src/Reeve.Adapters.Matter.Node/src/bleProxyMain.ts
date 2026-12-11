@@ -20,23 +20,24 @@ const log: LogSink = (level, message, fields) => {
   process.stdout.write(`${JSON.stringify(line)}\n`);
 };
 
-async function main(): Promise<void> {
-  const env = process.env;
-  const token = requireProxyToken(env.REEVE_BLE_PROXY_TOKEN, 'REEVE_BLE_PROXY_TOKEN');
-  const transport = readProxyServerTransport(env);
-  if (transport.kind === 'plain') {
-    log('warn', 'TLS is off (REEVE_BLE_PROXY_TRANSPORT=plain) — the token, the Bluetooth traffic of every commissioning ' +
-      'and the advertisements this proxy hears cross the network in clear', { transport: 'plain' });
-  }
-  const tls = transport.kind === 'tls'
-    ? { certificate: readFileSync(transport.certificatePath, 'utf8'), key: readFileSync(transport.keyPath, 'utf8') }
-    : undefined;
+type ProxyEnv = NodeJS.ProcessEnv;
+
+type NobleFactory = (options: { extended: boolean }) => NobleLike;
+
+function readTls(transport: ReturnType<typeof readProxyServerTransport>): { certificate: string; key: string } | undefined {
+  if (transport.kind !== 'tls') return undefined;
+  return { certificate: readFileSync(transport.certificatePath, 'utf8'), key: readFileSync(transport.keyPath, 'utf8') };
+}
+
+function readPort(env: ProxyEnv): number {
   const port = env.REEVE_BLE_PROXY_PORT === undefined ? DEFAULT_PORT : Number(env.REEVE_BLE_PROXY_PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
     throw new Error(`REEVE_BLE_PROXY_PORT must be a port number, got "${env.REEVE_BLE_PROXY_PORT}"`);
   }
-  const host = env.REEVE_BLE_PROXY_HOST ?? '0.0.0.0';
-  const radioTimeoutMs = readMilliseconds(env.REEVE_BLE_PROXY_RADIO_TIMEOUT_MS, 'REEVE_BLE_PROXY_RADIO_TIMEOUT_MS', DEFAULT_RADIO_TIMEOUT_MS);
+  return port;
+}
+
+function readConnectTimeoutMs(env: ProxyEnv): number | undefined {
   const requestedConnectTimeoutMs = env.REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS === undefined || env.REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS === ''
     ? undefined
     : readMilliseconds(env.REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS, 'REEVE_BLE_PROXY_CONNECT_TIMEOUT_MS', 0);
@@ -47,31 +48,72 @@ async function main(): Promise<void> {
       usedMs: connectTimeoutMs,
     });
   }
+  return connectTimeoutMs;
+}
 
-  if (env.REEVE_BLE_PROXY_HCI !== undefined && env.REEVE_BLE_PROXY_HCI !== '') {
-    if (!/^\d+$/.test(env.REEVE_BLE_PROXY_HCI)) {
-      throw new Error(
-        `REEVE_BLE_PROXY_HCI must be a non-negative whole number naming a host HCI adapter ` +
-          `(1 for hci1), got "${env.REEVE_BLE_PROXY_HCI}"`,
-      );
-    }
-    process.env.NOBLE_HCI_DEVICE_ID = env.REEVE_BLE_PROXY_HCI;
-  } else {
-    const found = hostAdapters();
-    if (found.length > 0) {
-      process.env.NOBLE_HCI_DEVICE_ID = String(found[0]);
-      log('info', 'no HCI adapter was named — using the one this host has', {
-        using: `hci${found[0]}`,
-        present: found.map(index => `hci${index}`).join(', '),
-      });
-    }
+function useNamedHciAdapter(hci: string): void {
+  if (!/^\d+$/.test(hci)) {
+    throw new Error(
+      `REEVE_BLE_PROXY_HCI must be a non-negative whole number naming a host HCI adapter ` +
+        `(1 for hci1), got "${hci}"`,
+    );
   }
+  process.env.NOBLE_HCI_DEVICE_ID = hci;
+}
 
+function useHostHciAdapter(): void {
+  const found = hostAdapters();
+  if (found.length === 0) return;
+  process.env.NOBLE_HCI_DEVICE_ID = String(found[0]);
+  log('info', 'no HCI adapter was named — using the one this host has', {
+    using: `hci${found[0]}`,
+    present: found.map(index => `hci${index}`).join(', '),
+  });
+}
+
+function selectHciAdapter(env: ProxyEnv): void {
+  if (env.REEVE_BLE_PROXY_HCI !== undefined && env.REEVE_BLE_PROXY_HCI !== '') {
+    useNamedHciAdapter(env.REEVE_BLE_PROXY_HCI);
+  } else {
+    useHostHciAdapter();
+  }
+}
+
+function loadNoble(): NobleLike {
   const require = createRequire(import.meta.url);
-  const exported = require('@stoprocent/noble') as NobleLike | ((options: { extended: boolean }) => NobleLike);
-  const noble: NobleLike = typeof (exported as NobleLike).on === 'function'
+  const exported = require('@stoprocent/noble') as NobleLike | NobleFactory;
+  return typeof (exported as NobleLike).on === 'function'
     ? (exported as NobleLike)
-    : (exported as (options: { extended: boolean }) => NobleLike)({ extended: false });
+    : (exported as NobleFactory)({ extended: false });
+}
+
+function exitWhenAdapterReplaced(bound: number | undefined): void {
+  if (bindingVerdict(bound, hostAdapters()) !== 'restart') return;
+  log('warn', 'the Bluetooth adapter this proxy bound is gone and another has appeared — exiting so it can rebind', {
+    bound: bound === undefined ? 'none' : `hci${bound}`,
+    present: hostAdapters().map(index => `hci${index}`).join(', '),
+    why: 'a USB dongle that resets re-enumerates under a new index, and noble cannot be re-pointed in place',
+  });
+  process.exit(75);
+}
+
+async function main(): Promise<void> {
+  const env = process.env;
+  const token = requireProxyToken(env.REEVE_BLE_PROXY_TOKEN, 'REEVE_BLE_PROXY_TOKEN');
+  const transport = readProxyServerTransport(env);
+  if (transport.kind === 'plain') {
+    log('warn', 'TLS is off (REEVE_BLE_PROXY_TRANSPORT=plain) — the token, the Bluetooth traffic of every commissioning ' +
+      'and the advertisements this proxy hears cross the network in clear', { transport: 'plain' });
+  }
+  const tls = readTls(transport);
+  const port = readPort(env);
+  const host = env.REEVE_BLE_PROXY_HOST ?? '0.0.0.0';
+  const radioTimeoutMs = readMilliseconds(env.REEVE_BLE_PROXY_RADIO_TIMEOUT_MS, 'REEVE_BLE_PROXY_RADIO_TIMEOUT_MS', DEFAULT_RADIO_TIMEOUT_MS);
+  const connectTimeoutMs = readConnectTimeoutMs(env);
+
+  selectHciAdapter(env);
+
+  const noble = loadNoble();
 
   const bound = process.env.NOBLE_HCI_DEVICE_ID === undefined
     ? undefined
@@ -84,14 +126,7 @@ async function main(): Promise<void> {
     onStateChange: state => {
       radio.announceState(state);
       radioWatch?.observe(state);
-      if (state === 'poweredOn') return;
-      if (bindingVerdict(bound, hostAdapters()) !== 'restart') return;
-      log('warn', 'the Bluetooth adapter this proxy bound is gone and another has appeared — exiting so it can rebind', {
-        bound: bound === undefined ? 'none' : `hci${bound}`,
-        present: hostAdapters().map(index => `hci${index}`).join(', '),
-        why: 'a USB dongle that resets re-enumerates under a new index, and noble cannot be re-pointed in place',
-      });
-      process.exit(75);
+      if (state !== 'poweredOn') exitWhenAdapterReplaced(bound);
     },
   });
   const radio = new NobleProxyRadio({

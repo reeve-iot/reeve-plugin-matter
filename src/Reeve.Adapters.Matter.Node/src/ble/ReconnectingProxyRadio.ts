@@ -199,38 +199,47 @@ export class ReconnectingProxyRadio implements ProxyRadio {
           await session.close().catch(() => undefined);
           return;
         }
-        const arrived = !this.#everConnected;
-        this.#adopt(session);
-        this.#log(
-          session.radio.state === 'poweredOn' ? 'info' : 'warn',
-          arrived
-            ? 'the BLE proxy answered at last — commissioning over BLE is available'
-            : 'the BLE proxy is back',
-          { radio: session.radio.state, attempts: attempt, downForMs: Date.now() - this.#downSince },
-        );
-        this.#stateChange?.(this.#state);
-        if (this.#wantScan) {
-          await this.#session?.radio.startScanning().catch((error: unknown) => {
-            this.#log('warn', 'the BLE proxy came back but would not resume scanning', {
-              error: String(error),
-            });
-          });
-        }
+        this.#announceArrival(session, attempt);
+        if (this.#wantScan) await this.#resumeScanning();
         return;
       } catch (error) {
-        const now = Date.now();
-        if (attempt === 1 || now - this.#lastComplaintAt >= this.#heartbeatMs) {
-          this.#lastComplaintAt = now;
-          this.#log('warn', 'the BLE proxy is still unreachable', {
-            attempt,
-            downForMs: now - this.#downSince,
-            nextAttemptInMs: Math.min(delay * 2, this.#maxRetryDelayMs),
-            error: String(error),
-          });
-        }
+        this.#complainIfDue(attempt, delay, error);
         delay = Math.min(delay * 2, this.#maxRetryDelayMs);
       }
     }
+  }
+
+  #announceArrival(session: RadioSession, attempt: number): void {
+    const arrived = !this.#everConnected;
+    this.#adopt(session);
+    this.#log(
+      session.radio.state === 'poweredOn' ? 'info' : 'warn',
+      arrived
+        ? 'the BLE proxy answered at last — commissioning over BLE is available'
+        : 'the BLE proxy is back',
+      { radio: session.radio.state, attempts: attempt, downForMs: Date.now() - this.#downSince },
+    );
+    this.#stateChange?.(this.#state);
+  }
+
+  #resumeScanning(): Promise<void> | undefined {
+    return this.#session?.radio.startScanning().catch((error: unknown) => {
+      this.#log('warn', 'the BLE proxy came back but would not resume scanning', {
+        error: String(error),
+      });
+    });
+  }
+
+  #complainIfDue(attempt: number, delay: number, error: unknown): void {
+    const now = Date.now();
+    if (attempt !== 1 && now - this.#lastComplaintAt < this.#heartbeatMs) return;
+    this.#lastComplaintAt = now;
+    this.#log('warn', 'the BLE proxy is still unreachable', {
+      attempt,
+      downForMs: now - this.#downSince,
+      nextAttemptInMs: Math.min(delay * 2, this.#maxRetryDelayMs),
+      error: String(error),
+    });
   }
 
   async #wait(delay: number): Promise<void> {
