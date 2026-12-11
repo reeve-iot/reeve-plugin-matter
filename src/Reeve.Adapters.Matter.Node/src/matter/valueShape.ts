@@ -1,6 +1,29 @@
 import { bitmapTableFor, numberFromFlags } from './bitmapSchema.js';
 import { encoding, entryOf, type ModelElement, type ModelScope } from './modelElement.js';
 
+function numberedBitmap(bits: NonNullable<ReturnType<typeof bitmapTableFor>>, value: unknown): unknown {
+  if (typeof value === 'object' && !Array.isArray(value) && !(value instanceof Uint8Array)) {
+    return numberFromFlags(bits, value as Record<string, unknown>);
+  }
+  return value;
+}
+
+function numberedStruct(element: ModelElement, source: Record<string, unknown>, scope: ModelScope): unknown {
+  const members = scope.membersOf(element);
+  const out: Record<string, unknown> = {};
+
+  for (const [name, item] of Object.entries(source)) {
+    if (item === undefined) {
+      continue;
+    }
+    const child = members(name);
+    const key = child?.id === undefined ? name : String(child.id);
+    out[key] = toNumberedValue(child, item, scope);
+  }
+
+  return out;
+}
+
 export function toNumberedValue(
   element: ModelElement | undefined,
   value: unknown,
@@ -12,10 +35,7 @@ export function toNumberedValue(
 
   const bits = bitmapTableFor(element);
   if (bits !== undefined) {
-    if (typeof value === 'object' && !Array.isArray(value) && !(value instanceof Uint8Array)) {
-      return numberFromFlags(bits, value as Record<string, unknown>);
-    }
-    return value;
+    return numberedBitmap(bits, value);
   }
 
   if (value instanceof Uint8Array) {
@@ -28,20 +48,7 @@ export function toNumberedValue(
   }
 
   if (typeof value === 'object') {
-    const source = value as Record<string, unknown>;
-    const members = scope.membersOf(element);
-    const out: Record<string, unknown> = {};
-
-    for (const [name, item] of Object.entries(source)) {
-      if (item === undefined) {
-        continue;
-      }
-      const child = members(name);
-      const key = child?.id === undefined ? name : String(child.id);
-      out[key] = toNumberedValue(child, item, scope);
-    }
-
-    return out;
+    return numberedStruct(element, value as Record<string, unknown>, scope);
   }
 
   return value;

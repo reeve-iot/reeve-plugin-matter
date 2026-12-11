@@ -3,6 +3,56 @@ export class MatterPayloadError extends Error {}
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE = -MAX_SAFE;
 
+function skipDigits(json: string, from: number): number {
+  let i = from;
+  while (i < json.length && json[i]! >= '0' && json[i]! <= '9') i++;
+  return i;
+}
+
+function endOfString(json: string, from: number): number {
+  const n = json.length;
+  let i = from + 1;
+  while (i < n) {
+    const c = json[i]!;
+    if (c === '\\') {
+      i += 2;
+      continue;
+    }
+    if (c === '"') {
+      return i + 1;
+    }
+    i++;
+  }
+  return i;
+}
+
+function endOfExponent(json: string, from: number): number {
+  let i = from + 1;
+  if (json[i] === '+' || json[i] === '-') i++;
+  return skipDigits(json, i);
+}
+
+function scanNumber(json: string, from: number): { end: number; isInteger: boolean } {
+  let i = from;
+  if (json[i] === '-') i++;
+  i = skipDigits(json, i);
+
+  const isInteger = json[i] !== '.' && json[i] !== 'e' && json[i] !== 'E';
+  if (json[i] === '.') i = skipDigits(json, i + 1);
+  if (json[i] === 'e' || json[i] === 'E') i = endOfExponent(json, i);
+  return { end: i, isInteger };
+}
+
+function quoteIfUnsafe(token: string): string {
+  let value: bigint | undefined;
+  try {
+    value = BigInt(token);
+  } catch {
+    value = undefined;
+  }
+  return value !== undefined && (value > MAX_SAFE || value < MIN_SAFE) ? `"${token}"` : token;
+}
+
 export function quoteUnsafeIntegers(json: string): string {
   let out = '';
   let i = 0;
@@ -12,62 +62,18 @@ export function quoteUnsafeIntegers(json: string): string {
     const ch = json[i]!;
 
     if (ch === '"') {
-      const start = i;
+      const end = endOfString(json, i);
+      out += json.slice(i, end);
+      i = end;
+    } else if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      const { end, isInteger } = scanNumber(json, i);
+      const token = json.slice(i, end);
+      out += isInteger ? quoteIfUnsafe(token) : token;
+      i = end;
+    } else {
+      out += ch;
       i++;
-      while (i < n) {
-        const c = json[i]!;
-        if (c === '\\') {
-          i += 2;
-          continue;
-        }
-        if (c === '"') {
-          i++;
-          break;
-        }
-        i++;
-      }
-      out += json.slice(start, i);
-      continue;
     }
-
-    if (ch === '-' || (ch >= '0' && ch <= '9')) {
-      const start = i;
-      if (ch === '-') i++;
-      while (i < n && json[i]! >= '0' && json[i]! <= '9') i++;
-
-      let isInteger = true;
-      if (i < n && (json[i] === '.' || json[i] === 'e' || json[i] === 'E')) {
-        isInteger = false;
-        if (json[i] === '.') {
-          i++;
-          while (i < n && json[i]! >= '0' && json[i]! <= '9') i++;
-        }
-        if (i < n && (json[i] === 'e' || json[i] === 'E')) {
-          i++;
-          if (i < n && (json[i] === '+' || json[i] === '-')) i++;
-          while (i < n && json[i]! >= '0' && json[i]! <= '9') i++;
-        }
-      }
-
-      const token = json.slice(start, i);
-      if (isInteger) {
-        let value: bigint | undefined;
-        try {
-          value = BigInt(token);
-        } catch {
-          value = undefined;
-        }
-        if (value !== undefined && (value > MAX_SAFE || value < MIN_SAFE)) {
-          out += `"${token}"`;
-          continue;
-        }
-      }
-      out += token;
-      continue;
-    }
-
-    out += ch;
-    i++;
   }
 
   return out;
