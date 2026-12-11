@@ -123,21 +123,6 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Re-interviewing node {NodeId} (full Descriptor re-read + cluster probe).")]
     private static partial void LogReInterviewingNode(ILogger logger, Guid instanceId, ulong nodeId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] A {RunningScope} discovery re-emit for session epoch {RunningEpoch} is already walking — the {Scope} pass offered for epoch {Epoch} is dropped, so a node is not subscribed twice.")]
-    private static partial void LogReEmitAlreadyWalking(ILogger logger, Guid instanceId, ReEmitScope runningScope, int runningEpoch, ReEmitScope scope, int epoch);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Session epoch {Epoch} supersedes a discovery re-emit still walking the node list — cancelling it, so the nodes it has not reached are subscribed once by this pass rather than twice by both.")]
-    private static partial void LogReEmitSuperseded(ILogger logger, Guid instanceId, int epoch);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] The discovery re-emit for session epoch {Epoch} stopped where it stood: a newer epoch superseded it.")]
-    private static partial void LogReEmitStoppedSuperseded(ILogger logger, Guid instanceId, int epoch);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] The adapter session moved to a peer replica while this discovery re-emit was walking the node list — standing down here rather than subscribing the rest through the new owner on top of its own sweep.")]
-    private static partial void LogSessionMovedToPeerDuringReEmit(ILogger logger, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Battery node {NodeId} re-emitted but its battery target is not yet established (the power source on endpoint {SourceEndpointId} likely asleep); leaving the retry gate open.")]
-    private static partial void LogBatteryTargetNotEstablished(ILogger logger, Guid instanceId, ulong nodeId, ushort sourceEndpointId);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Reconnect: accumulator empty for node {NodeId} (cold adapter restart) — running a full re-interview so typed devices keep their type.")]
     private static partial void LogReconnectAccumulatorEmpty(ILogger logger, Guid instanceId, ulong nodeId);
 

@@ -411,14 +411,10 @@ internal static class MatterPluginTestSeam
         RemoveAccumulatorMethod.Invoke(accumulator, [deviceSourceId]);
     }
 
-    private static readonly FieldInfo StoredNodesInterviewedField =
-        typeof(MatterPlugin).GetField("_storedNodesInterviewed", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-    public static bool StoredNodesInterviewed(MatterPlugin plugin) =>
-        (bool)StoredNodesInterviewedField.GetValue(plugin)!;
+    public static bool StoredNodesInterviewed(MatterPlugin plugin) => plugin.ReEmitSweep.StoredNodesInterviewed;
 
     public static void SetStoredNodesInterviewed(MatterPlugin plugin, bool value) =>
-        StoredNodesInterviewedField.SetValue(plugin, value);
+        plugin.ReEmitSweep.SetStoredNodesInterviewedForTests(value);
 
     private static readonly FieldInfo SessionEpochField =
         typeof(MatterPlugin).GetField("_sessionEpoch", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -461,12 +457,9 @@ internal static class MatterPluginTestSeam
 
     public static bool CommandPlaneDown(MatterPlugin plugin) => (int)CommandPlaneDownField.GetValue(plugin)! != 0;
 
-    private static readonly FieldInfo ReEmitInFlightField =
-        typeof(MatterPlugin).GetField("_reEmitInFlight", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    public static bool ReEmitInFlight(MatterPlugin plugin) => plugin.ReEmitSweep.AnySweepInFlight;
 
-    public static bool ReEmitInFlight(MatterPlugin plugin) => (int)ReEmitInFlightField.GetValue(plugin)! != 0;
-
-    public static void MarkReEmitInFlight(MatterPlugin plugin) => ReEmitInFlightField.SetValue(plugin, 1);
+    public static void MarkReEmitInFlight(MatterPlugin plugin) => plugin.ReEmitSweep.MarkInFlightForTests();
 
     private static readonly FieldInfo PendingReconnectReEmitField =
         typeof(MatterPlugin).GetField("_pendingReconnectReEmit", BindingFlags.NonPublic | BindingFlags.Instance)!;
