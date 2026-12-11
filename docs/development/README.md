@@ -93,6 +93,12 @@ suites read every attribute each cluster lists in its AttributeList. These examp
 on Identify and Thermostat, and the suites name the affected clusters as SDK deviations, as they do for a cluster the
 example omits or a value outside its constraint, so a test fails once the SDK fixes one and the entry can go.
 
+`test/chip/microwaveOven.chip.test.ts` drives `chip-microwave-oven-app` through SetCookingParameters and AddMoreTime, inside
+and outside their limits, and the Operational State commands; the example does not count its cook time down, so a run ends
+only on Stop. `test/chip/evse.chip.test.ts` drives `chip-evse-app` through test event triggers for the installation, the
+vehicle plugging in, asking for charge and leaving, and a ground fault, with the timed Energy EVSE commands between them and
+the session events they raise.
+
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
 received for those endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no
