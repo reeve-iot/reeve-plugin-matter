@@ -282,7 +282,7 @@ public sealed class MatterNodeStatePruningTests
         "_publishedRoomTokens", "_roomRepublishGates", "_knownClassifiedSources", "_switchFeatureMap",
         "_lastSwitchEventNumber", "_lastLoggedEventNumber", "_nodePushFreshness", "_nodeLivenessAt",
         "_lastObservedNodeFreshness", "_lastObservedNoKnownAddress", "_nodeGrantedMaxInterval", "_identityBackfillThrottle",
-        "_nodeUnreachableBackoff", "_reinterviewReadyNodes", "_reEmitOutcomes", "_nodeReachability",
+        "_nodeUnreachableBackoff", "_reinterviewReadyNodes", "_nodeReachability",
         "_unresolvedSince", "_unreachableWarned", "_partsListDebounce", "_reinterviewDebounce",
         "_lastResubscribeAt", "_checkinResubscribesWithoutProof", "_lastCheckinResubscribeAt",
         "_nodeLastRealReadAt", "_nodeBatteryTargets", "_foldedAggregatesEmitted", "_buttonEndpointOrdinals",
@@ -302,6 +302,7 @@ public sealed class MatterNodeStatePruningTests
     private static IReadOnlyList<string> MapsHolding(Reeve.Plugins.Matter.MatterPlugin plugin)
     {
         var holding = new List<string>();
+        if (plugin.ReEmitSweep.OutcomesByNode.Any(entry => KeyIsNode(entry.Key))) holding.Add("ReEmitSweep.OutcomesByNode");
         foreach (var name in PerNodeMaps)
         {
             var field = typeof(Reeve.Plugins.Matter.MatterPlugin).GetField(name,

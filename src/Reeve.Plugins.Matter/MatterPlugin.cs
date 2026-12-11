@@ -25,7 +25,7 @@ public sealed partial class MatterPlugin
       IInstanceActionFlowProvider, IPluginViewProvider, IPluginNavigationProvider,
       IDeviceOnboardingProvider, IAdapterDataFrameIngestor, ICameraWebRtcSource, ICameraPlaneIngestSource,
       IMatterClusterOperations, IMatterCommandStateView, IMatterAdapterFrameHandlers, IMatterSessionReEmitHost,
-      IMatterStatePollHost
+      IMatterStatePollHost, IMatterDiscoveryReEmitSweepHost
 {
     private const string AuditEntityType = "PluginInstance";
 
@@ -132,6 +132,8 @@ public sealed partial class MatterPlugin
 
     private readonly MatterStatePoller _statePoller;
 
+    private readonly MatterDiscoveryReEmitSweep _reEmitSweep;
+
     private readonly CheckpointMap<string, string> _deviceFriendlyNames;
 
     private readonly CheckpointMap<string, uint> _deviceTypeIds;
@@ -208,7 +210,7 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodeReachability);
         ForgetAbsent(_identityBackfillThrottle);
         ForgetAbsent(_reinterviewReadyNodes);
-        ForgetAbsent(_reEmitOutcomes);
+        ForgetAbsent(_reEmitSweep.OutcomesByNode);
         ForgetAbsent(_unresolvedSince);
         ForgetAbsent(_unreachableWarned);
         ForgetAbsent(_noRouteNamed);
@@ -227,17 +229,31 @@ public sealed partial class MatterPlugin
         ForgetAbsentSources(_publishedVendorSignature);
         ForgetAbsentSources(_vendorDecorationIssues);
         ForgetAbsentSources(_roomRepublishGates);
+        ForgetAbsentSwitchEndpoints(present);
+        ForgetAbsentSources(_lastEmitted);
+        ForgetAbsentSources(_deviceFriendlyNames);
+        ForgetAbsentSources(_deviceTypeIds);
+        ForgetAbsentSources(_knownClassifiedSources);
+        ForgetAbsentSources(_publishedRoomTokens);
+        ForgetAbsentVendorAndPendingNodes(present);
+        foreach (var (removedId, _) in _removedNodeIds)
+            if (!present.Contains(removedId)) _removedNodeIds.TryRemove(removedId, out _);
+        foreach (var id in absentIssueNodes)
+            await WriteNoUsableEndpointsIssueAsync(id, ct).ConfigureAwait(false);
+    }
+
+    private void ForgetAbsentSwitchEndpoints(HashSet<ulong> present)
+    {
         foreach (var (key, _) in _switchFeatureMap)
             if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
         foreach (var (key, _) in _lastSwitchEventNumber)
             if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
         foreach (var (key, _) in _lastLoggedEventNumber)
             if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
-        ForgetAbsentSources(_lastEmitted);
-        ForgetAbsentSources(_deviceFriendlyNames);
-        ForgetAbsentSources(_deviceTypeIds);
-        ForgetAbsentSources(_knownClassifiedSources);
-        ForgetAbsentSources(_publishedRoomTokens);
+    }
+
+    private void ForgetAbsentVendorAndPendingNodes(HashSet<ulong> present)
+    {
         foreach (var (key, _) in _vendorStateTargets)
             if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
         foreach (var (sourceId, _) in _lastPublishedBase)
@@ -248,10 +264,6 @@ public sealed partial class MatterPlugin
         lock (_reinterviewDebounceGate)
             foreach (var (id, _) in _reinterviewDebounce)
                 if (!present.Contains(id)) ForgetNodeState(id);
-        foreach (var (removedId, _) in _removedNodeIds)
-            if (!present.Contains(removedId)) _removedNodeIds.TryRemove(removedId, out _);
-        foreach (var id in absentIssueNodes)
-            await WriteNoUsableEndpointsIssueAsync(id, ct).ConfigureAwait(false);
     }
 
     private void ForgetNodeState(ulong nodeId)
@@ -266,7 +278,7 @@ public sealed partial class MatterPlugin
         _nodeFreshReadGeneration.TryRemove(nodeId, out _);
         _nodeAnsweredGeneration.TryRemove(nodeId, out _);
         _reinterviewReadyNodes.TryRemove(nodeId, out _);
-        _reEmitOutcomes.TryRemove(nodeId, out _);
+        _reEmitSweep.Forget(nodeId);
         _nodeReachability.TryRemove(nodeId, out _);
         _unresolvedSince.TryRemove(nodeId, out _);
         _unreachableWarned.TryRemove(nodeId, out _);
@@ -287,12 +299,7 @@ public sealed partial class MatterPlugin
                 _switchFeatureMap.TryRemove((nodeId, endpoint), out _);
                 _lastSwitchEventNumber.TryRemove((nodeId, endpoint), out _);
             }
-        foreach (var (key, _) in _lastLoggedEventNumber)
-            if (key.NodeId == nodeId) _lastLoggedEventNumber.TryRemove(key, out _);
-        foreach (var (key, _) in _switchFeatureMap)
-            if (key.NodeId == nodeId) _switchFeatureMap.TryRemove(key, out _);
-        foreach (var (key, _) in _lastSwitchEventNumber)
-            if (key.NodeId == nodeId) _lastSwitchEventNumber.TryRemove(key, out _);
+        ForgetSwitchEndpointsOf(nodeId);
         var prefix = nodeId.ToString(CultureInfo.InvariantCulture) + ":";
         foreach (var (key, _) in _lastEmitted)
             if (key.StartsWith(prefix, StringComparison.Ordinal)) _lastEmitted.TryRemove(key, out _);
@@ -303,14 +310,7 @@ public sealed partial class MatterPlugin
         foreach (var (key, _) in _knownClassifiedSources)
             if (key.StartsWith(prefix, StringComparison.Ordinal)) _knownClassifiedSources.TryRemove(key, out _);
         _nodesExposingNothing.TryRemove(nodeId, out _);
-        foreach (var (key, _) in _publishedVendorSignature)
-            if (key.StartsWith(prefix, StringComparison.Ordinal)) _publishedVendorSignature.TryRemove(key, out _);
-        foreach (var (key, _) in _vendorDecorationIssues)
-            if (key.StartsWith(prefix, StringComparison.Ordinal)) _vendorDecorationIssues.TryRemove(key, out _);
-        foreach (var (key, _) in _roomRepublishGates)
-            if (key.StartsWith(prefix, StringComparison.Ordinal)) _roomRepublishGates.TryRemove(key, out _);
-        foreach (var (key, _) in _publishedRoomTokens)
-            if (key.StartsWith(prefix, StringComparison.Ordinal)) ForgetRoomPublication(key);
+        ForgetPublicationsWithPrefix(prefix);
         _stateAccumulator.RemoveNode(nodeId);
         _stripEndpoints.TryRemove(nodeId, out _);
         _stripStoreVerifiedAt.TryRemove(nodeId, out _);
@@ -321,6 +321,28 @@ public sealed partial class MatterPlugin
         ForgetVendorPackStateFor(nodeId);
         ForgetSweptNode(nodeId);
         MarkSessionHealthDirty();
+    }
+
+    private void ForgetSwitchEndpointsOf(ulong nodeId)
+    {
+        foreach (var (key, _) in _lastLoggedEventNumber)
+            if (key.NodeId == nodeId) _lastLoggedEventNumber.TryRemove(key, out _);
+        foreach (var (key, _) in _switchFeatureMap)
+            if (key.NodeId == nodeId) _switchFeatureMap.TryRemove(key, out _);
+        foreach (var (key, _) in _lastSwitchEventNumber)
+            if (key.NodeId == nodeId) _lastSwitchEventNumber.TryRemove(key, out _);
+    }
+
+    private void ForgetPublicationsWithPrefix(string prefix)
+    {
+        foreach (var (key, _) in _publishedVendorSignature)
+            if (key.StartsWith(prefix, StringComparison.Ordinal)) _publishedVendorSignature.TryRemove(key, out _);
+        foreach (var (key, _) in _vendorDecorationIssues)
+            if (key.StartsWith(prefix, StringComparison.Ordinal)) _vendorDecorationIssues.TryRemove(key, out _);
+        foreach (var (key, _) in _roomRepublishGates)
+            if (key.StartsWith(prefix, StringComparison.Ordinal)) _roomRepublishGates.TryRemove(key, out _);
+        foreach (var (key, _) in _publishedRoomTokens)
+            if (key.StartsWith(prefix, StringComparison.Ordinal)) ForgetRoomPublication(key);
     }
 
     private static bool TryGetNodeIdFromSourceId(string sourceId, out ulong nodeId)
@@ -361,7 +383,7 @@ public sealed partial class MatterPlugin
 
     private static readonly TimeSpan SessionHealthHeartbeat = TimeSpan.FromMinutes(1);
 
-    private static readonly TimeSpan SessionHealthStaleAfter = TimeSpan.FromMinutes(3);
+    internal static readonly TimeSpan SessionHealthStaleAfter = TimeSpan.FromMinutes(3);
 
     private static readonly TimeSpan SessionHealthTtl = TimeSpan.FromMinutes(10);
 
@@ -396,7 +418,7 @@ public sealed partial class MatterPlugin
         FreshnessWindowFromGrant(
             _nodeGrantedMaxInterval.TryGetValue(nodeId, out var granted) ? (int)granted.TotalSeconds : null);
 
-    private static TimeSpan FreshnessWindowFromGrant(int? grantedSeconds)
+    internal static TimeSpan FreshnessWindowFromGrant(int? grantedSeconds)
     {
         if (grantedSeconds is not { } seconds || seconds <= 0)
             return PushFreshnessWindow;
@@ -486,13 +508,9 @@ public sealed partial class MatterPlugin
     private volatile bool _sessionReady;
     private readonly SemaphoreSlim _startLock = new(1, 1);
 
-    private volatile bool _storedNodesInterviewed;
-
     private int _sessionEpoch;
 
     internal Task? LastSessionEstablishedReEmit { get; private set; }
-
-    private enum ReEmitOutcome { Settled, Retry, Unreachable }
 
     internal enum ReEmitScope
     {
@@ -501,19 +519,11 @@ public sealed partial class MatterPlugin
         Unsettled,
     }
 
-    private readonly ConcurrentDictionary<ulong, ReEmitOutcome> _reEmitOutcomes = new();
-
-    private volatile bool _nodesAwaitingFastRetry = true;
-
     private readonly ConcurrentDictionary<ulong, byte> _reinterviewReadyNodes = new();
 
     private int _commandPlaneDown;
 
     private long _lastAdapterMessageTicks;
-
-    private int _reEmitInFlight;
-
-    private readonly AsyncLocal<bool> _inReEmitPass = new();
 
     private int _pendingReconnectReEmit;
 
@@ -556,6 +566,7 @@ public sealed partial class MatterPlugin
         _typedCommands = new MatterTypedCommandSender(this, this, _timeProvider, _logger, instanceId);
         _frameRouter = new MatterAdapterFrameRouter(this);
         _reconnectReEmitIssue = new MatterReconnectReEmitIssue(host, () => _lifetimeCts.Token, _logger, instanceId);
+        _reEmitSweep = new MatterDiscoveryReEmitSweep(this, _reconnectReEmitIssue, _timeProvider, _logger, instanceId);
         _sessionEstablishedReEmit = new MatterSessionEstablishedReEmit(
             this, _reconnectReEmitIssue, _timeProvider, _logger, instanceId);
         _statePoller = new MatterStatePoller(this, _reconnectReEmitIssue, StatePollInterval, _logger, instanceId);
@@ -591,7 +602,9 @@ public sealed partial class MatterPlugin
     internal MatterKvStore KvStore => _kvStore;
     internal ILogger Logger => _logger;
 
-    internal bool IsReadyForReinterview => _sessionReady && _storedNodesInterviewed;
+    internal bool IsReadyForReinterview => _sessionReady && _reEmitSweep.StoredNodesInterviewed;
+
+    internal MatterDiscoveryReEmitSweep ReEmitSweep => _reEmitSweep;
 
     internal bool IsNodeReadyForReinterview(ulong nodeId) =>
         _sessionReady && _reinterviewReadyNodes.ContainsKey(nodeId);
@@ -600,15 +613,13 @@ public sealed partial class MatterPlugin
     {
         _reinterviewReadyNodes[nodeId] = 0;
 
-        _reEmitOutcomes.TryAdd(nodeId, ReEmitOutcome.Settled);
+        _reEmitSweep.NoteSettledUnlessRecorded(nodeId);
     }
 
     private void ResetReinterviewReadiness()
     {
         _reinterviewReadyNodes.Clear();
-        _reEmitOutcomes.Clear();
-        _storedNodesInterviewed = false;
-        _nodesAwaitingFastRetry = true;
+        _reEmitSweep.Reset();
     }
 
     internal void UseCommandSenderForTests(IWorkloadCommandSender sender)
@@ -645,6 +656,13 @@ public sealed partial class MatterPlugin
         if (ct.IsCancellationRequested && result.Outcome != WorkloadCommandAwaitOutcome.Completed)
             throw new OperationCanceledException(ct);
 
+        return ReadAdapterOpResult(commandKind, correlationId, timeout, result, responseType);
+    }
+
+    private TResponse ReadAdapterOpResult<TResponse>(
+        string commandKind, Guid correlationId, TimeSpan timeout, WorkloadCommandAwaitResult result,
+        JsonTypeInfo<TResponse> responseType)
+    {
         switch (result.Outcome)
         {
             case WorkloadCommandAwaitOutcome.Completed:
@@ -660,25 +678,25 @@ public sealed partial class MatterPlugin
                 if (!AdapterSpokeWithinWatchdogWindow())
                 {
                     MarkCommandPlaneDown();
-                    NoteAdapterFailureForWalk();
+                    _reEmitSweep.NoteAdapterFailure();
                 }
                 throw new TimeoutException(
                     $"The adapter did not respond to '{commandKind}' within {timeout.TotalSeconds:0}s (correlationId={correlationId}).");
 
             case WorkloadCommandAwaitOutcome.NoSession:
                 MarkCommandPlaneDown();
-                NoteAdapterFailureForWalk();
+                _reEmitSweep.NoteAdapterFailure();
                 throw new MatterAdapterNotConnectedException(
                     $"The Matter adapter has no live gateway session — '{commandKind}' cannot be delivered.");
 
             case WorkloadCommandAwaitOutcome.NoTarget:
-                NoteAdapterFailureForWalk();
+                _reEmitSweep.NoteAdapterFailure();
                 throw new MatterAdapterNotConnectedException(
                     $"No Matter adapter workload is owned by this plugin instance — '{commandKind}' has no target.");
 
             default:
                 MarkCommandPlaneDown();
-                NoteAdapterFailureForWalk();
+                _reEmitSweep.NoteAdapterFailure();
                 throw new MatterCommandFailedException(
                     $"Failed to send '{commandKind}' to the Matter adapter (correlationId={correlationId}).");
         }
@@ -725,7 +743,7 @@ public sealed partial class MatterPlugin
         var sender = _commandSender;
         if (!_sessionReady || sender is null)
         {
-            NoteAdapterFailureForWalk();
+            _reEmitSweep.NoteAdapterFailure();
             return;
         }
 
@@ -733,7 +751,7 @@ public sealed partial class MatterPlugin
         var dispatch = await sender.SendAdapterCommandAsync(WorkloadId, command, ct).ConfigureAwait(false);
 
         if (dispatch.Outcome is not (WorkloadCommandDispatchOutcome.Delivered or WorkloadCommandDispatchOutcome.PartialDelivered))
-            NoteAdapterFailureForWalk();
+            _reEmitSweep.NoteAdapterFailure();
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => StartAsync(cancellationToken, commandSenderOverride: null);
@@ -982,12 +1000,12 @@ public sealed partial class MatterPlugin
 
     int IMatterStoredNodeReEmitter.SessionEpoch => Volatile.Read(ref _sessionEpoch);
 
-    bool IMatterStoredNodeReEmitter.StoredNodesInterviewed => _storedNodesInterviewed;
+    bool IMatterStoredNodeReEmitter.StoredNodesInterviewed => _reEmitSweep.StoredNodesInterviewed;
 
     Task<int> IMatterStoredNodeReEmitter.ReEmitDiscoveryForStoredNodesAsync(int epoch, CancellationToken ct, ReEmitScope scope) =>
         ReEmitDiscoveryForStoredNodesAsync(epoch, ct, scope);
 
-    bool IMatterSessionReEmitHost.NodesAwaitingFastRetry => _nodesAwaitingFastRetry;
+    bool IMatterSessionReEmitHost.NodesAwaitingFastRetry => _reEmitSweep.NodesAwaitingFastRetry;
 
     Task<bool> IMatterSessionReEmitHost.ShouldDriveFleetSweepAsync(CancellationToken ct) => ShouldDriveFleetSweepAsync(ct);
 
@@ -1056,12 +1074,12 @@ public sealed partial class MatterPlugin
 
         if (Interlocked.Exchange(ref _commandPlaneDown, 0) == 1)
         {
-            if (Volatile.Read(ref _reEmitInFlight) == 0 || NarrowSweepInFlight())
+            if (!_reEmitSweep.FleetSweepInFlight)
             {
                 StartNewGeneration();
                 OnCommandPlaneReachabilityRegainedFromOp();
             }
-            else if (!_inReEmitPass.Value)
+            else if (!_reEmitSweep.InReEmitPass)
             {
                 StartNewGeneration();
                 ResetIssueLatchesOnSessionBind();
@@ -1084,7 +1102,7 @@ public sealed partial class MatterPlugin
     private void DrainPendingReconnectReEmit(CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !_sessionReady || Volatile.Read(ref _pendingReconnectReEmit) == 0) return;
-        if (Volatile.Read(ref _reEmitInFlight) != 0 && !NarrowSweepInFlight()) return;
+        if (_reEmitSweep.FleetSweepInFlight) return;
         if (Interlocked.Exchange(ref _pendingReconnectReEmit, 0) == 1) OnCommandPlaneReachabilityRegainedFromOp();
     }
 
@@ -1237,7 +1255,7 @@ public sealed partial class MatterPlugin
 
     private void RunAdapterStartedEffects()
     {
-        if (Volatile.Read(ref _reEmitInFlight) == 0 || NarrowSweepInFlight())
+        if (!_reEmitSweep.FleetSweepInFlight)
         {
             OnCommandPlaneReachabilityRegainedFromOp(ReconnectTriggerAdapterAnnounced);
         }
@@ -1598,20 +1616,25 @@ public sealed partial class MatterPlugin
 
         var logicalId = node.LogicalDeviceId;
         if (!string.IsNullOrWhiteSpace(uniqueId))
-        {
-            var existing = await _fabricStore.GetNodesAsync(ct, revalidate: true);
-            foreach (var old in existing)
-            {
-                if (old.NodeId == node.NodeId) continue;
-                if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
-
-                logicalId ??= old.LogicalDeviceId;
-                LogStaleDuplicateRemoved(_logger, _instanceId, old.NodeId, node.NodeId);
-                await RemoveNodeLocallyAsync(old.NodeId, ct);
-            }
-        }
+            logicalId = await RemoveStaleDuplicatesAsync(node.NodeId, uniqueId, logicalId, ct);
 
         return node with { VendorId = vendorId, ProductId = productId, UniqueId = uniqueId, LogicalDeviceId = logicalId };
+    }
+
+    private async Task<Guid?> RemoveStaleDuplicatesAsync(
+        ulong nodeId, string uniqueId, Guid? logicalId, CancellationToken ct)
+    {
+        var existing = await _fabricStore.GetNodesAsync(ct, revalidate: true);
+        foreach (var old in existing)
+        {
+            if (old.NodeId == nodeId) continue;
+            if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
+
+            logicalId ??= old.LogicalDeviceId;
+            LogStaleDuplicateRemoved(_logger, _instanceId, old.NodeId, nodeId);
+            await RemoveNodeLocallyAsync(old.NodeId, ct);
+        }
+        return logicalId;
     }
 
     private readonly record struct MatterNodeIdentity(ushort VendorId, ushort ProductId, string? UniqueId);
@@ -2542,7 +2565,7 @@ public sealed partial class MatterPlugin
     private static bool IcdSupportsCheckIn(StoredNode node) =>
         (node.IcdFeatureMap & IcdFeatureLongIdleTimeSupport) != 0;
 
-    private static string IcdKind(StoredNode node) => node switch
+    internal static string IcdKind(StoredNode node) => node switch
     {
         { IcdFeatureMap: null, IcdOperatingMode: null } => "ICD",
         { IcdOperatingMode: 1 } => "LIT",
@@ -2846,15 +2869,9 @@ public sealed partial class MatterPlugin
         || node.FoldedButtonEndpoints is { Length: > 0 }
         || (node.Endpoints is { Length: > 0 } endpoints && endpoints.Contains(RootEndpointId));
 
-    private async Task<FoldedAggregate> EmitFoldedSceneControllerAggregateAsync(
-        StoredNode node, string friendlyName,
-        IReadOnlyList<(ushort EndpointId, string FriendlyName, string? SwitchJson)> buttonEndpoints,
-        string? ep0PowerSourceJson, bool ordinalsAreAuthoritative, CancellationToken ct)
+    private static (List<DiscoveredSceneControllerChannel> Channels, List<string> UnionEventTypes) SceneControllerChannels(
+        List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> sortedButtons)
     {
-        var nodeSourceId = DeviceSourceId(node.NodeId, RootEndpointId);
-        var sortedButtons = buttonEndpoints.OrderBy(b => b.EndpointId).ToList();
-        var sortedButtonEndpointIds = sortedButtons.Select(b => b.EndpointId).ToArray();
-
         var channels = new List<DiscoveredSceneControllerChannel>(sortedButtons.Count);
         var unionEventTypes = new List<string>();
         var seenEventTypes = new HashSet<string>();
@@ -2866,6 +2883,19 @@ public sealed partial class MatterPlugin
             foreach (var et in eventTypes)
                 if (seenEventTypes.Add(et)) unionEventTypes.Add(et);
         }
+        return (channels, unionEventTypes);
+    }
+
+    private async Task<FoldedAggregate> EmitFoldedSceneControllerAggregateAsync(
+        StoredNode node, string friendlyName,
+        IReadOnlyList<(ushort EndpointId, string FriendlyName, string? SwitchJson)> buttonEndpoints,
+        string? ep0PowerSourceJson, bool ordinalsAreAuthoritative, CancellationToken ct)
+    {
+        var nodeSourceId = DeviceSourceId(node.NodeId, RootEndpointId);
+        var sortedButtons = buttonEndpoints.OrderBy(b => b.EndpointId).ToList();
+        var sortedButtonEndpointIds = sortedButtons.Select(b => b.EndpointId).ToArray();
+
+        var (channels, unionEventTypes) = SceneControllerChannels(sortedButtons);
 
         var aggregate = MatterClusterMapper.BuildAggregateSceneControllerDevice(
             nodeSourceId, friendlyName, unionEventTypes, channels, ep0PowerSourceJson);
@@ -3185,275 +3215,77 @@ public sealed partial class MatterPlugin
     internal Task<int> ReEmitDiscoveryForStoredNodesAsync(CancellationToken ct) =>
         ReEmitDiscoveryForStoredNodesAsync(Volatile.Read(ref _sessionEpoch), ct);
 
-    internal async Task<int> ReEmitDiscoveryForStoredNodesAsync(
-        int epoch, CancellationToken ct, ReEmitScope scope = ReEmitScope.All)
+    internal Task<int> ReEmitDiscoveryForStoredNodesAsync(
+        int epoch, CancellationToken ct, ReEmitScope scope = ReEmitScope.All) =>
+        _reEmitSweep.RunAsync(epoch, ct, scope);
+
+    int IMatterDiscoveryReEmitSweepHost.SessionEpoch => Volatile.Read(ref _sessionEpoch);
+
+    bool IMatterDiscoveryReEmitSweepHost.ObservationIncomplete => _observationIncomplete;
+
+    int IMatterDiscoveryReEmitSweepHost.ObservationIncompletenessEpoch => ObservationIncompletenessEpoch;
+
+    int IMatterDiscoveryReEmitSweepHost.ObservationStateRevision => ObservationStateRevision;
+
+    IEnumerable<ulong> IMatterDiscoveryReEmitSweepHost.NodesInUnreachableBackoff => _nodeUnreachableBackoff.Keys;
+
+    bool IMatterDiscoveryReEmitSweepHost.InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now) =>
+        InUnreachableBackoffWindow(nodeId, now);
+
+    bool IMatterDiscoveryReEmitSweepHost.HasBatteryTarget(ulong nodeId) => _nodeBatteryTargets.ContainsKey(nodeId);
+
+    bool IMatterDiscoveryReEmitSweepHost.TryGetUnansweredBatterySource(ulong nodeId, out ushort endpointId) =>
+        _nodesAwaitingBatterySource.TryGetValue(nodeId, out endpointId);
+
+    Task<IReadOnlyList<StoredNode>> IMatterDiscoveryReEmitSweepHost.LoadStoredNodesAsync(CancellationToken ct) =>
+        _fabricStore.GetNodesAsync(ct, revalidate: true);
+
+    void IMatterDiscoveryReEmitSweepHost.RehydrateStoredNode(StoredNode node)
     {
-        CancellationTokenSource? superseded = null;
-        CancellationTokenSource linked;
-        lock (_sweepInFlightGate)
-        {
-            if (_observationIncomplete)
-                scope = ReEmitScope.All;
+        RehydrateFoldedButtonOrdinals(node);
 
-            var running = _sweepInFlight;
-            var coversFleet = ScopeCoversEveryNodeOnRecord(scope);
-            if (running is not null
-                && (epoch < running.Epoch
-                    || (epoch == running.Epoch && (running.CoversFleet || !coversFleet))))
-            {
-                LogReEmitAlreadyWalking(_logger, _instanceId, running.Scope, running.Epoch, scope, epoch);
-                return 0;
-            }
+        if (node.FirstUnresolvedAtUtc is { } unresolvedSince)
+            _unresolvedSince[node.NodeId] = unresolvedSince;
 
-            superseded = running?.Cts;
-            linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _sweepInFlight = new SweepInFlight(epoch, scope, coversFleet, linked);
-        }
-
-        if (superseded is not null)
+        if (node.EndpointInterviews is not { Length: > 0 } interviews)
+            return;
+        foreach (var interview in interviews)
         {
-            LogReEmitSuperseded(_logger, _instanceId, epoch);
-            try { await superseded.CancelAsync().ConfigureAwait(false); }
-            catch (ObjectDisposedException) { }
-        }
-
-        try
-        {
-            return await ReEmitDiscoveryForStoredNodesGuardedAsync(epoch, scope, linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (linked.IsCancellationRequested && !ct.IsCancellationRequested)
-        {
-            LogReEmitStoppedSuperseded(_logger, _instanceId, epoch);
-            return 0;
-        }
-        finally
-        {
-            lock (_sweepInFlightGate)
-            {
-                if (ReferenceEquals(_sweepInFlight?.Cts, linked))
-                    _sweepInFlight = null;
-            }
-            linked.Dispose();
+            if (InterviewClassifiesAsKnownDevice(interview))
+                _knownClassifiedSources[DeviceSourceId(node.NodeId, interview.EndpointId)] = 0;
         }
     }
 
-    private sealed record SweepInFlight(int Epoch, ReEmitScope Scope, bool CoversFleet, CancellationTokenSource Cts);
+    Task<bool> IMatterDiscoveryReEmitSweepHost.ShouldDriveFleetSweepAsync(CancellationToken ct) =>
+        ShouldDriveFleetSweepAsync(ct);
 
-    private SweepInFlight? _sweepInFlight;
-    private readonly object _sweepInFlightGate = new();
-
-    private bool NarrowSweepInFlight()
+    async Task IMatterDiscoveryReEmitSweepHost.ReEmitStoredNodeAsync(StoredNode node, CancellationToken ct)
     {
-        lock (_sweepInFlightGate)
-            return _sweepInFlight is { CoversFleet: false };
-    }
-
-    private bool ScopeCoversEveryNodeOnRecord(ReEmitScope scope)
-    {
-        if (scope == ReEmitScope.All) return true;
-        var now = _timeProvider.GetUtcNow();
-        return _reEmitOutcomes.Keys.Concat(_nodeUnreachableBackoff.Keys)
-            .All(nodeId => ReEmitScopeCovers(scope, nodeId, now));
-    }
-
-    private sealed class ReEmitWalkProbe
-    {
-        private volatile bool _adapterFailed;
-        public bool AdapterFailed => _adapterFailed;
-        public void MarkAdapterFailed() => _adapterFailed = true;
-    }
-
-    private readonly AsyncLocal<ReEmitWalkProbe?> _walkProbe = new();
-
-    private void NoteAdapterFailureForWalk() => _walkProbe.Value?.MarkAdapterFailed();
-
-    private async Task<int> ReEmitDiscoveryForStoredNodesGuardedAsync(int epoch, ReEmitScope scope, CancellationToken ct)
-    {
-        Interlocked.Increment(ref _reEmitInFlight);
-        var wasInReEmitPass = _inReEmitPass.Value;
-        _inReEmitPass.Value = true;
-        try
+        if (NodeOwesFreshRead(node.NodeId) || !NodeAnsweredThisGeneration(node.NodeId))
         {
-            return await ReEmitDiscoveryForStoredNodesCoreAsync(epoch, scope, ct).ConfigureAwait(false);
+            RememberDeviceTypes(node);
+            await RefreshNodeStateAsync(
+                node, ct, skipIfFresh: true, resubscribeIfUnproven: false, ignoreBackoff: true);
         }
-        finally
+
+        var withhold = !NodeAnsweredThisGeneration(node.NodeId);
+
+        if (node.EndpointInterviews is { Length: > 0 } interviews)
         {
-            _walkProbe.Value = null;
-            _inReEmitPass.Value = wasInReEmitPass;
-            Interlocked.Decrement(ref _reEmitInFlight);
+            await ReEmitDiscoveryFromInterviewAsync(node, FriendlyNameFor(node), interviews, ct, withhold);
+        }
+        else if (withhold)
+        {
+            await SubscribeNodeAsync(node.NodeId, ct);
+        }
+        else
+        {
+            await EmitDiscoveryForNodeAsync(node, FriendlyNameFor(node), ct);
         }
     }
 
-    private async Task<int> ReEmitDiscoveryForStoredNodesCoreAsync(int epoch, ReEmitScope scope, CancellationToken ct)
-    {
-        var observationEpoch = ObservationIncompletenessEpoch;
-        var observationRevision = ObservationStateRevision;
-
-        IReadOnlyList<StoredNode> nodes;
-        try
-        {
-            nodes = await _fabricStore.GetNodesAsync(ct, revalidate: true);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "[MatterPlugin:{InstanceId}] Failed to load stored nodes for discovery re-emission.", _instanceId);
-            return 0;
-        }
-
-        foreach (var node in nodes)
-        {
-            RehydrateFoldedButtonOrdinals(node);
-
-            if (node.FirstUnresolvedAtUtc is { } unresolvedSince)
-                _unresolvedSince[node.NodeId] = unresolvedSince;
-
-            if (node.EndpointInterviews is not { Length: > 0 } interviews)
-                continue;
-            foreach (var interview in interviews)
-            {
-                if (InterviewClassifiesAsKnownDevice(interview))
-                    _knownClassifiedSources[DeviceSourceId(node.NodeId, interview.EndpointId)] = 0;
-            }
-        }
-
-        var walked = 0;
-        var passStartedAt = _timeProvider.GetUtcNow();
-
-        foreach (var node in nodes)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            if (Volatile.Read(ref _sessionEpoch) != epoch)
-                return walked;
-
-            if (!ReEmitScopeCovers(scope, node.NodeId, passStartedAt))
-                continue;
-
-            if (!await ShouldDriveFleetSweepAsync(ct).ConfigureAwait(false))
-            {
-                LogSessionMovedToPeerDuringReEmit(_logger, _instanceId);
-                return walked;
-            }
-            walked++;
-            var probe = new ReEmitWalkProbe();
-            _walkProbe.Value = probe;
-
-            var isBatteryNode = node.EndpointInterviews is { Length: > 0 } storedInterviews
-                && storedInterviews.Any(iv =>
-                    iv.EndpointId == RootEndpointId && iv.ServerList.Contains(MatterClusterMapper.ClusterPowerSource));
-
-            try
-            {
-                if (NodeOwesFreshRead(node.NodeId) || !NodeAnsweredThisGeneration(node.NodeId))
-                {
-                    RememberDeviceTypes(node);
-                    await RefreshNodeStateAsync(
-                        node, ct, skipIfFresh: true, resubscribeIfUnproven: false, ignoreBackoff: true);
-                }
-
-                var withhold = !NodeAnsweredThisGeneration(node.NodeId);
-
-                if (node.EndpointInterviews is { Length: > 0 } interviews)
-                {
-                    await ReEmitDiscoveryFromInterviewAsync(node, FriendlyNameFor(node), interviews, ct, withhold);
-                }
-                else if (withhold)
-                {
-                    await SubscribeNodeAsync(node.NodeId, ct);
-                }
-                else
-                {
-                    await EmitDiscoveryForNodeAsync(node, FriendlyNameFor(node), ct);
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (MatterAdapterNotConnectedException ex)
-            {
-                RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Retry);
-                _logger.LogWarning(ex,
-                    "[MatterPlugin:{InstanceId}] Adapter not reachable while re-emitting node {NodeId}; retrying once reachable.",
-                    _instanceId, node.NodeId);
-                continue;
-            }
-            catch (Exception ex)
-            {
-                RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Retry);
-                _logger.LogWarning(ex,
-                    "[MatterPlugin:{InstanceId}] Failed to re-emit discovery for node {NodeId}; will retry.",
-                    _instanceId, node.NodeId);
-                continue;
-            }
-
-            if (probe.AdapterFailed)
-            {
-                RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Retry);
-                _logger.LogWarning(
-                    "[MatterPlugin:{InstanceId}] The adapter could not take node {NodeId}'s commands during the re-emit; "
-                    + "retrying once it can.",
-                    _instanceId, node.NodeId);
-                continue;
-            }
-
-            var batterySourceUnanswered = _nodesAwaitingBatterySource.TryGetValue(node.NodeId, out var unansweredEndpoint);
-            if ((isBatteryNode && !_nodeBatteryTargets.ContainsKey(node.NodeId)) || batterySourceUnanswered)
-            {
-                RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
-                LogBatteryTargetNotEstablished(
-                    _logger, _instanceId, node.NodeId, batterySourceUnanswered ? unansweredEndpoint : RootEndpointId);
-                continue;
-            }
-
-            RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Settled);
-        }
-
-        if (Volatile.Read(ref _sessionEpoch) == epoch)
-        {
-            var allNodesDurablySettled = true;
-            var anyNodeAwaitingFastRetry = false;
-            foreach (var node in nodes)
-            {
-                var outcome = EffectiveReEmitOutcome(node.NodeId);
-                if (outcome == ReEmitOutcome.Settled) continue;
-                allNodesDurablySettled = false;
-                anyNodeAwaitingFastRetry |= outcome == ReEmitOutcome.Retry;
-            }
-
-            _storedNodesInterviewed = allNodesDurablySettled;
-            _nodesAwaitingFastRetry = anyNodeAwaitingFastRetry;
-            if (allNodesDurablySettled)
-                await _reconnectReEmitIssue.ClearAsync().ConfigureAwait(false);
-
-            if (allNodesDurablySettled && nodes.Count > 0 && scope == ReEmitScope.All)
-                CloseObservationGapAfterFullReInterview(observationEpoch, observationRevision);
-        }
-
-        return walked;
-    }
-
-    private void RecordReEmitOutcome(int epoch, ulong nodeId, ReEmitOutcome outcome)
-    {
-        if (Volatile.Read(ref _sessionEpoch) == epoch)
-            _reEmitOutcomes[nodeId] = outcome;
-    }
-
-    private ReEmitOutcome EffectiveReEmitOutcome(ulong nodeId)
-    {
-        if (!_reEmitOutcomes.TryGetValue(nodeId, out var outcome)) return ReEmitOutcome.Retry;
-        return outcome == ReEmitOutcome.Unreachable && _nodeBatteryTargets.ContainsKey(nodeId)
-            ? ReEmitOutcome.Settled
-            : outcome;
-    }
-
-    private bool ReEmitScopeCovers(ReEmitScope scope, ulong nodeId, DateTimeOffset now) => scope switch
-    {
-        ReEmitScope.All => true,
-        ReEmitScope.Retryable => EffectiveReEmitOutcome(nodeId) == ReEmitOutcome.Retry,
-        _ => EffectiveReEmitOutcome(nodeId) != ReEmitOutcome.Settled && !InUnreachableBackoffWindow(nodeId, now),
-    };
+    void IMatterDiscoveryReEmitSweepHost.CloseObservationGapAfterFullReInterview(int epoch, int revision) =>
+        CloseObservationGapAfterFullReInterview(epoch, revision);
 
     private bool InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now) =>
         _nodeUnreachableBackoff.TryGetValue(nodeId, out var backoff) && now < backoff.NextAttemptAtUtc;
@@ -3483,23 +3315,8 @@ public sealed partial class MatterPlugin
     {
         var appInterviews = ApplicationInterviews(node, interviews).ToArray();
 
-        var accumulatorIsCold = appInterviews.Any(iv => CarriesNoMappedState(node.NodeId, iv));
-
-        accumulatorIsCold |= _observationIncomplete;
-        if (accumulatorIsCold && !withhold)
+        if (!withhold && StoredInterviewCannotReplaceDiscovery(node, appInterviews))
         {
-            LogReconnectAccumulatorEmpty(_logger, _instanceId, node.NodeId);
-            await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
-            return;
-        }
-
-        if (appInterviews.Length == 0 && !_foldedAggregatesEmitted.ContainsKey(node.NodeId) && !withhold)
-        {
-            if (_logger.IsEnabled(LogLevel.Information))
-            {
-                var sourceId = DeviceSourceId(node.NodeId, RootEndpointId);
-                LogReconnectFoldedOrdinalsMissing(_logger, _instanceId, node.NodeId, sourceId);
-            }
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
             return;
         }
@@ -3512,20 +3329,61 @@ public sealed partial class MatterPlugin
 
         await EnsureStripLoadedAsync(node.NodeId, ct, current: true);
         await EnsureMeasurementFoldLoadedAsync(node.NodeId, ct, current: true);
-        if (!unreachable && (InterviewsFoldSwitches(node, appInterviews) || InterviewsFoldMeasurements(node, appInterviews)))
+        if (!unreachable && StoredInterviewIsStale(node, appInterviews))
         {
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
             return;
         }
 
-        if (!unreachable && appInterviews.Any(iv => IsBridged(iv) && iv.BridgedName is null))
+        if (!unreachable)
+            await ReEmitStoredEndpointsAsync(node, friendlyName, interviews, appInterviews, ct);
+
+        await ReconcileBatterySourceAfterReEmitAsync(node, friendlyName, interviews, unreachable, ct);
+
+        await SubscribeNodeAsync(node.NodeId, ct);
+
+        if (!withhold) MarkNodeReinterviewReady(node.NodeId);
+    }
+
+    private bool StoredInterviewCannotReplaceDiscovery(StoredNode node, StoredEndpointInterview[] appInterviews)
+    {
+        var accumulatorIsCold = appInterviews.Any(iv => CarriesNoMappedState(node.NodeId, iv));
+
+        accumulatorIsCold |= _observationIncomplete;
+        if (accumulatorIsCold)
         {
-            LogReconnectBridgedNameMissing(_logger, _instanceId, node.NodeId);
-            await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
-            return;
+            LogReconnectAccumulatorEmpty(_logger, _instanceId, node.NodeId);
+            return true;
         }
 
-        foreach (var interview in unreachable ? Array.Empty<StoredEndpointInterview>() : appInterviews)
+        if (appInterviews.Length != 0 || _foldedAggregatesEmitted.ContainsKey(node.NodeId))
+            return false;
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var sourceId = DeviceSourceId(node.NodeId, RootEndpointId);
+            LogReconnectFoldedOrdinalsMissing(_logger, _instanceId, node.NodeId, sourceId);
+        }
+        return true;
+    }
+
+    private bool StoredInterviewIsStale(StoredNode node, StoredEndpointInterview[] appInterviews)
+    {
+        if (InterviewsFoldSwitches(node, appInterviews) || InterviewsFoldMeasurements(node, appInterviews))
+            return true;
+
+        if (!appInterviews.Any(iv => IsBridged(iv) && iv.BridgedName is null))
+            return false;
+
+        LogReconnectBridgedNameMissing(_logger, _instanceId, node.NodeId);
+        return true;
+    }
+
+    private async Task ReEmitStoredEndpointsAsync(
+        StoredNode node, string friendlyName, StoredEndpointInterview[] interviews,
+        StoredEndpointInterview[] appInterviews, CancellationToken ct)
+    {
+        foreach (var interview in appInterviews)
         {
             var sourceId = DeviceSourceId(node.NodeId, interview.EndpointId);
             var deviceTypes = interview.DeviceTypes;
@@ -3548,15 +3406,17 @@ public sealed partial class MatterPlugin
             }
         }
 
-        if (!unreachable && appInterviews.Length > 0)
+        if (appInterviews.Length > 0)
             await RetractNoUsableEndpointsIssueAsync(node.NodeId, ct);
 
-        if (!unreachable)
-        {
-            await RetirePowerSourceEndpointDevicesAsync(node, interviews, ct);
-            await DropPowerSourceEndpointsFromApplicationEndpointsAsync(node, interviews, ct);
-        }
+        await RetirePowerSourceEndpointDevicesAsync(node, interviews, ct);
+        await DropPowerSourceEndpointsFromApplicationEndpointsAsync(node, interviews, ct);
+    }
 
+    private async Task ReconcileBatterySourceAfterReEmitAsync(
+        StoredNode node, string friendlyName, StoredEndpointInterview[] interviews, bool unreachable,
+        CancellationToken ct)
+    {
         var batterySourceInterviews = unreachable ? [] : BatterySourceInterviewsOf(node, interviews);
         if (batterySourceInterviews.All(iv => iv.EndpointId != RootEndpointId))
             RepointRememberedBatterySource(node, batterySourceInterviews);
@@ -3582,10 +3442,6 @@ public sealed partial class MatterPlugin
                     _instanceId, node.NodeId);
             }
         }
-
-        await SubscribeNodeAsync(node.NodeId, ct);
-
-        if (!withhold) MarkNodeReinterviewReady(node.NodeId);
     }
 
     private async Task SelfHealBatteryOnReconnectAsync(
@@ -3593,27 +3449,9 @@ public sealed partial class MatterPlugin
         IReadOnlyList<StoredEndpointInterview> sourceInterviews, CancellationToken ct)
     {
         _nodesAwaitingBatterySource.TryRemove(node.NodeId, out _);
-        BatterySource? read;
-        if (sourceInterviews[0].EndpointId == RootEndpointId)
-        {
-            var rootJson = await ReadEp0BatteryPowerSourceAsync(
-                node.NodeId, sourceInterviews[0].ServerList, sourceInterviews[0].DeviceTypes, ct);
-            read = rootJson is null ? null : new BatterySource(RootEndpointId, rootJson);
-        }
-        else
-        {
-            var utilitySources = new List<BatterySource>();
-            ushort? unansweredEndpoint = null;
-            foreach (var interview in sourceInterviews)
-            {
-                var utilityRead = await ReadUtilityBatterySourceAsync(node.NodeId, interview, ct);
-                if (!utilityRead.Answered) unansweredEndpoint ??= interview.EndpointId;
-                if (utilityRead.Source is { } utilitySource) utilitySources.Add(utilitySource);
-            }
-
-            read = ChooseBatterySource(utilitySources);
-            if (read is null && unansweredEndpoint is { } waitingOn) _nodesAwaitingBatterySource[node.NodeId] = waitingOn;
-        }
+        var read = sourceInterviews[0].EndpointId == RootEndpointId
+            ? await ReadRootBatterySourceOnReconnectAsync(node.NodeId, sourceInterviews[0], ct)
+            : await ReadUtilityBatterySourcesOnReconnectAsync(node.NodeId, sourceInterviews, ct);
 
         if (read is not { } source)
             return;
@@ -3646,6 +3484,31 @@ public sealed partial class MatterPlugin
             SetBatteryTargets(node.NodeId, batteryTargets, source.EndpointId);
             LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, source.EndpointId, batteryTargets.Count);
         }
+    }
+
+    private async Task<BatterySource?> ReadRootBatterySourceOnReconnectAsync(
+        ulong nodeId, StoredEndpointInterview rootInterview, CancellationToken ct)
+    {
+        var rootJson = await ReadEp0BatteryPowerSourceAsync(
+            nodeId, rootInterview.ServerList, rootInterview.DeviceTypes, ct);
+        return rootJson is null ? null : new BatterySource(RootEndpointId, rootJson);
+    }
+
+    private async Task<BatterySource?> ReadUtilityBatterySourcesOnReconnectAsync(
+        ulong nodeId, IReadOnlyList<StoredEndpointInterview> sourceInterviews, CancellationToken ct)
+    {
+        var utilitySources = new List<BatterySource>();
+        ushort? unansweredEndpoint = null;
+        foreach (var interview in sourceInterviews)
+        {
+            var utilityRead = await ReadUtilityBatterySourceAsync(nodeId, interview, ct);
+            if (!utilityRead.Answered) unansweredEndpoint ??= interview.EndpointId;
+            if (utilityRead.Source is { } utilitySource) utilitySources.Add(utilitySource);
+        }
+
+        var read = ChooseBatterySource(utilitySources);
+        if (read is null && unansweredEndpoint is { } waitingOn) _nodesAwaitingBatterySource[nodeId] = waitingOn;
+        return read;
     }
 
     internal Task PollOnceAsync(CancellationToken ct) => _statePoller.PollOnceAsync(ct);
@@ -4515,7 +4378,7 @@ public sealed partial class MatterPlugin
         }
     }
 
-    private static string DescribeUnresolvedSpan(TimeSpan span)
+    internal static string DescribeUnresolvedSpan(TimeSpan span)
     {
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
         if (span.TotalDays >= 1) return $"{(int)span.TotalDays} d {span.Hours} h";
@@ -4811,20 +4674,7 @@ public sealed partial class MatterPlugin
         SyncStoredStrip(storedNode);
         SyncStoredMeasurementFold(storedNode);
         var strip = KnownStrip(storedNode);
-        foreach (var epId in vanished)
-        {
-            var sourceId = DeviceSourceId(nodeId, epId);
-            LogPartsListEndpointVanished(_logger, _instanceId, epId, nodeId);
-            var stripSurvives = strip.Any(m => !vanished.Contains(m));
-            if (!(strip.Contains(epId) && (epId != strip.Min() || stripSurvives)))
-                await _host.DeviceEvents.DeviceRemovedAsync(sourceId, ct);
-            _stateAccumulator.Remove(sourceId);
-            _lastEmitted.TryRemove(sourceId, out _);
-            _deviceFriendlyNames.TryRemove(sourceId, out _);
-            _deviceTypeIds.TryRemove(sourceId, out _);
-            ForgetRoomPublication(sourceId);
-            _knownClassifiedSources.TryRemove(sourceId, out _);
-        }
+        await ForgetVanishedEndpointsAsync(nodeId, vanished, strip, ct);
 
         var knownParts = storedNode.KnownPartsList is { Length: > 0 } kp
             ? (IReadOnlySet<ushort>)new HashSet<ushort>(kp)
@@ -4846,32 +4696,61 @@ public sealed partial class MatterPlugin
         }
         else if (vanished.Count > 0 || ceilingChanged || unlistedInterviews.Count > 0)
         {
-            try
-            {
-                await _fabricStore.UpdateNodeAsync(nodeId, current => current with
-                {
-                    Endpoints = (current.Endpoints is { Length: > 0 } fresh ? fresh : [DefaultApplicationEndpointId])
-                        .Except(vanished).ToArray(),
-                    EndpointInterviews = current.EndpointInterviews?
-                        .Where(iv => !unlistedInterviews.Contains(iv.EndpointId)).ToArray() is { Length: > 0 } kept
-                        ? kept
-                        : null,
-                    KnownPartsList = (current.KnownPartsList is { Length: > 0 } freshKnown
-                            ? freshKnown
-                            : knownParts.ToArray())
-                        .Intersect(newPartsSet).ToArray(),
-                    EndpointsPastWalkCeiling = pastCeiling > 0 ? pastCeiling : null,
-                }, ct: ct);
-            }
-            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
-            {
-                _logger.LogWarning(ex,
-                    "[MatterPlugin:{InstanceId}] Could not persist trimmed Endpoints for node {NodeId}.",
-                    _instanceId, nodeId);
-            }
+            await PersistTrimmedPartsListAsync(
+                nodeId, new TrimmedPartsList(vanished, unlistedInterviews, knownParts, newPartsSet, pastCeiling), ct);
 
             if (ceilingChanged)
                 await SyncPartsListCeilingIssueAsync(ct);
+        }
+    }
+
+    private async Task ForgetVanishedEndpointsAsync(
+        ulong nodeId, List<ushort> vanished, ushort[] strip, CancellationToken ct)
+    {
+        foreach (var epId in vanished)
+        {
+            var sourceId = DeviceSourceId(nodeId, epId);
+            LogPartsListEndpointVanished(_logger, _instanceId, epId, nodeId);
+            var stripSurvives = strip.Any(m => !vanished.Contains(m));
+            if (!(strip.Contains(epId) && (epId != strip.Min() || stripSurvives)))
+                await _host.DeviceEvents.DeviceRemovedAsync(sourceId, ct);
+            _stateAccumulator.Remove(sourceId);
+            _lastEmitted.TryRemove(sourceId, out _);
+            _deviceFriendlyNames.TryRemove(sourceId, out _);
+            _deviceTypeIds.TryRemove(sourceId, out _);
+            ForgetRoomPublication(sourceId);
+            _knownClassifiedSources.TryRemove(sourceId, out _);
+        }
+    }
+
+    private sealed record TrimmedPartsList(
+        List<ushort> Vanished, HashSet<ushort> UnlistedInterviews, IReadOnlySet<ushort> KnownParts,
+        HashSet<ushort> NewParts, int PastCeiling);
+
+    private async Task PersistTrimmedPartsListAsync(ulong nodeId, TrimmedPartsList trim, CancellationToken ct)
+    {
+        try
+        {
+            await _fabricStore.UpdateNodeAsync(nodeId, current => current with
+            {
+                Endpoints = (current.Endpoints is { Length: > 0 } fresh ? fresh : [DefaultApplicationEndpointId])
+                    .Except(trim.Vanished).ToArray(),
+                EndpointInterviews = current.EndpointInterviews?
+                    .Where(iv => !trim.UnlistedInterviews.Contains(iv.EndpointId)).ToArray() is { Length: > 0 } kept
+                    ? kept
+                    : null,
+                KnownPartsList = (current.KnownPartsList is { Length: > 0 } freshKnown
+                        ? freshKnown
+                        : trim.KnownParts.ToArray())
+                    .Intersect(trim.NewParts).ToArray(),
+                EndpointsPastWalkCeiling = trim.PastCeiling > 0 ? trim.PastCeiling : null,
+            }, ct: ct);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            _logger.LogWarning(ex,
+                "[MatterPlugin:{InstanceId}] Could not persist trimmed Endpoints for node {NodeId}.",
+                _instanceId, nodeId);
         }
     }
 
@@ -5072,13 +4951,7 @@ public sealed partial class MatterPlugin
             case SwitchEventMultiPressComplete:
                 var count = ParseSwitchInt(evt.PayloadJson, field: "1") ?? 1;
                 clickCount  = count;
-                eventType = count switch
-                {
-                    1 => DeviceEventTypeTokens.ButtonSingleClick,
-                    2 => DeviceEventTypeTokens.ButtonDoubleClick,
-                    3 => DeviceEventTypeTokens.ButtonTripleClick,
-                    _ => DeviceEventTypeTokens.ButtonSingleClick,
-                };
+                eventType = MultiPressEventType(count);
                 break;
 
             default:
@@ -5116,6 +4989,14 @@ public sealed partial class MatterPlugin
         await _host.DeviceEvents.DeviceEventOccurredAsync(
             deviceSourceId, occurred, rawPayload: null, observedAtUtc: evt.Timestamp, ct);
     }
+
+    private static string MultiPressEventType(int count) => count switch
+    {
+        1 => DeviceEventTypeTokens.ButtonSingleClick,
+        2 => DeviceEventTypeTokens.ButtonDoubleClick,
+        3 => DeviceEventTypeTokens.ButtonTripleClick,
+        _ => DeviceEventTypeTokens.ButtonSingleClick,
+    };
 
     private void CacheSwitchFeatureMap(
         ulong nodeId, ushort endpointId, Dictionary<uint, string> clusterAttributes)
@@ -5585,7 +5466,7 @@ public sealed partial class MatterPlugin
     internal static string MarkdownCell(string value) =>
         value.Replace("\\", "\\\\").Replace("|", "\\|").ReplaceLineEndings(" ").Trim();
 
-    private static string FriendlyNameFor(StoredNode node)
+    internal static string FriendlyNameFor(StoredNode node)
     {
         if (!string.IsNullOrWhiteSpace(node.Label))
             return node.Label;
