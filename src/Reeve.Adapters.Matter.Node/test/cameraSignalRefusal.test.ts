@@ -129,15 +129,18 @@ describe('a signal from a camera whose offer is still being answered', () => {
     const { forwarded } = await installedEndpoint();
     const settle = offerInFlight(BigInt(THE_CAMERA));
 
-    await expect(
-      relaySignal(
-        'answer',
-        { webRtcSessionId: 5, sdp: 'v=0 from somebody else' },
-        invokedBy(A_BULB_ON_THE_SAME_FABRIC),
-        matterJsSessionCheck(THE_CAMERA, A_BULB_ON_THE_SAME_FABRIC),
-      ),
-    ).rejects.toThrow(/not found/);
-    settle();
+    try {
+      await expect(
+        relaySignal(
+          'answer',
+          { webRtcSessionId: 5, sdp: 'v=0 from somebody else' },
+          invokedBy(A_BULB_ON_THE_SAME_FABRIC),
+          matterJsSessionCheck(THE_CAMERA, A_BULB_ON_THE_SAME_FABRIC),
+        ),
+      ).rejects.toThrow(/not found/);
+    } finally {
+      settle();
+    }
 
     expect(forwarded).toEqual([]);
   });

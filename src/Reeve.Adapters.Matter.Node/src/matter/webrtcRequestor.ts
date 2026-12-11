@@ -255,6 +255,8 @@ export async function installWebRtcRequestor(options: {
   type Requestor = InstanceType<typeof WebRtcTransportRequestorServer>;
 
   class ObservedRequestor extends WebRtcTransportRequestorServer {
+    static override readonly lockOnInvoke = false;
+
     override async offer(request: Parameters<Requestor['offer']>[0]) {
       await relaySignal('offer', request, this, () => super.offer(request));
     }
