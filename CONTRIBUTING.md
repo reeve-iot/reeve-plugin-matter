@@ -129,8 +129,9 @@ A change that touches none of the lists, such as documentation, `CHANGELOG.md`, 
 A change to `ci.yml` runs every job. So does a run started by hand and every release: the Release workflow calls `ci.yml` on
 a tag, which the workflow treats as a full run, and its `ci` job grants the `changes` job the read permissions it needs. A push
 to `main` is compared with the last green run on `main`, so an area changed by a run that was replaced or failed is tested by
-the next one; with no usable green run every job runs. A job skipped by the filter reports success, so a skipped job
-satisfies a required check.
+the next one; with no usable green run every job runs. No ruleset requires a status check. A job skipped by the filter
+reports success, but a skipped matrix job reports one check under its unexpanded name, so a required check on a single leg
+such as `Test the adapter (amd64)` would never be reported.
 
 A job that starts reading a new place, such as a new folder, a root file or a file of another job's area, needs that place in
 its list in `ci.yml`. When unsure, add the path: an extra run costs minutes, a missed one lets a break through.
