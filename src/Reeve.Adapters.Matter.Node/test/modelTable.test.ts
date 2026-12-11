@@ -29,6 +29,19 @@ function everyEmittedAttribute(): { clusterId: number; attributeId: number; list
   );
 }
 
+function scaleProbe(unit: string | undefined) {
+  if (unit === '°C') return FieldValue.Celsius(1);
+  if (unit === '%') return FieldValue.Percent(1);
+  return undefined;
+}
+
+function baseTypeNames(clusterId: number, attributeId: number): string[] {
+  const element = modelAttribute(clusterId, attributeId) as unknown as { base?: { name: string; base?: unknown } };
+  const names: string[] = [];
+  for (let at = element.base as { name: string; base?: unknown } | undefined; at !== undefined; at = at.base as typeof at) names.push(at.name);
+  return names;
+}
+
 describe('model table content', () => {
   it('holds no octet string, struct, list of records or fabric-sensitive attribute', () => {
     const emitted = everyEmittedAttribute();
@@ -90,12 +103,11 @@ describe('model table content', () => {
     for (const [clusterId, cluster] of Object.entries(table.clusters)) {
       for (const [attributeId, entry] of Object.entries(cluster.attributes)) {
         if (entry.div === undefined || overridden.has(`${clusterId}/${entry.name}`)) continue;
-        const element = modelAttribute(Number(clusterId), Number(attributeId)) as unknown as { type?: string; base?: { name: string; base?: unknown } };
-        const names: string[] = [];
-        for (let at = element.base as { name: string; base?: unknown } | undefined; at !== undefined; at = at.base as typeof at) names.push(at.name);
-        const probe = entry.unit === '°C' ? FieldValue.Celsius(1) : entry.unit === '%' ? FieldValue.Percent(1) : undefined;
+        const probe = scaleProbe(entry.unit);
         if (probe === undefined) continue;
-        const scaled = names.map(name => FieldValue.numericValue(probe, name)).find(value => value !== undefined);
+        const scaled = baseTypeNames(Number(clusterId), Number(attributeId))
+          .map(name => FieldValue.numericValue(probe, name))
+          .find(value => value !== undefined);
         expect(entry.div, `${cluster.name}.${entry.name}`).toBe(scaled);
         checked++;
       }
