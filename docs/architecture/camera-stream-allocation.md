@@ -63,6 +63,10 @@ The reference delegate accepts a request only if the camera's own range contains
 
 `ProvideOffer` answers `RESOURCE_EXHAUSTED` when the provider cannot make another session. A session nobody is playing still occupies that table, and on a camera with one encoder it makes the camera useless to everybody. Ending a session on the camera (`matter.camera.end-session`) frees its encoder. A viewer refused with `RESOURCE_EXHAUSTED` is told the camera is busy, the one refusal a viewer can act on.
 
+## The camera's answer
+
+The camera answers on the controller's WebRTC requestor endpoint, which accepts `Answer`, `ICECandidates` and `End` only for a session it holds. The adapter registers the session from the `ProvideOffer` response, and a camera can send its `Answer` before that response has been handled. So while an offer to a camera is in flight, the camera's signals wait until the offer has either registered its session or failed. Only then is each one checked against the sessions held.
+
 ## Sound
 
 A session names streams, not tracks. `ProvideOffer` carries a `VideoStreamID` and an `AudioStreamID`, and a session that names only the first arrives as a picture and silence. Sound needs its own allocation, `AudioStreamAllocate` (cluster `0x0551`, command `0x00`), and an arriving viewer's allocation asks for it right after the picture. It is asked of a camera only when it publishes `MicrophoneCapabilities` (attribute `0x07`) and holds nothing in `AllocatedAudioStreams` (attribute `0x10`).
