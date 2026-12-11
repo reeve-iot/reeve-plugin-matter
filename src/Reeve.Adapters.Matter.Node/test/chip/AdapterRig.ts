@@ -55,6 +55,13 @@ function nodeIdOf(payloadJson: string): bigint {
   return BigInt(match[1]!);
 }
 
+export interface CommissionableDevice {
+  readonly qrPayload: string;
+  log(): string;
+}
+
+const DEVICE_LOG_TAIL_LINES = 80;
+
 export class AdapterRig {
   readonly frames: EmittedFrame[] = [];
   #sequence = 0;
@@ -86,12 +93,15 @@ export class AdapterRig {
     };
   }
 
-  async commission(setupPayload: string): Promise<Commissioned> {
+  async commission(device: CommissionableDevice): Promise<Commissioned> {
     const response = (await createCommissionHandler(() => this.controller)(
-      this.#command('matter.commission', { setupPayload, timeoutSeconds: 120 }),
+      this.#command('matter.commission', { setupPayload: device.qrPayload, timeoutSeconds: 120 }),
       new AbortController().signal,
     )) as HandlerResult;
-    if (!response.success) throw new Error(`commissioning failed: ${response.errorMessage}`);
+    if (!response.success) {
+      const tail = device.log().split('\n').slice(-DEVICE_LOG_TAIL_LINES).join('\n');
+      throw new Error(`commissioning failed: ${response.errorMessage}\nThe device's last ${DEVICE_LOG_TAIL_LINES} log lines:\n${tail}`);
+    }
     const { vendorId, productId, deviceTypeId } = JSON.parse(response.payloadJson!) as Omit<Commissioned, 'nodeId'>;
     return { nodeId: nodeIdOf(response.payloadJson!), vendorId, productId, deviceTypeId };
   }

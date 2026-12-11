@@ -57,7 +57,7 @@ beforeAll(async () => {
   });
   teardown.push({ what: `the CHIP device ${device.container}`, close: () => device.remove() });
   rig = await AdapterRig.start(teardown);
-  commissioned = await rig.commission(device.qrPayload);
+  commissioned = await rig.commission(device);
 });
 
 afterAll(async () => {

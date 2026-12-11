@@ -134,7 +134,7 @@ beforeAll(async () => {
   const device = await ChipDevice.start({ app: 'matter-water-heater-app', args: ['--enable-key', ENABLE_KEY] });
   teardown.push({ what: `the CHIP device ${device.container}`, close: () => device.remove() });
   rig = await AdapterRig.start(teardown);
-  commissioned = await rig.commission(device.qrPayload);
+  commissioned = await rig.commission(device);
   capture = new NodeCapture(rig, commissioned.nodeId);
   activity = await capture.activity();
   expect(valueOf(await rig.read(commissioned.nodeId, ROOT_ENDPOINT, GENERAL_DIAGNOSTICS, [TEST_EVENT_TRIGGERS_ENABLED]),

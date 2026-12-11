@@ -79,6 +79,21 @@ export function required(
     .map(requirement => Number(requirement.id));
 }
 
+export function requiredServersOf(deviceTypeId: number, activity: NodeActivity): number[] {
+  const deviceType = Matter.deviceTypes.find(candidate => candidate.id === deviceTypeId);
+  expect(deviceType, `the device type ${deviceTypeId} in the Matter specification model`).toBeDefined();
+  return required(deviceType!.name, 'serverCluster', activity);
+}
+
+const ACCESS_CONTROL = 0x001f;
+const ACL = 0x0000;
+const ACL_SUBJECTS = '3';
+
+export async function controllerNodeIds(rig: AdapterRig, nodeId: bigint): Promise<bigint[]> {
+  const entries = valueOf(await rig.read(nodeId, ROOT_ENDPOINT, ACCESS_CONTROL, [ACL]), ACL) as Record<string, unknown>[];
+  return entries.flatMap(entry => ((entry[ACL_SUBJECTS] as (bigint | number)[] | null) ?? []).map(BigInt));
+}
+
 export const definedBySpecification = (deviceTypeId: number): boolean =>
   Matter.deviceTypes.some(candidate => candidate.id === deviceTypeId);
 
