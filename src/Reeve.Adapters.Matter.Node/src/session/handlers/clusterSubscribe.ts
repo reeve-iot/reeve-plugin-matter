@@ -1,6 +1,6 @@
 import type { AdapterCommand, AdapterCommandResponse } from '@reeve-iot/workload-client';
 
-import type { ClusterEventReport, MatterController } from '../../matter/MatterController.js';
+import type { ClusterEventReport, ClusterSubscriptionSinks, MatterController } from '../../matter/MatterController.js';
 import {
   UINT16_MAX,
   UINT32_MAX,
@@ -179,53 +179,412 @@ export class SubscriptionRegistry {
   }
 }
 
+interface SubscribeRequest {
+  readonly correlationId: string;
+  readonly nodeId: bigint;
+  readonly endpointId: number;
+  readonly clusterId: number;
+  readonly attributeIds: readonly number[] | undefined;
+  readonly minIntervalFloorSeconds: number;
+  readonly maxIntervalCeilingSeconds: number;
+  readonly includeEvents: boolean;
+}
+
+interface SubscriptionOutcome {
+  subscriptionId: number;
+  maxIntervalSeconds: number;
+}
+
+type InFlightSubscribes = Map<
+  string,
+  {
+    promise: Promise<SubscriptionOutcome>;
+    ticket: { revision: number };
+  }
+>;
+
+interface SubscribeContext {
+  readonly deps: ClusterSubscribeDeps;
+  readonly registry: SubscriptionRegistry;
+  readonly inFlight: InFlightSubscribes;
+  readonly request: SubscribeRequest;
+  readonly scopeKey: string;
+  readonly joinKey: string;
+  readonly startedAt: number;
+}
+
+interface Ownership {
+  fail?: (reason: unknown) => void;
+  ticket?: { revision: number };
+}
+
+interface EstablishState {
+  established: { subscriptionId: number } | undefined;
+  readonly queued: (() => void)[];
+  readonly queuedEventAnswers: ((delivered: boolean) => void)[];
+}
+
+function parseSubscribeRequest(payloadJson: string | undefined): SubscribeRequest {
+  const payload = parsePayload(payloadJson);
+  const correlationId = readString(payload, 'correlationId');
+  const nodeId = readBigInt(payload, 'nodeId');
+  const endpointId = readUint(payload, 'endpointId', UINT16_MAX);
+  const clusterId = readUint(payload, 'clusterId', UINT32_MAX);
+  const attributeIds = readOptionalUintArray(payload, 'attributeIds', UINT32_MAX);
+  const minIntervalFloorSeconds = readOptionalUint(
+    payload,
+    'minIntervalFloorSeconds',
+    UINT16_MAX,
+    DEFAULT_MIN_INTERVAL_FLOOR_SECONDS,
+  );
+  const maxIntervalCeilingSeconds = readOptionalUint(
+    payload,
+    'maxIntervalCeilingSeconds',
+    UINT16_MAX,
+    DEFAULT_MAX_INTERVAL_CEILING_SECONDS,
+  );
+  const includeEvents = readOptionalBoolean(payload, 'includeEvents', DEFAULT_INCLUDE_EVENTS);
+  return {
+    correlationId,
+    nodeId,
+    endpointId,
+    clusterId,
+    attributeIds,
+    minIntervalFloorSeconds,
+    maxIntervalCeilingSeconds,
+    includeEvents,
+  };
+}
+
+function answerQueuedEvents(answers: readonly ((delivered: boolean) => void)[]): void {
+  for (const answer of answers) answer(false);
+}
+
+function subscribeSuccess(
+  request: SubscribeRequest,
+  subscriptionId: number,
+  startedAt: number,
+): AdapterCommandResponse {
+  const { correlationId, nodeId, endpointId, clusterId } = request;
+  return {
+    correlationId,
+    success: true,
+    payloadJson: encodeResponsePayload({
+      correlationId,
+      success: true,
+      nodeId,
+      endpointId,
+      clusterId,
+      subscriptionId,
+      durationMs: performance.now() - startedAt,
+    }),
+    durationMs: performance.now() - startedAt,
+  };
+}
+
+function emitJoinedEstablished(
+  ctx: SubscribeContext,
+  joinedTicket: { revision: number },
+  shared: SubscriptionOutcome,
+): void {
+  const { deps, registry, request, scopeKey } = ctx;
+  const { correlationId, nodeId, endpointId, clusterId } = request;
+  void Promise.resolve()
+    .then(async () => {
+      if (!registry.isCurrent(nodeId, scopeKey, joinedTicket)) return false;
+      return deps.emitData(
+        buildSubscriptionEstablishedPayload(
+          correlationId,
+          shared.subscriptionId,
+          nodeId,
+          endpointId,
+          clusterId,
+          shared.maxIntervalSeconds,
+          new Date().toISOString(),
+        ),
+        MatterDataKind.SubscriptionEstablished,
+      );
+    })
+    .catch(error => {
+      deps.log('warn', 'subscription-established frame could not be emitted for a joined subscribe', {
+        error: String(error),
+      });
+    });
+}
+
+async function joinInFlightSubscribe(
+  ctx: SubscribeContext,
+  joinable: { promise: Promise<SubscriptionOutcome>; ticket: { revision: number } },
+): Promise<AdapterCommandResponse> {
+  const { registry, request, scopeKey, startedAt } = ctx;
+  const shared = await joinable.promise;
+  if (!registry.isCurrent(request.nodeId, scopeKey, joinable.ticket)) {
+    throw new Error('subscription establish was superseded');
+  }
+  emitJoinedEstablished(ctx, joinable.ticket, shared);
+  return subscribeSuccess(request, shared.subscriptionId, startedAt);
+}
+
+function emitReportFrame(
+  ctx: SubscribeContext,
+  state: EstablishState,
+  report: { endpointId: number; clusterId: number; attributeId: number; value: unknown },
+): void {
+  const { deps, registry, request } = ctx;
+  const { correlationId, nodeId } = request;
+  const subscriptionId = state.established?.subscriptionId ?? 0;
+  void Promise.resolve()
+    .then(async () =>
+      deps.emitData(
+        {
+          correlationId,
+          subscriptionId,
+          nodeId,
+          endpointId: report.endpointId,
+          clusterId: report.clusterId,
+          attributeId: report.attributeId,
+          valueJson: encodeMatterValue(report.value as MatterValue),
+          timestamp: new Date().toISOString(),
+          seq: registry.nextReportSeq(),
+        },
+        MatterDataKind.ClusterSubscribeEvent,
+      ),
+    )
+    .then(delivered => {
+      if (!delivered) {
+        deps.log('warn', 'subscription report dropped: no live session', {
+          nodeId: String(nodeId),
+          clusterId: report.clusterId,
+          attributeId: report.attributeId,
+        });
+      }
+    })
+    .catch(error => {
+      deps.log('warn', 'subscription report could not be emitted', { error: String(error) });
+    });
+}
+
+function emitKeepAliveFrame(ctx: SubscribeContext, state: EstablishState): void {
+  const { deps, request } = ctx;
+  const { correlationId, nodeId, endpointId, clusterId } = request;
+  void Promise.resolve()
+    .then(async () =>
+      deps.emitData(
+        buildSubscriptionKeepAlivePayload(
+          correlationId,
+          state.established?.subscriptionId ?? 0,
+          nodeId,
+          endpointId,
+          clusterId,
+          new Date().toISOString(),
+        ),
+        MatterDataKind.SubscriptionKeepAlive,
+      ),
+    )
+    .then(delivered => {
+      if (!delivered) {
+        deps.log('warn', 'subscription keep-alive dropped: no live session', {
+          nodeId: String(nodeId),
+          clusterId,
+        });
+      }
+    })
+    .catch(error => {
+      deps.log('warn', 'subscription keep-alive could not be emitted', { error: String(error) });
+    });
+}
+
+function emitEventFrame(
+  ctx: SubscribeContext,
+  event: {
+    endpointId: number;
+    clusterId: number;
+    eventId: number;
+    eventNumber: bigint;
+    priority: number;
+    value: unknown;
+  },
+): Promise<boolean> {
+  const { deps, registry, request } = ctx;
+  const { nodeId } = request;
+  return Promise.resolve()
+    .then(async () =>
+      deps.emitData(
+        buildClusterEventPayload(nodeId, event, registry.nextEventSeq(), new Date().toISOString()),
+        MatterDataKind.ClusterEvent,
+      ),
+    )
+    .then(delivered => {
+      if (!delivered) {
+        deps.log('warn', 'cluster event dropped: no live session', {
+          nodeId: String(nodeId),
+          clusterId: event.clusterId,
+          eventId: event.eventId,
+        });
+      }
+      return delivered;
+    })
+    .catch(error => {
+      deps.log('warn', 'cluster event could not be emitted', { error: String(error) });
+      return false;
+    });
+}
+
+function subscriptionSinks(ctx: SubscribeContext, state: EstablishState): ClusterSubscriptionSinks {
+  const onReport: ClusterSubscriptionSinks['onReport'] = report => {
+    if (state.established === undefined) {
+      state.queued.push(() => emitReportFrame(ctx, state, report));
+      return;
+    }
+    emitReportFrame(ctx, state, report);
+  };
+  const onEvent = (event: ClusterEventReport): Promise<boolean> => {
+    if (state.established === undefined) {
+      return new Promise<boolean>(resolve => {
+        state.queuedEventAnswers.push(resolve);
+        state.queued.push(() => resolve(emitEventFrame(ctx, event)));
+      });
+    }
+    return emitEventFrame(ctx, event);
+  };
+  return {
+    onReport,
+    ...(ctx.request.includeEvents ? { onEvent } : {}),
+    onKeepAlive: () => emitKeepAliveFrame(ctx, state),
+  };
+}
+
+function emitFreshEstablished(ctx: SubscribeContext, subscription: SubscriptionOutcome): void {
+  const { deps, request } = ctx;
+  const { correlationId, nodeId, endpointId, clusterId } = request;
+  void Promise.resolve()
+    .then(async () => {
+      return deps.emitData(
+        buildSubscriptionEstablishedPayload(
+          correlationId,
+          subscription.subscriptionId,
+          nodeId,
+          endpointId,
+          clusterId,
+          subscription.maxIntervalSeconds,
+          new Date().toISOString(),
+        ),
+        MatterDataKind.SubscriptionEstablished,
+      );
+    })
+    .then(delivered => {
+      if (!delivered) {
+        deps.log('warn', 'subscription-established frame dropped: no live session', {
+          nodeId: String(nodeId),
+          clusterId,
+          grantedMaxIntervalSeconds: subscription.maxIntervalSeconds,
+        });
+      }
+    })
+    .catch(error => {
+      deps.log('warn', 'subscription-established frame could not be emitted', { error: String(error) });
+    });
+}
+
+function scheduleQueuedFlush(
+  ctx: SubscribeContext,
+  state: EstablishState,
+  registryTicket: { revision: number },
+): void {
+  const { deps, registry, request, scopeKey } = ctx;
+  const flush = state.queued.splice(0);
+  setImmediate(() => {
+    if (!registry.isCurrent(request.nodeId, scopeKey, registryTicket)) {
+      answerQueuedEvents(state.queuedEventAnswers);
+      return;
+    }
+    for (const send of flush) {
+      try {
+        send();
+      } catch (error) {
+        deps.log('warn', 'a primed subscription frame could not be built', {
+          error: String(error),
+        });
+      }
+    }
+  });
+}
+
+async function establishSubscribe(
+  ctx: SubscribeContext,
+  controller: MatterController,
+  ownership: Ownership,
+  queuedEventAnswers: ((delivered: boolean) => void)[],
+): Promise<AdapterCommandResponse> {
+  const { registry, inFlight, request, scopeKey, joinKey, startedAt } = ctx;
+  const { nodeId } = request;
+  const registryTicket = registry.reserve(nodeId, scopeKey);
+  ownership.ticket = registryTicket;
+
+  let settle!: (value: SubscriptionOutcome) => void;
+  const outcome = new Promise<SubscriptionOutcome>((resolve, reject) => {
+    settle = resolve;
+    ownership.fail = reject;
+  });
+  void outcome.catch(() => undefined);
+  inFlight.set(joinKey, { promise: outcome, ticket: registryTicket });
+
+  const state: EstablishState = { established: undefined, queued: [], queuedEventAnswers };
+  const subscription = await controller.subscribeCluster(
+    nodeId,
+    request.endpointId,
+    request.clusterId,
+    request.attributeIds,
+    request.minIntervalFloorSeconds,
+    request.maxIntervalCeilingSeconds,
+    subscriptionSinks(ctx, state),
+  );
+
+  state.established = subscription;
+  await registry.replace(nodeId, scopeKey, subscription, registryTicket);
+  if (!registry.isCurrent(nodeId, scopeKey, registryTicket)) {
+    answerQueuedEvents(queuedEventAnswers);
+    throw new Error('subscription establish was superseded');
+  }
+  settle({ subscriptionId: subscription.subscriptionId, maxIntervalSeconds: subscription.maxIntervalSeconds });
+
+  emitFreshEstablished(ctx, subscription);
+  if (state.queued.length > 0) scheduleQueuedFlush(ctx, state, registryTicket);
+  return subscribeSuccess(request, subscription.subscriptionId, startedAt);
+}
+
+function warnWhenNoRoute(deps: ClusterSubscribeDeps, controller: MatterController, request: SubscribeRequest): void {
+  if (controller.holdsNoRoute(request.nodeId) !== true) return;
+  deps.log('warn', 'subscribing to a node matter.js has no route to', {
+    nodeId: request.nodeId.toString(),
+    endpointId: request.endpointId,
+    clusterId: request.clusterId,
+    hint: 'the node is unreachable rather than asleep unless an address resolves shortly',
+  });
+}
+
+function joinKeyOf(request: SubscribeRequest, scopeKey: string): string {
+  const attributeTerm = request.attributeIds === undefined ? '*' : [...request.attributeIds].join(',');
+  return `${scopeKey}|${attributeTerm}|${request.minIntervalFloorSeconds}|${request.maxIntervalCeilingSeconds}|${request.includeEvents}`;
+}
+
 export function createClusterSubscribeHandler(
   deps: ClusterSubscribeDeps,
   registry: SubscriptionRegistry,
 ): MatterCommandHandler {
-  const inFlight = new Map<
-    string,
-    {
-      promise: Promise<{ subscriptionId: number; maxIntervalSeconds: number }>;
-      ticket: { revision: number };
-    }
-  >();
+  const inFlight: InFlightSubscribes = new Map();
 
   return async (command: AdapterCommand): Promise<AdapterCommandResponse> => {
     const startedAt = performance.now();
 
-    let correlationId: string;
-    let nodeId: bigint;
-    let endpointId: number;
-    let clusterId: number;
-    let attributeIds: readonly number[] | undefined;
-    let minIntervalFloorSeconds: number;
-    let maxIntervalCeilingSeconds: number;
-    let includeEvents: boolean;
+    let request: SubscribeRequest;
     try {
-      const payload = parsePayload(command.payloadJson);
-      correlationId = readString(payload, 'correlationId');
-      nodeId = readBigInt(payload, 'nodeId');
-      endpointId = readUint(payload, 'endpointId', UINT16_MAX);
-      clusterId = readUint(payload, 'clusterId', UINT32_MAX);
-      attributeIds = readOptionalUintArray(payload, 'attributeIds', UINT32_MAX);
-      minIntervalFloorSeconds = readOptionalUint(
-        payload,
-        'minIntervalFloorSeconds',
-        UINT16_MAX,
-        DEFAULT_MIN_INTERVAL_FLOOR_SECONDS,
-      );
-      maxIntervalCeilingSeconds = readOptionalUint(
-        payload,
-        'maxIntervalCeilingSeconds',
-        UINT16_MAX,
-        DEFAULT_MAX_INTERVAL_CEILING_SECONDS,
-      );
-      includeEvents = readOptionalBoolean(payload, 'includeEvents', DEFAULT_INCLUDE_EVENTS);
+      request = parseSubscribeRequest(command.payloadJson);
     } catch (error) {
       return invalidPayload(command, error, 'cluster.subscribe', startedAt);
     }
 
+    const { correlationId, nodeId, endpointId, clusterId, attributeIds } = request;
     const identity = { nodeId, endpointId, clusterId };
 
     const controller = deps.getController();
@@ -239,284 +598,27 @@ export function createClusterSubscribeHandler(
       );
     }
 
-    if (controller.holdsNoRoute(nodeId) === true) {
-      deps.log('warn', 'subscribing to a node matter.js has no route to', {
-        nodeId: nodeId.toString(),
-        endpointId,
-        clusterId,
-        hint: 'the node is unreachable rather than asleep unless an address resolves shortly',
-      });
-    }
+    warnWhenNoRoute(deps, controller, request);
 
     const scopeKey = SubscriptionRegistry.keyFor(nodeId, endpointId, clusterId, attributeIds);
-    const attributeTerm = attributeIds === undefined ? '*' : [...attributeIds].join(',');
-    const joinKey = `${scopeKey}|${attributeTerm}|${minIntervalFloorSeconds}|${maxIntervalCeilingSeconds}|${includeEvents}`;
+    const joinKey = joinKeyOf(request, scopeKey);
+    const ctx: SubscribeContext = { deps, registry, inFlight, request, scopeKey, joinKey, startedAt };
 
-    let owned: { fail: (reason: unknown) => void } | undefined;
-    let ownedTicket: { revision: number } | undefined;
+    const ownership: Ownership = {};
     const queuedEventAnswers: ((delivered: boolean) => void)[] = [];
 
     try {
       const joinable = inFlight.get(joinKey);
       if (joinable !== undefined && registry.isCurrent(nodeId, scopeKey, joinable.ticket)) {
-        const shared = await joinable.promise;
-        if (!registry.isCurrent(nodeId, scopeKey, joinable.ticket)) {
-          throw new Error('subscription establish was superseded');
-        }
-
-        void Promise.resolve()
-          .then(async () => {
-            if (!registry.isCurrent(nodeId, scopeKey, joinable.ticket)) return false;
-            return deps.emitData(
-              buildSubscriptionEstablishedPayload(
-                correlationId,
-                shared.subscriptionId,
-                nodeId,
-                endpointId,
-                clusterId,
-                shared.maxIntervalSeconds,
-                new Date().toISOString(),
-              ),
-              MatterDataKind.SubscriptionEstablished,
-            );
-          })
-          .catch(error => {
-            deps.log('warn', 'subscription-established frame could not be emitted for a joined subscribe', {
-              error: String(error),
-            });
-          });
-
-        return {
-          correlationId,
-          success: true,
-          payloadJson: encodeResponsePayload({
-            correlationId,
-            success: true,
-            ...identity,
-            subscriptionId: shared.subscriptionId,
-            durationMs: performance.now() - startedAt,
-          }),
-          durationMs: performance.now() - startedAt,
-        };
+        return await joinInFlightSubscribe(ctx, joinable);
       }
       if (joinable !== undefined) inFlight.delete(joinKey);
 
-      const registryTicket = registry.reserve(nodeId, scopeKey);
-      ownedTicket = registryTicket;
-
-      let settle!: (value: { subscriptionId: number; maxIntervalSeconds: number }) => void;
-      const outcome = new Promise<{ subscriptionId: number; maxIntervalSeconds: number }>(
-        (resolve, reject) => {
-          settle = resolve;
-          owned = { fail: reject };
-        },
-      );
-      void outcome.catch(() => undefined);
-      inFlight.set(joinKey, { promise: outcome, ticket: registryTicket });
-
-      let established: { subscriptionId: number } | undefined;
-      const queued: (() => void)[] = [];
-
-      const emitReport = (report: {
-        endpointId: number;
-        clusterId: number;
-        attributeId: number;
-        value: unknown;
-      }): void => {
-        const subscriptionId = established?.subscriptionId ?? 0;
-        void Promise.resolve()
-          .then(async () =>
-            deps.emitData(
-              {
-                correlationId,
-                subscriptionId,
-                nodeId,
-                endpointId: report.endpointId,
-                clusterId: report.clusterId,
-                attributeId: report.attributeId,
-                valueJson: encodeMatterValue(report.value as MatterValue),
-                timestamp: new Date().toISOString(),
-                seq: registry.nextReportSeq(),
-              },
-              MatterDataKind.ClusterSubscribeEvent,
-            ),
-          )
-          .then(delivered => {
-            if (!delivered) {
-              deps.log('warn', 'subscription report dropped: no live session', {
-                nodeId: String(nodeId),
-                clusterId: report.clusterId,
-                attributeId: report.attributeId,
-              });
-            }
-          })
-          .catch(error => {
-            deps.log('warn', 'subscription report could not be emitted', { error: String(error) });
-          });
-      };
-
-      const emitKeepAlive = (): void => {
-        void Promise.resolve()
-          .then(async () =>
-            deps.emitData(
-              buildSubscriptionKeepAlivePayload(
-                correlationId,
-                established?.subscriptionId ?? 0,
-                nodeId,
-                endpointId,
-                clusterId,
-                new Date().toISOString(),
-              ),
-              MatterDataKind.SubscriptionKeepAlive,
-            ),
-          )
-          .then(delivered => {
-            if (!delivered) {
-              deps.log('warn', 'subscription keep-alive dropped: no live session', {
-                nodeId: String(nodeId),
-                clusterId,
-              });
-            }
-          })
-          .catch(error => {
-            deps.log('warn', 'subscription keep-alive could not be emitted', { error: String(error) });
-          });
-      };
-
-      const emitEvent = (event: {
-        endpointId: number;
-        clusterId: number;
-        eventId: number;
-        eventNumber: bigint;
-        priority: number;
-        value: unknown;
-      }): Promise<boolean> => {
-        return Promise.resolve()
-          .then(async () =>
-            deps.emitData(
-              buildClusterEventPayload(nodeId, event, registry.nextEventSeq(), new Date().toISOString()),
-              MatterDataKind.ClusterEvent,
-            ),
-          )
-          .then(delivered => {
-            if (!delivered) {
-              deps.log('warn', 'cluster event dropped: no live session', {
-                nodeId: String(nodeId),
-                clusterId: event.clusterId,
-                eventId: event.eventId,
-              });
-            }
-            return delivered;
-          })
-          .catch(error => {
-            deps.log('warn', 'cluster event could not be emitted', { error: String(error) });
-            return false;
-          });
-      };
-
-      const subscription = await controller.subscribeCluster(
-        nodeId,
-        endpointId,
-        clusterId,
-        attributeIds,
-        minIntervalFloorSeconds,
-        maxIntervalCeilingSeconds,
-        {
-          onReport: report => {
-            if (established === undefined) {
-              queued.push(() => emitReport(report));
-              return;
-            }
-            emitReport(report);
-          },
-          ...(includeEvents
-            ? {
-                onEvent: (event: ClusterEventReport) => {
-                  if (established === undefined) {
-                    return new Promise<boolean>(resolve => {
-                      queuedEventAnswers.push(resolve);
-                      queued.push(() => resolve(emitEvent(event)));
-                    });
-                  }
-                  return emitEvent(event);
-                },
-              }
-            : {}),
-          onKeepAlive: emitKeepAlive,
-        },
-      );
-
-      established = subscription;
-      await registry.replace(nodeId, scopeKey, subscription, registryTicket);
-      if (!registry.isCurrent(nodeId, scopeKey, registryTicket)) {
-        for (const answer of queuedEventAnswers) answer(false);
-        throw new Error('subscription establish was superseded');
-      }
-      settle({ subscriptionId: subscription.subscriptionId, maxIntervalSeconds: subscription.maxIntervalSeconds });
-
-      void Promise.resolve()
-        .then(async () => {
-          return deps.emitData(
-            buildSubscriptionEstablishedPayload(
-              correlationId,
-              subscription.subscriptionId,
-              nodeId,
-              endpointId,
-              clusterId,
-              subscription.maxIntervalSeconds,
-              new Date().toISOString(),
-            ),
-            MatterDataKind.SubscriptionEstablished,
-          );
-        })
-        .then(delivered => {
-          if (!delivered) {
-            deps.log('warn', 'subscription-established frame dropped: no live session', {
-              nodeId: String(nodeId),
-              clusterId,
-              grantedMaxIntervalSeconds: subscription.maxIntervalSeconds,
-            });
-          }
-        })
-        .catch(error => {
-          deps.log('warn', 'subscription-established frame could not be emitted', { error: String(error) });
-        });
-
-      if (queued.length > 0) {
-        const flush = queued.splice(0);
-        setImmediate(() => {
-          if (!registry.isCurrent(nodeId, scopeKey, registryTicket)) {
-            for (const answer of queuedEventAnswers) answer(false);
-            return;
-          }
-          for (const send of flush) {
-            try {
-              send();
-            } catch (error) {
-              deps.log('warn', 'a primed subscription frame could not be built', {
-                error: String(error),
-              });
-            }
-          }
-        });
-      }
-
-      return {
-        correlationId,
-        success: true,
-        payloadJson: encodeResponsePayload({
-          correlationId,
-          success: true,
-          ...identity,
-          subscriptionId: subscription.subscriptionId,
-          durationMs: performance.now() - startedAt,
-        }),
-        durationMs: performance.now() - startedAt,
-      };
+      return await establishSubscribe(ctx, controller, ownership, queuedEventAnswers);
     } catch (error) {
-      for (const answer of queuedEventAnswers) answer(false);
-      owned?.fail(error);
-      if (ownedTicket !== undefined) registry.release(nodeId, scopeKey, ownedTicket);
+      answerQueuedEvents(queuedEventAnswers);
+      ownership.fail?.(error);
+      if (ownership.ticket !== undefined) registry.release(nodeId, scopeKey, ownership.ticket);
       return typedFailure(
         correlationId,
         { ...identity, subscriptionId: 0 },
@@ -525,7 +627,7 @@ export function createClusterSubscribeHandler(
         startedAt,
       );
     } finally {
-      if (owned !== undefined && inFlight.get(joinKey)?.ticket === ownedTicket) inFlight.delete(joinKey);
+      if (ownership.fail !== undefined && inFlight.get(joinKey)?.ticket === ownership.ticket) inFlight.delete(joinKey);
     }
   };
 }

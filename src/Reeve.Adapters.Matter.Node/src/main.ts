@@ -286,204 +286,332 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
     return bootstrapInFlight;
   }
 
+  async function openBootstrapStorage(): Promise<{
+    matterEnvironment: Environment;
+    storageManager: StorageManager;
+    kvStore: ReeveKvStore;
+  }> {
+    const [{ ReeveKvStore }, { createMatterEnvironment, ensureDclCertificateService, openMatterStorage }] = await Promise.all([
+      import('./storage/ReeveKvStorageDriver.js'),
+      import('./matter/environment.js'),
+    ]);
+
+    store ??= new ReeveKvStore({
+      rpc: kvRpc,
+      log,
+      onFatal: error => {
+        storageFatal = error;
+        publishHealth();
+        hooks.onStorageFatal?.(error);
+      },
+    });
+    const kvStore = store;
+
+    blobRoot = await usableBlobRoot(config.storagePath, log);
+
+    const matterEnvironment = createMatterEnvironment({
+      store: kvStore,
+      storagePath: blobRoot,
+      attestationMode: config.attestationMode,
+      logLevel: config.matterLogLevel,
+      ...(mdnsNetworkInterface === undefined ? {} : { mdnsNetworkInterface }),
+      log: (level, message, fields) => {
+        bleChannelWitness.observe(message);
+        log(level, message, fields);
+      },
+    });
+    bootstrapEnvironment = matterEnvironment;
+
+    const storageManager = await openMatterStorage(matterEnvironment);
+    bootstrapStorageManager = storageManager;
+    ensureDclCertificateService({ store: kvStore, storagePath: blobRoot, attestationMode: config.attestationMode, log });
+    return { matterEnvironment, storageManager, kvStore };
+  }
+
+  async function replaceBleCentral(
+    ble: typeof import('./matter/ble.js'),
+    matterEnvironment: Environment,
+  ): Promise<BleRadioKind | undefined> {
+    await ble.closeBleCentral(bleEnvironment).catch((error: unknown) =>
+      log('warn', 'the previous BLE central would not close; the retry may find the proxy busy', {
+        error: String(error),
+      }),
+    );
+    bleEnvironment = matterEnvironment;
+    return ble.installBleCentral({
+      environment: matterEnvironment,
+      radio: config.bleRadio,
+      log,
+      reportProxyStatus: status => {
+        latestBleProxyStatus = buildBleProxyLinkStatusPayload(status, new Date().toISOString());
+        void transportFactory.sendData(latestBleProxyStatus, MatterDataKind.BleProxyLinkStatus);
+      },
+    });
+  }
+
+  async function abandonBootstrapForShutdown(
+    ble: typeof import('./matter/ble.js'),
+    matterEnvironment: Environment,
+    storageManager: StorageManager,
+  ): Promise<void> {
+    await ble.closeBleCentral(matterEnvironment).catch((error: unknown) =>
+      log('warn', 'the BLE central installed during shutdown would not close', { error: String(error) }),
+    );
+    await Promise.resolve(storageManager.close()).catch(() => undefined);
+    bootstrapStorageManager = undefined;
+    bootstrapEnvironment = undefined;
+    await closeBootstrapEnvironment(matterEnvironment);
+  }
+
+  async function installOtaProviderOrDisable(node: ServerNode): Promise<void> {
+    const { installOtaProvider } = await import('./matter/softwareUpdate.js');
+    try {
+      otaProvider = await installOtaProvider({
+        node,
+        checkPolicy: config.softwareUpdateCheck,
+        log,
+      });
+    } catch (error) {
+      otaProvider = undefined;
+      log('warn', 'the OTA provider could not be installed; firmware updates are unavailable', {
+        storagePath: blobRoot,
+        error: String(error),
+      });
+    }
+  }
+
+  async function installCameraCallbackEndpoint(node: ServerNode): Promise<void> {
+    try {
+      const { installWebRtcRequestor, orderedSink } = await import('./matter/webrtcRequestor.js');
+      await installWebRtcRequestor({
+        node,
+        log,
+        onSignal: orderedSink(
+          async signal => {
+            await transportFactory.sendData(signal, MatterDataKind.CameraSignal);
+          },
+          error =>
+            log('warn', 'a camera signal could not be forwarded to the plugin', {
+              error: String(error),
+            }),
+        ),
+      });
+    } catch (error) {
+      log('warn', 'the camera callback endpoint could not be installed; live view is unavailable', {
+        error: String(error),
+      });
+    }
+  }
+
+  async function startPreparedNode(
+    matterEnvironment: Environment,
+    storageManager: StorageManager,
+    bleCentral: BleRadioKind | undefined,
+  ) {
+    const [
+      {
+        assertControllerIdentity,
+        createControllerNode,
+        narrowStoredPeerSubscriptions,
+        readControllerFabrics,
+        summariseFabrics,
+      },
+      { createMatterController },
+      { createReadPayloadCapture },
+    ] = await Promise.all([
+      import('./matter/controllerNode.js'),
+      import('./matter/MatterController.js'),
+      import('./matter/readPayloadCapture.js'),
+    ]);
+    const { createEventMarkStore } = await import('./matter/eventMarks.js');
+    const eventMarks = await createEventMarkStore(storageManager, log);
+    eventMarkStore = eventMarks;
+    const { recallInboundSessions, rememberInboundSessions, installInboundPostureReconciler } =
+      await import('./matter/inboundSessions.js');
+    const { WebRtcTransportProviderClient } = await import(
+      '@matter/node/behaviors/web-rtc-transport-provider'
+    );
+    const acceptsInboundSessions = await recallInboundSessions(storageManager, log);
+    const node = await createControllerNode({
+      environment: matterEnvironment,
+      port: config.controllerPort,
+      ble: bleCentral !== undefined,
+      acceptsInboundSessions,
+      log,
+    });
+    bootstrapNode = node;
+    await installOtaProviderOrDisable(node);
+    if (acceptsInboundSessions) await installCameraCallbackEndpoint(node);
+
+    await startControllerNode(node, narrowStoredPeerSubscriptions);
+    return {
+      node,
+      eventMarks,
+      acceptsInboundSessions,
+      assertControllerIdentity,
+      createMatterController,
+      createReadPayloadCapture,
+      readControllerFabrics,
+      summariseFabrics,
+      rememberInboundSessions,
+      installInboundPostureReconciler,
+      WebRtcTransportProviderClient,
+    };
+  }
+
+  function forwardIcdCheckIn(
+    buildIcdCheckinPayload: typeof import('./protocol/icdCheckinPayload.js').buildIcdCheckinPayload,
+    checkIn: Parameters<typeof buildIcdCheckinPayload>[0],
+  ): void {
+    void transportFactory
+      .sendData(
+        buildIcdCheckinPayload(checkIn, new Date().toISOString()),
+        MatterDataKind.IcdCheckin,
+      )
+      .then(delivered => {
+        if (!delivered) {
+          log('warn', 'ICD check-in dropped: no live session', { nodeId: String(checkIn.nodeId) });
+        }
+      })
+      .catch(error => log('warn', 'ICD check-in could not be emitted', { error: String(error) }));
+  }
+
+  async function unwindFailedControllerStart(node: ServerNode): Promise<void> {
+    stopIcdWatch?.();
+    stopIcdWatch = undefined;
+    inboundPosture?.dispose();
+    inboundPosture = undefined;
+    borderRouters?.close();
+    borderRouters = undefined;
+    await controller?.releasePeers();
+    controllerNode = undefined;
+    controller = undefined;
+    otaProvider = undefined;
+    await node.close().catch(() => undefined);
+    bootstrapNode = undefined;
+  }
+
+  async function connectController(
+    started: Awaited<ReturnType<typeof startPreparedNode>>,
+    matterEnvironment: Environment,
+    storageManager: StorageManager,
+    ble: typeof import('./matter/ble.js'),
+    bleCentral: BleRadioKind | undefined,
+  ): Promise<MatterController> {
+    const { node, eventMarks, acceptsInboundSessions } = started;
+    try {
+      await startBorderRouterBrowser(matterEnvironment);
+      const fabrics = await started.readControllerFabrics(node);
+      started.assertControllerIdentity(fabrics, log);
+      fabricIdentity = started.summariseFabrics(fabrics);
+
+      inboundPosture = await started.installInboundPostureReconciler({
+        peers: node.peers,
+        client: started.WebRtcTransportProviderClient,
+        accepting: acceptsInboundSessions,
+        remember: accepting =>
+          started.rememberInboundSessions(storageManager, accepting, async () => {
+            await store?.flush();
+          }, log),
+        onChanged: accepting => hooks.onInboundPostureChanged?.({ accepting }),
+        log,
+      });
+
+      controllerNode = node;
+      controller = started.createMatterController(
+        {
+          node,
+          log,
+          attestationMode: config.attestationMode,
+          eventMarks,
+          readPayloadCapture: started.createReadPayloadCapture({ enabled: config.captureReadPayloads }),
+          ...(bleCentral === undefined ? {} : { stopBleScan: () => ble.stopBleScan(matterEnvironment) }),
+          onFabricChanged: () => inboundPosture?.fabricChanged() ?? Promise.resolve(),
+        },
+        subscriptions,
+      );
+
+      const { buildIcdCheckinPayload } = await import('./protocol/icdCheckinPayload.js');
+      stopIcdWatch = controller.watchIcdCheckIns(checkIn => forwardIcdCheckIn(buildIcdCheckinPayload, checkIn));
+      return controller;
+    } catch (error) {
+      await unwindFailedControllerStart(node);
+      throw error;
+    }
+  }
+
+  async function closeFailedBootstrapBle(failedEnvironment: Environment): Promise<void> {
+    try {
+      const { closeBleCentral } = await import('./matter/ble.js');
+      await closeBleCentral(failedEnvironment);
+    } catch (closeError) {
+      log('warn', 'failed bootstrap BLE central would not close', { error: String(closeError) });
+    }
+    if (bleEnvironment === failedEnvironment) {
+      bleEnvironment = undefined;
+      bleRadio = undefined;
+      readBleRadioSnapshot = undefined;
+    }
+    if (borderRouters !== undefined) {
+      borderRouters.close();
+      borderRouters = undefined;
+    }
+    await closeBootstrapEnvironment(failedEnvironment);
+  }
+
+  async function releaseFailedBootstrap(): Promise<void> {
+    const failedEnvironment = bootstrapEnvironment;
+    const failedNode = bootstrapNode;
+    const failedStorageManager = bootstrapStorageManager;
+    bootstrapEnvironment = undefined;
+    bootstrapNode = undefined;
+    bootstrapStorageManager = undefined;
+    if (failedNode !== undefined) await failedNode.close().catch(() => undefined);
+    await eventMarkStore?.close?.().catch(() => undefined);
+    eventMarkStore = undefined;
+    if (failedStorageManager !== undefined) await Promise.resolve(failedStorageManager.close()).catch(() => undefined);
+    if (failedEnvironment !== undefined) await closeFailedBootstrapBle(failedEnvironment);
+  }
+
+  function retryStorageBootstrap(): void {
+    if (storageBootstrapped || storageFatal !== undefined) {
+      clearStorageRetry();
+      return;
+    }
+    void bootstrapStorage();
+  }
+
+  async function handleBootstrapFailure(error: unknown): Promise<void> {
+    await releaseFailedBootstrap();
+    storageLastError = error instanceof Error ? error.message : String(error);
+    log('warn', 'matter storage bootstrap failed; retrying', { error: String(error) });
+
+    if (error instanceof Error && error.name === 'ControllerIdentityError') {
+      storagePermanentError = error.message;
+      clearStorageRetry();
+    }
+
+    if (storagePermanentError === undefined && !shuttingDown && storageRetryTimer === undefined) {
+      storageRetryTimer = setInterval(retryStorageBootstrap, STORAGE_RETRY_INTERVAL_MS);
+      storageRetryTimer.unref();
+    }
+  }
+
   async function bootstrapStorageOnce(): Promise<void> {
     try {
-      const [{ ReeveKvStore }, { createMatterEnvironment, ensureDclCertificateService, openMatterStorage }] = await Promise.all([
-        import('./storage/ReeveKvStorageDriver.js'),
-        import('./matter/environment.js'),
-      ]);
+      const { matterEnvironment, storageManager, kvStore } = await openBootstrapStorage();
 
-      store ??= new ReeveKvStore({
-        rpc: kvRpc,
-        log,
-        onFatal: error => {
-          storageFatal = error;
-          publishHealth();
-          hooks.onStorageFatal?.(error);
-        },
-      });
-
-      blobRoot = await usableBlobRoot(config.storagePath, log);
-
-      const matterEnvironment = createMatterEnvironment({
-        store,
-        storagePath: blobRoot,
-        attestationMode: config.attestationMode,
-        logLevel: config.matterLogLevel,
-        ...(mdnsNetworkInterface === undefined ? {} : { mdnsNetworkInterface }),
-        log: (level, message, fields) => {
-          bleChannelWitness.observe(message);
-          log(level, message, fields);
-        },
-      });
-      bootstrapEnvironment = matterEnvironment;
-
-      const storageManager = await openMatterStorage(matterEnvironment);
-      bootstrapStorageManager = storageManager;
-      ensureDclCertificateService({ store, storagePath: blobRoot, attestationMode: config.attestationMode, log });
-
-      const { bleRadioSnapshot, closeBleCentral, installBleCentral, stopBleScan } = await import('./matter/ble.js');
-      await closeBleCentral(bleEnvironment).catch((error: unknown) =>
-        log('warn', 'the previous BLE central would not close; the retry may find the proxy busy', {
-          error: String(error),
-        }),
-      );
-      bleEnvironment = matterEnvironment;
-      const bleCentral = await installBleCentral({
-        environment: matterEnvironment,
-        radio: config.bleRadio,
-        log,
-        reportProxyStatus: status => {
-          latestBleProxyStatus = buildBleProxyLinkStatusPayload(status, new Date().toISOString());
-          void transportFactory.sendData(latestBleProxyStatus, MatterDataKind.BleProxyLinkStatus);
-        },
-      });
+      const ble = await import('./matter/ble.js');
+      const bleCentral = await replaceBleCentral(ble, matterEnvironment);
       if (shuttingDown) {
-        await closeBleCentral(matterEnvironment).catch((error: unknown) =>
-          log('warn', 'the BLE central installed during shutdown would not close', { error: String(error) }),
-        );
-        await Promise.resolve(storageManager.close()).catch(() => undefined);
-        bootstrapStorageManager = undefined;
-        bootstrapEnvironment = undefined;
-        await closeBootstrapEnvironment(matterEnvironment);
+        await abandonBootstrapForShutdown(ble, matterEnvironment, storageManager);
         return;
       }
       bleRadio = bleCentral;
-      readBleRadioSnapshot = () => bleRadioSnapshot(matterEnvironment, bleCentral);
+      readBleRadioSnapshot = () => ble.bleRadioSnapshot(matterEnvironment, bleCentral);
 
-      const [
-        {
-          assertControllerIdentity,
-          createControllerNode,
-          narrowStoredPeerSubscriptions,
-          readControllerFabrics,
-          summariseFabrics,
-        },
-        { createMatterController },
-        { createReadPayloadCapture },
-      ] = await Promise.all([
-        import('./matter/controllerNode.js'),
-        import('./matter/MatterController.js'),
-        import('./matter/readPayloadCapture.js'),
-      ]);
-      const { createEventMarkStore } = await import('./matter/eventMarks.js');
-      const eventMarks = await createEventMarkStore(storageManager, log);
-      eventMarkStore = eventMarks;
-      const { recallInboundSessions, rememberInboundSessions, installInboundPostureReconciler } =
-        await import('./matter/inboundSessions.js');
-      const { WebRtcTransportProviderClient } = await import(
-        '@matter/node/behaviors/web-rtc-transport-provider'
-      );
-      const acceptsInboundSessions = await recallInboundSessions(storageManager, log);
-      const node = await createControllerNode({
-        environment: matterEnvironment,
-        port: config.controllerPort,
-        ble: bleCentral !== undefined,
-        acceptsInboundSessions,
-        log,
-      });
-      bootstrapNode = node;
-      const { installOtaProvider } = await import('./matter/softwareUpdate.js');
-      try {
-        otaProvider = await installOtaProvider({
-          node,
-          checkPolicy: config.softwareUpdateCheck,
-          log,
-        });
-      } catch (error) {
-        otaProvider = undefined;
-        log('warn', 'the OTA provider could not be installed; firmware updates are unavailable', {
-          storagePath: blobRoot,
-          error: String(error),
-        });
-      }
-
-      if (acceptsInboundSessions) {
-        try {
-          const { installWebRtcRequestor, orderedSink } = await import('./matter/webrtcRequestor.js');
-          await installWebRtcRequestor({
-            node,
-            log,
-            onSignal: orderedSink(
-              async signal => {
-                await transportFactory.sendData(signal, MatterDataKind.CameraSignal);
-              },
-              error =>
-                log('warn', 'a camera signal could not be forwarded to the plugin', {
-                  error: String(error),
-                }),
-            ),
-          });
-        } catch (error) {
-          log('warn', 'the camera callback endpoint could not be installed; live view is unavailable', {
-            error: String(error),
-          });
-        }
-      }
-
-      await startControllerNode(node, narrowStoredPeerSubscriptions);
-
-      try {
-        await startBorderRouterBrowser(matterEnvironment);
-        const fabrics = await readControllerFabrics(node);
-        assertControllerIdentity(fabrics, log);
-        fabricIdentity = summariseFabrics(fabrics);
-
-        inboundPosture = await installInboundPostureReconciler({
-          peers: node.peers,
-          client: WebRtcTransportProviderClient,
-          accepting: acceptsInboundSessions,
-          remember: accepting =>
-            rememberInboundSessions(storageManager, accepting, async () => {
-              await store?.flush();
-            }, log),
-          onChanged: accepting => hooks.onInboundPostureChanged?.({ accepting }),
-          log,
-        });
-
-        controllerNode = node;
-        controller = createMatterController(
-          {
-            node,
-            log,
-            attestationMode: config.attestationMode,
-            eventMarks,
-            readPayloadCapture: createReadPayloadCapture({ enabled: config.captureReadPayloads }),
-            ...(bleCentral === undefined ? {} : { stopBleScan: () => stopBleScan(matterEnvironment) }),
-            onFabricChanged: () => inboundPosture?.fabricChanged() ?? Promise.resolve(),
-          },
-          subscriptions,
-        );
-
-        const { buildIcdCheckinPayload } = await import('./protocol/icdCheckinPayload.js');
-        stopIcdWatch = controller.watchIcdCheckIns(checkIn => {
-          void transportFactory
-            .sendData(
-              buildIcdCheckinPayload(checkIn, new Date().toISOString()),
-              MatterDataKind.IcdCheckin,
-            )
-            .then(delivered => {
-              if (!delivered) {
-                log('warn', 'ICD check-in dropped: no live session', { nodeId: String(checkIn.nodeId) });
-              }
-            })
-            .catch(error => log('warn', 'ICD check-in could not be emitted', { error: String(error) }));
-        });
-      } catch (error) {
-        stopIcdWatch?.();
-        stopIcdWatch = undefined;
-        inboundPosture?.dispose();
-        inboundPosture = undefined;
-        borderRouters?.close();
-        borderRouters = undefined;
-        await controller?.releasePeers();
-        controllerNode = undefined;
-        controller = undefined;
-        otaProvider = undefined;
-        await node.close().catch(() => undefined);
-        bootstrapNode = undefined;
-        throw error;
-      }
+      const started = await startPreparedNode(matterEnvironment, storageManager, bleCentral);
+      const readyController = await connectController(started, matterEnvironment, storageManager, ble, bleCentral);
 
       storageBootstrapped = true;
       controllerStorageManager = storageManager;
@@ -491,59 +619,14 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
       bootstrapEnvironment = undefined;
       bootstrapNode = undefined;
       log('info', 'matter storage and controller ready', {
-        generation: store.currentGeneration,
+        generation: kvStore.currentGeneration,
         globalFabricId: fabricIdentity?.globalId ?? 'none',
         fabrics: fabricIdentity?.fabrics ?? 0,
-        peers: controller.peerCount(),
+        peers: readyController.peerCount(),
       });
       announceStarted();
     } catch (error) {
-      const failedEnvironment = bootstrapEnvironment;
-      const failedNode = bootstrapNode;
-      const failedStorageManager = bootstrapStorageManager;
-      bootstrapEnvironment = undefined;
-      bootstrapNode = undefined;
-      bootstrapStorageManager = undefined;
-      if (failedNode !== undefined) await failedNode.close().catch(() => undefined);
-      await eventMarkStore?.close?.().catch(() => undefined);
-      eventMarkStore = undefined;
-      if (failedStorageManager !== undefined) await Promise.resolve(failedStorageManager.close()).catch(() => undefined);
-      if (failedEnvironment !== undefined) {
-        try {
-          const { closeBleCentral } = await import('./matter/ble.js');
-          await closeBleCentral(failedEnvironment);
-        } catch (closeError) {
-          log('warn', 'failed bootstrap BLE central would not close', { error: String(closeError) });
-        }
-        if (bleEnvironment === failedEnvironment) {
-          bleEnvironment = undefined;
-          bleRadio = undefined;
-          readBleRadioSnapshot = undefined;
-        }
-        if (borderRouters !== undefined) {
-          borderRouters.close();
-          borderRouters = undefined;
-        }
-        await closeBootstrapEnvironment(failedEnvironment);
-      }
-      storageLastError = error instanceof Error ? error.message : String(error);
-      log('warn', 'matter storage bootstrap failed; retrying', { error: String(error) });
-
-      if (error instanceof Error && error.name === 'ControllerIdentityError') {
-        storagePermanentError = error.message;
-        clearStorageRetry();
-      }
-
-      if (storagePermanentError === undefined && !shuttingDown && storageRetryTimer === undefined) {
-        storageRetryTimer = setInterval(() => {
-          if (storageBootstrapped || storageFatal !== undefined) {
-            clearStorageRetry();
-            return;
-          }
-          void bootstrapStorage();
-        }, STORAGE_RETRY_INTERVAL_MS);
-        storageRetryTimer.unref();
-      }
+      await handleBootstrapFailure(error);
     } finally {
       storageReadyResolve();
       publishHealth();
