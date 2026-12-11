@@ -26,6 +26,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ### Fixed
 
+- Live view starts on a camera with the Watermark or On-Screen Display feature. Its video stream allocation left out the
+  settings those features make mandatory, and the camera refused it with `INVALID_COMMAND`.
 - Live view starts on a camera that sends its `Answer` before the controller has handled the `ProvideOffer` response. The
   answer was refused as belonging to an unknown session, and the viewer never got a picture.
 

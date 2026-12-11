@@ -15,8 +15,11 @@ The request is built in `MatterCameraStreamAllocation.AllocateJson`.
 | `3` MaxFrameRate | 120, lowered so `pixels x fps` stays inside `MaxEncodedPixelRate` |
 | `6`, `7` Min/MaxBitRate | the chosen entry's `MinBitRate` on both bounds (for the full-sensor entry, the lowest its codec published) |
 | `8` KeyFrameInterval | 4000 ms |
+| `9` WatermarkEnabled | `false`, sent only when the cluster's `FeatureMap` has Watermark (bit 6) |
+| `10` OSDEnabled | `false`, sent only when the cluster's `FeatureMap` has On-Screen Display (bit 7) |
 
-Watermark and OSD fields are never sent.
+The two settings are mandatory with their feature and absent without it, and a camera answers a request that leaves out a
+mandatory one with `INVALID_COMMAND`. Live view asks for the picture without a watermark or on-screen display.
 
 ## When a viewer arrives at a camera holding nothing
 

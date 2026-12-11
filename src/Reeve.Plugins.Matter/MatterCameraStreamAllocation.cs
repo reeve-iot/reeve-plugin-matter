@@ -17,6 +17,9 @@ internal static class MatterCameraStreamAllocation
     internal const uint AttrVideoSensorParams = 2;
 
     internal const uint AttrViewport = 24;
+    internal const uint AttrFeatureMap = 0xFFFC;
+    internal const long FeatureWatermark = 1L << 6;
+    internal const long FeatureOnScreenDisplay = 1L << 7;
 
     internal const int StreamUsageLiveView = 3;
 
@@ -138,9 +141,12 @@ internal static class MatterCameraStreamAllocation
 
         var smallest = $"{{\"0\":{floor.Width},\"1\":{floor.Height}}}";
         var largest = $"{{\"0\":{point.Width},\"1\":{point.Height}}}";
+        var features = root is { } f && ReadNumber(f, AttrFeatureMap) is { } map ? (long)map : 0;
+        var watermark = (features & FeatureWatermark) != 0 ? ",\"9\":false" : "";
+        var onScreenDisplay = (features & FeatureOnScreenDisplay) != 0 ? ",\"10\":false" : "";
         return $"{{\"0\":{StreamUsageLiveView},\"1\":{point.Codec},\"2\":{minFrames},\"3\":{frameCeiling},"
             + $"\"4\":{smallest},\"5\":{largest},"
-            + $"\"6\":{point.MinBitRate},\"7\":{point.MinBitRate},\"8\":{KeyFrameIntervalMs}}}";
+            + $"\"6\":{point.MinBitRate},\"7\":{point.MinBitRate},\"8\":{KeyFrameIntervalMs}{watermark}{onScreenDisplay}}}";
     }
 
     internal static int? AllocatedStreamIdOf(string? responseJson)
