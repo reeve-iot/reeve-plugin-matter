@@ -87,6 +87,16 @@ export class AdapterRig {
   }
 
   async read(nodeId: bigint, endpointId: number, clusterId: number, attributeIds?: readonly number[]) {
+    const { attributeValuesJson } = await this.#read(nodeId, endpointId, clusterId, attributeIds);
+    return JSON.parse(attributeValuesJson) as Record<string, unknown>;
+  }
+
+  async readFailures(nodeId: bigint, endpointId: number, clusterId: number): Promise<Record<string, string>> {
+    const { attributeStatusesJson } = await this.#read(nodeId, endpointId, clusterId);
+    return attributeStatusesJson === undefined ? {} : (JSON.parse(attributeStatusesJson) as Record<string, string>);
+  }
+
+  async #read(nodeId: bigint, endpointId: number, clusterId: number, attributeIds?: readonly number[]) {
     const response = (await createClusterReadHandler(() => this.controller)(
       this.#command('matter.cluster.read', {
         nodeId,
@@ -99,8 +109,7 @@ export class AdapterRig {
     if (!response.success) {
       throw new Error(`read of ${endpointId}/0x${clusterId.toString(16)} failed: ${response.errorMessage}`);
     }
-    const { attributeValuesJson } = JSON.parse(response.payloadJson!) as { attributeValuesJson: string };
-    return JSON.parse(attributeValuesJson) as Record<string, unknown>;
+    return JSON.parse(response.payloadJson!) as { attributeValuesJson: string; attributeStatusesJson?: string };
   }
 
   async invoke(
@@ -117,7 +126,7 @@ export class AdapterRig {
         endpointId,
         clusterId,
         commandId,
-        commandJson: JSON.stringify(fields),
+        commandJson: wireJson(fields),
         ...(timedInvokeTimeoutMs === undefined ? {} : { timedInvokeTimeoutMs }),
       }),
       new AbortController().signal,

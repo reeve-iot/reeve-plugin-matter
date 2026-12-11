@@ -84,6 +84,15 @@ mode changes with their ChangeToMode statuses, Pause, Resume and GoHome, and, th
 charger and the Service Area progress of a run over two selected areas. The app sends the robot to its charger whenever the
 run mode returns to Idle and refuses a new run until it docks, so each test first settles it on the dock.
 
+`test/chip/airPurifier.chip.test.ts` drives `chip-air-purifier-app`, an Air Purifier composed of an air quality sensor, a
+temperature sensor, a humidity sensor and a thermostat: fan mode, percent and speed settings with the values the Fan Control
+cluster derives from each other, Step, and the HEPA filter's ResetCondition. `test/chip/waterHeater.chip.test.ts` drives
+`matter-water-heater-app`: its modes, Boost and CancelBoost with their events, and, through General Diagnostics
+TestEventTrigger with the enable key the suite starts the app with, a tank installed, heated and partly drawn off. Both
+suites read every attribute each cluster lists in its AttributeList. These examples answer FAILURE to some of those reads,
+on Identify and Thermostat, and the suites name the affected clusters as SDK deviations, as they do for a cluster the
+example omits or a value outside its constraint, so a test fails once the SDK fixes one and the entry can go.
+
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
 received for those endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no

@@ -15,6 +15,8 @@ const DESCRIPTOR_SERVER_LIST = 0x0001;
 const DESCRIPTOR_CLIENT_LIST = 0x0002;
 const DESCRIPTOR_PARTS_LIST = 0x0003;
 const DEVICE_TYPE_STRUCT_DEVICE_TYPE = '0';
+const ATTRIBUTE_LIST = 0xfffb;
+const LIST_GLOBALS = [0xfff8, 0xfff9, ATTRIBUTE_LIST];
 
 const ICD_MANAGEMENT = 0x0046;
 const NETWORK_COMMISSIONING = 0x0031;
@@ -97,6 +99,32 @@ export const isEvent = (endpointId: number, clusterId: number, eventId: number) 
 
 export const eventFields = (frame: EmittedFrame): Record<string, unknown> =>
   JSON.parse(frame.payload['payloadJson'] as string) as Record<string, unknown>;
+
+export async function unreadableAttributes(rig: AdapterRig, nodeId: bigint, tree: EndpointTree): Promise<string[]> {
+  const unreadable: string[] = [];
+  for (const [endpointId, descriptor] of tree) {
+    for (const clusterId of serversIn(descriptor)) {
+      const failures = await rig.readFailures(nodeId, endpointId, clusterId);
+      unreadable.push(...Object.keys(failures).map(attributeId => `${endpointId}/${clusterId}/${attributeId}`));
+    }
+  }
+  return unreadable;
+}
+
+export async function scalarAttributesOf(
+  rig: AdapterRig,
+  nodeId: bigint,
+  clustersByEndpoint: ReadonlyMap<number, readonly number[]>,
+): Promise<string[]> {
+  const names: string[] = [];
+  for (const [endpointId, clusters] of clustersByEndpoint) {
+    for (const clusterId of clusters) {
+      const listed = valueOf(await rig.read(nodeId, endpointId, clusterId, [ATTRIBUTE_LIST]), ATTRIBUTE_LIST) as number[];
+      names.push(...listed.filter(id => !LIST_GLOBALS.includes(id)).map(id => `${endpointId}/${clusterId}/${id}`));
+    }
+  }
+  return names;
+}
 
 const HOST_ATTRIBUTES = new Map<number, readonly number[]>([
   [NETWORK_COMMISSIONING, [NETWORKS, LAST_NETWORK_ID]],
