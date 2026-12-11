@@ -195,7 +195,7 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
         IReadOnlyList<StoredNode> nodes;
         try
         {
-            nodes = await host.LoadStoredNodesAsync(ct);
+            nodes = await host.LoadStoredNodesAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -207,9 +207,9 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
         foreach (var node in nodes)
             host.RehydrateStoredNode(node);
 
-        var (walked, finished) = await WalkNodesAsync(epoch, scope, nodes, ct);
+        var (walked, finished) = await WalkNodesAsync(epoch, scope, nodes, ct).ConfigureAwait(false);
         if (finished && host.SessionEpoch == epoch)
-            await SettleAsync(scope, nodes, observationEpoch, observationRevision);
+            await SettleAsync(scope, nodes, observationEpoch, observationRevision).ConfigureAwait(false);
 
         return walked;
     }
@@ -239,7 +239,7 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
             var probe = new ReEmitWalkProbe();
             _walkProbe.Value = probe;
 
-            await WalkNodeAsync(epoch, node, probe, ct);
+            await WalkNodeAsync(epoch, node, probe, ct).ConfigureAwait(false);
         }
 
         return (walked, true);
@@ -254,7 +254,7 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
 
         try
         {
-            await host.ReEmitStoredNodeAsync(node, ct);
+            await host.ReEmitStoredNodeAsync(node, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
