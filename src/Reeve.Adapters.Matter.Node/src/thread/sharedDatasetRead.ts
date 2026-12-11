@@ -71,27 +71,39 @@ export function sharingScopeOf(interfaces: HostInterfaces, mdnsInterface: string
   return { onLink, own, ...(mdnsInterface === undefined ? {} : { interfaceName: mdnsInterface }) };
 }
 
+interface RankedHost {
+  readonly host: string;
+  readonly rank: number;
+}
+
+function rankedIPv4(address: string): RankedHost | undefined {
+  const [a, b] = address.split('.').map(Number) as [number, number];
+  if (a === 0 || a === 127 || a >= 224 || (a === 169 && b === 254)) return undefined;
+  return { host: address, rank: 0 };
+}
+
+function rankedIPv6(address: string, scope: SharingScope): RankedHost | undefined {
+  const lower = address.toLowerCase();
+  const first = Number.parseInt(lower.split(':', 1)[0] || '0', 16);
+  if (lower === '::' || lower === '::1' || lower.startsWith('::ffff:') || (first & 0xff00) === 0xff00) return undefined;
+  if ((first & 0xffc0) !== 0xfe80) return { host: address, rank: 1 };
+  if (scope.interfaceName !== undefined) return { host: `${address}%${scope.interfaceName}`, rank: 2 };
+  return undefined;
+}
+
+function rankedHost(raw: string, scope: SharingScope): RankedHost | undefined {
+  const address = raw.split('%')[0]!;
+  const version = isIP(address);
+  if (version === 0 || scope.own.has(address)) return undefined;
+  if (!scope.onLink.some(cidr => cidr.family === (version === 4 ? 'IPv4' : 'IPv6') && cidr.contains(address))) return undefined;
+  return version === 4 ? rankedIPv4(address) : rankedIPv6(address, scope);
+}
+
 function reachableHost(addresses: readonly string[], scope: SharingScope): string | undefined {
-  const ranked: { host: string; rank: number }[] = [];
+  const ranked: RankedHost[] = [];
   for (const raw of addresses) {
-    const address = raw.split('%')[0]!;
-    const version = isIP(address);
-    if (version === 0 || scope.own.has(address)) continue;
-    if (!scope.onLink.some(cidr => cidr.family === (version === 4 ? 'IPv4' : 'IPv6') && cidr.contains(address))) continue;
-    if (version === 4) {
-      const [a, b] = address.split('.').map(Number) as [number, number];
-      if (a === 0 || a === 127 || a >= 224 || (a === 169 && b === 254)) continue;
-      ranked.push({ host: address, rank: 0 });
-      continue;
-    }
-    const lower = address.toLowerCase();
-    const first = Number.parseInt(lower.split(':', 1)[0] || '0', 16);
-    if (lower === '::' || lower === '::1' || lower.startsWith('::ffff:') || (first & 0xff00) === 0xff00) continue;
-    if ((first & 0xffc0) !== 0xfe80) {
-      ranked.push({ host: address, rank: 1 });
-    } else if (scope.interfaceName !== undefined) {
-      ranked.push({ host: `${address}%${scope.interfaceName}`, rank: 2 });
-    }
+    const candidate = rankedHost(raw, scope);
+    if (candidate !== undefined) ranked.push(candidate);
   }
   return ranked.toSorted((a, b) => a.rank - b.rank)[0]?.host;
 }

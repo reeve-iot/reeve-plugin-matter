@@ -24,6 +24,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 - Internal restructuring of the adapter, with no change in behaviour: the start-up sequence, the BLE proxy start,
   reconnecting, the key-value storage commit, the cluster subscribe handler and the commissioning handler run in smaller
   steps.
+- Internal restructuring of the adapter, with no change in behaviour: the value shaping, the TLV naming, the payload and
+  value JSON writers and the Thread dataset reader run in smaller steps.
 
 ## [2.1.4] - 2026-12-11
 
