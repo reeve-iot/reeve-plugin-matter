@@ -261,73 +261,89 @@ public sealed partial class MatterPlugin
         foreach (var source in _vendorPackSources)
         {
             if (source.Refusal is not null) continue;
-            var now = _timeProvider.GetUtcNow();
-            if (now - started >= VendorPackPassBudget)
-            {
-                _logger.LogWarning("[MatterPlugin:{InstanceId}] The vendor pack pass has used its {Minutes} minute "
-                    + "budget; the next tick carries on with what is still due.", _instanceId,
-                    VendorPackPassBudget.TotalMinutes);
-                outcomes?.Add($"{ShownUrl(source.Url)} and the sources after it: not asked, the pass used its "
-                    + $"{VendorPackPassBudget.TotalMinutes} minute budget");
+            if (!await FetchVendorPackSourceAsync(source, store, force, started, http, outcomes, ct).ConfigureAwait(false))
                 return;
-            }
-
-            var url = source.Url;
-            var pointer = await store.GetPointerAsync(url, ct).ConfigureAwait(false);
-            if (!IsDue(url, pointer, now, force))
-            {
-                outcomes?.Add($"{ShownUrl(url)}: not asked, it served something that is not a pack "
-                    + $"({ShownText(pointer?.LastError ?? "no detail", url)})");
-                continue;
-            }
-
-            if (http is null)
-            {
-                const string noEgress = "the http.outbound permission is not granted, so no pack can be fetched";
-                await RecordFetchErrorAsync(store, url, now, noEgress, VendorPackIssueLevel.Fetch, ct)
-                    .ConfigureAwait(false);
-                outcomes?.Add($"{ShownUrl(url)}: not asked, {noEgress}");
-                continue;
-            }
-
-            var result = await new VendorPackFetcher(http).FetchAsync(url, pointer?.ETag, ct).ConfigureAwait(false);
-            if (!await StillHoldsVendorPackLeaseAsync(ct).ConfigureAwait(false))
-            {
-                outcomes?.Add("the fetch lease moved to another replica during the pass, which carries on there");
-                return;
-            }
-
-            switch (result)
-            {
-                case VendorPackFetchResult.Fetched fetched:
-                    var hash = await store.PutBundleAsync(fetched.Bundle, ct).ConfigureAwait(false);
-                    if (!await StillHoldsVendorPackLeaseAsync(ct).ConfigureAwait(false)) return;
-                    var superseded = pointer?.BundleHash;
-                    await store.PutPointerAsync(new VendorPackPointer(url, hash, fetched.ETag, now, now, null), ct)
-                        .ConfigureAwait(false);
-                    _vendorPackCheckedAt[url] = now;
-                    await ReclaimSupersededBundleAsync(store, superseded, hash, ct).ConfigureAwait(false);
-                    foreach (var warning in fetched.Warnings)
-                        _logger.LogWarning("[MatterPlugin:{InstanceId}] Vendor pack {Url}: {Warning}",
-                            _instanceId, ShownUrl(url), ShownWarning(warning));
-                    if (_logger.IsEnabled(LogLevel.Information))
-                    {
-                        var shownUrl = ShownUrl(url);
-                        LogVendorPackFetched(_logger, _instanceId, shownUrl, hash[..12]);
-                    }
-                    outcomes?.Add($"{ShownUrl(url)}: fetched");
-                    break;
-                case VendorPackFetchResult.NotModified:
-                    _vendorPackCheckedAt[url] = now;
-                    await StampFetchedAsync(store, url, now, ct).ConfigureAwait(false);
-                    outcomes?.Add($"{ShownUrl(url)}: unchanged");
-                    break;
-                case VendorPackFetchResult.Failed failed:
-                    await RecordFetchErrorAsync(store, url, now, failed.Error, failed.Level, ct).ConfigureAwait(false);
-                    outcomes?.Add($"{ShownUrl(url)}: failed, {ShownText(failed.Error, url)}");
-                    break;
-            }
         }
+    }
+
+    private async Task<bool> FetchVendorPackSourceAsync(
+        VendorPackSource source, VendorPackStore store, bool force, DateTimeOffset started, HttpClient? http,
+        List<string>? outcomes, CancellationToken ct)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (now - started >= VendorPackPassBudget)
+        {
+            _logger.LogWarning("[MatterPlugin:{InstanceId}] The vendor pack pass has used its {Minutes} minute "
+                + "budget; the next tick carries on with what is still due.", _instanceId,
+                VendorPackPassBudget.TotalMinutes);
+            outcomes?.Add($"{ShownUrl(source.Url)} and the sources after it: not asked, the pass used its "
+                + $"{VendorPackPassBudget.TotalMinutes} minute budget");
+            return false;
+        }
+
+        var url = source.Url;
+        var pointer = await store.GetPointerAsync(url, ct).ConfigureAwait(false);
+        if (!IsDue(url, pointer, now, force))
+        {
+            outcomes?.Add($"{ShownUrl(url)}: not asked, it served something that is not a pack "
+                + $"({ShownText(pointer?.LastError ?? "no detail", url)})");
+            return true;
+        }
+
+        if (http is null)
+        {
+            const string noEgress = "the http.outbound permission is not granted, so no pack can be fetched";
+            await RecordFetchErrorAsync(store, url, now, noEgress, VendorPackIssueLevel.Fetch, ct)
+                .ConfigureAwait(false);
+            outcomes?.Add($"{ShownUrl(url)}: not asked, {noEgress}");
+            return true;
+        }
+
+        var result = await new VendorPackFetcher(http).FetchAsync(url, pointer?.ETag, ct).ConfigureAwait(false);
+        if (!await StillHoldsVendorPackLeaseAsync(ct).ConfigureAwait(false))
+        {
+            outcomes?.Add("the fetch lease moved to another replica during the pass, which carries on there");
+            return false;
+        }
+
+        return await RecordFetchResultAsync(result, store, url, pointer, now, outcomes, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> RecordFetchResultAsync(
+        VendorPackFetchResult result, VendorPackStore store, string url, VendorPackPointer? pointer,
+        DateTimeOffset now, List<string>? outcomes, CancellationToken ct)
+    {
+        switch (result)
+        {
+            case VendorPackFetchResult.Fetched fetched:
+                var hash = await store.PutBundleAsync(fetched.Bundle, ct).ConfigureAwait(false);
+                if (!await StillHoldsVendorPackLeaseAsync(ct).ConfigureAwait(false)) return false;
+                var superseded = pointer?.BundleHash;
+                await store.PutPointerAsync(new VendorPackPointer(url, hash, fetched.ETag, now, now, null), ct)
+                    .ConfigureAwait(false);
+                _vendorPackCheckedAt[url] = now;
+                await ReclaimSupersededBundleAsync(store, superseded, hash, ct).ConfigureAwait(false);
+                foreach (var warning in fetched.Warnings)
+                    _logger.LogWarning("[MatterPlugin:{InstanceId}] Vendor pack {Url}: {Warning}",
+                        _instanceId, ShownUrl(url), ShownWarning(warning));
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    var shownUrl = ShownUrl(url);
+                    LogVendorPackFetched(_logger, _instanceId, shownUrl, hash[..12]);
+                }
+                outcomes?.Add($"{ShownUrl(url)}: fetched");
+                break;
+            case VendorPackFetchResult.NotModified:
+                _vendorPackCheckedAt[url] = now;
+                await StampFetchedAsync(store, url, now, ct).ConfigureAwait(false);
+                outcomes?.Add($"{ShownUrl(url)}: unchanged");
+                break;
+            case VendorPackFetchResult.Failed failed:
+                await RecordFetchErrorAsync(store, url, now, failed.Error, failed.Level, ct).ConfigureAwait(false);
+                outcomes?.Add($"{ShownUrl(url)}: failed, {ShownText(failed.Error, url)}");
+                break;
+        }
+        return true;
     }
 
     private async Task ReclaimSupersededBundleAsync(
@@ -395,6 +411,29 @@ public sealed partial class MatterPlugin
         }
     }
 
+    private async Task RefuseOversizeVendorSchemaAsync(
+        MatterVendorSchemaLoadRequest request, string schemaHash, int frameBytes, CancellationToken ct)
+    {
+        var message = $"The schema frame is {frameBytes} bytes and the adapter accepts {VendorSchemaFrameCap}; "
+            + "it was not sent.";
+        var refused = new MatterVendorSchemaLoadResponse(request.CorrelationId, false, schemaHash, [], message);
+        _vendorSchemaStatus = refused;
+        HoldVendorSchemaLoadUntilRetry();
+        _logger.LogWarning("[MatterPlugin:{InstanceId}] {Message} Vendor commands fail until the packs change.",
+            _instanceId, message);
+        await PublishVendorSchemaStatusAsync(refused, ct).ConfigureAwait(false);
+    }
+
+    private async Task RefuseVendorSchemaAsync(MatterVendorSchemaLoadResponse response, CancellationToken ct)
+    {
+        HoldVendorSchemaLoadUntilRetry();
+        _logger.LogWarning("[MatterPlugin:{InstanceId}] The adapter refused the whole vendor schema load: "
+            + "{Message}. Vendor commands fail until the next pack change or the retry in {Minutes} minutes.",
+            _instanceId, ShownWarning(response.ErrorMessage ?? "no reason given"),
+            VendorSchemaRetry.TotalMinutes);
+        await PublishVendorSchemaStatusAsync(response, ct).ConfigureAwait(false);
+    }
+
     internal async Task PushVendorSchemaAsync(CancellationToken ct)
     {
         if (!_sessionReady) return;
@@ -408,67 +447,11 @@ public sealed partial class MatterPlugin
             return;
         }
 
-        try
-        {
-            await _vendorSchemaGate.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
-        {
-            return;
-        }
+        if (!await TryEnterVendorSchemaGateAsync(ct).ConfigureAwait(false)) return;
 
         try
         {
-            var epoch = Interlocked.Read(ref _vendorSchemaEpoch);
-            if (_loadedSchema is { } memo && memo.Epoch == epoch
-                && string.Equals(memo.Hash, snapshot.SchemaHash, StringComparison.Ordinal)) return;
-
-            var request = new MatterVendorSchemaLoadRequest(Guid.NewGuid(), snapshot.SchemaHash, snapshot.Schema);
-
-            var frameBytes = MatterAdapterSessionFrames.CommandFrameBytes(MatterAdapterSessionFrames.ToCommand(
-                MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad, request, Wire.MatterVendorSchemaLoadRequest,
-                request.CorrelationId));
-            if (frameBytes > VendorSchemaFrameCap)
-            {
-                var message = $"The schema frame is {frameBytes} bytes and the adapter accepts {VendorSchemaFrameCap}; "
-                    + "it was not sent.";
-                var refused = new MatterVendorSchemaLoadResponse(
-                    request.CorrelationId, false, snapshot.SchemaHash, [], message);
-                _vendorSchemaStatus = refused;
-                HoldVendorSchemaLoadUntilRetry();
-                _logger.LogWarning("[MatterPlugin:{InstanceId}] {Message} Vendor commands fail until the packs change.",
-                    _instanceId, message);
-                await PublishVendorSchemaStatusAsync(refused, ct).ConfigureAwait(false);
-                return;
-            }
-
-            var response = Bounded(await SendAdapterOpAsync(
-                MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad, request.CorrelationId, request, Wire.MatterVendorSchemaLoadRequest, Wire.MatterVendorSchemaLoadResponse,
-                VendorSchemaLoadTimeout, ct).ConfigureAwait(false));
-
-            if (!_sessionReady || ct.IsCancellationRequested) return;
-
-            _vendorSchemaStatus = response;
-            if (!response.Success)
-            {
-                HoldVendorSchemaLoadUntilRetry();
-                _logger.LogWarning("[MatterPlugin:{InstanceId}] The adapter refused the whole vendor schema load: "
-                    + "{Message}. Vendor commands fail until the next pack change or the retry in {Minutes} minutes.",
-                    _instanceId, ShownWarning(response.ErrorMessage ?? "no reason given"),
-                    VendorSchemaRetry.TotalMinutes);
-                await PublishVendorSchemaStatusAsync(response, ct).ConfigureAwait(false);
-                return;
-            }
-
-            _loadedSchema = new LoadedVendorSchema(snapshot.SchemaHash, epoch);
-            Interlocked.Exchange(ref _vendorSchemaRetryDueTicks, 0);
-
-            foreach (var rejected in response.Clusters.Where(c => c.Status != VendorSchemaStatuses.Loaded))
-                _logger.LogWarning("[MatterPlugin:{InstanceId}] The adapter rejected vendor cluster 0x{ClusterId:X8}: "
-                    + "{Message}. Its commands fail; the rest of the pack works.", _instanceId, rejected.Id,
-                    ShownWarning(rejected.Message ?? "no reason given"));
-
-            await PublishVendorSchemaStatusAsync(response, ct).ConfigureAwait(false);
+            await LoadVendorSchemaAsync(snapshot, ct).ConfigureAwait(false);
         }
         catch (MatterAdapterNotConnectedException ex)
         {
@@ -486,6 +469,60 @@ public sealed partial class MatterPlugin
             try { _vendorSchemaGate.Release(); }
             catch (ObjectDisposedException) { }
         }
+    }
+
+    private async Task<bool> TryEnterVendorSchemaGateAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _vendorSchemaGate.WaitAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private async Task LoadVendorSchemaAsync(VendorPackSnapshot snapshot, CancellationToken ct)
+    {
+        var epoch = Interlocked.Read(ref _vendorSchemaEpoch);
+        if (_loadedSchema is { } memo && memo.Epoch == epoch
+            && string.Equals(memo.Hash, snapshot.SchemaHash, StringComparison.Ordinal)) return;
+
+        var request = new MatterVendorSchemaLoadRequest(Guid.NewGuid(), snapshot.SchemaHash, snapshot.Schema);
+
+        var frameBytes = MatterAdapterSessionFrames.CommandFrameBytes(MatterAdapterSessionFrames.ToCommand(
+            MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad, request, Wire.MatterVendorSchemaLoadRequest,
+            request.CorrelationId));
+        if (frameBytes > VendorSchemaFrameCap)
+        {
+            await RefuseOversizeVendorSchemaAsync(request, snapshot.SchemaHash, frameBytes, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var response = Bounded(await SendAdapterOpAsync(
+            MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad, request.CorrelationId, request, Wire.MatterVendorSchemaLoadRequest, Wire.MatterVendorSchemaLoadResponse,
+            VendorSchemaLoadTimeout, ct).ConfigureAwait(false));
+
+        if (!_sessionReady || ct.IsCancellationRequested) return;
+
+        _vendorSchemaStatus = response;
+        if (!response.Success)
+        {
+            await RefuseVendorSchemaAsync(response, ct).ConfigureAwait(false);
+            return;
+        }
+
+        _loadedSchema = new LoadedVendorSchema(snapshot.SchemaHash, epoch);
+        Interlocked.Exchange(ref _vendorSchemaRetryDueTicks, 0);
+
+        foreach (var rejected in response.Clusters.Where(c => c.Status != VendorSchemaStatuses.Loaded))
+            _logger.LogWarning("[MatterPlugin:{InstanceId}] The adapter rejected vendor cluster 0x{ClusterId:X8}: "
+                + "{Message}. Its commands fail; the rest of the pack works.", _instanceId, rejected.Id,
+                ShownWarning(rejected.Message ?? "no reason given"));
+
+        await PublishVendorSchemaStatusAsync(response, ct).ConfigureAwait(false);
     }
 
     private void PushVendorSchemaInBackground(CancellationToken ct) =>

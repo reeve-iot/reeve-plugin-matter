@@ -60,6 +60,21 @@ public static class VendorBindingEngine
         var devices = structure.Select(e => OwnSource(node.NodeId, e)).OfType<string>()
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var silent = structure.Where(Unclassified).Select(e => e.EndpointId).Order().ToArray();
+        var candidates = BuildCandidates(node, pack, profile, present, devices, silent, issues);
+        var (fields, redirects, planned) = ClaimCandidates(node, pack, candidates, issues);
+
+        var matches = present
+            .Select(p => new VendorClusterMatch(p.Endpoint.EndpointId, p.Cluster.ClusterId, pack.Name, pack.Version,
+                pack.Hash, profile?.Name, planned.GetValueOrDefault((p.Endpoint.EndpointId, p.Cluster.ClusterId), [])))
+            .ToArray();
+        return new(snapshot.Generation, now, node.NodeId, fingerprint, fields, redirects, matches, issues);
+    }
+
+    private static List<Candidate> BuildCandidates(
+        StoredNode node, CompiledPack pack, CompiledProfile? profile,
+        List<(StoredEndpointStructure Endpoint, StoredManufacturerCluster Cluster)> present,
+        string[] devices, ushort[] silent, List<VendorPackIssue> issues)
+    {
         var candidates = new List<Candidate>();
         foreach (var (endpoint, cluster) in present)
         {
@@ -67,35 +82,55 @@ public static class VendorBindingEngine
                 ?? (devices.Length == 1 && silent.Length == 0 ? devices[0] : null);
             foreach (var binding in pack.Bindings.Where(b => b.ClusterId == cluster.ClusterId))
             {
-                var error = Refusal(endpoint, cluster, binding, target, devices.Length, silent);
-                CompiledTable? table = null;
-                if (error is null && binding.Table is { } name)
-                {
-                    if (profile is null) error = "no profile is selected for this device";
-                    else if (!profile.Tables.TryGetValue(name, out table) || table.IsEmpty)
-                        error = $"the {ManifestJson.Show(profile.Name)} profile has no {name} entries";
-                }
-
-                if (error is not null)
-                {
-                    issues.Add(new(VendorPackIssueLevel.Binding, pack.Name,
-                        $"node {node.NodeId} › ep{endpoint.EndpointId} › {binding.Canonical}", error));
-                    continue;
-                }
-
-                var clear = binding.Clear;
-                if (clear is not null && !cluster.AcceptedCommandIds.Contains(clear.CommandId))
-                {
-                    issues.Add(new(VendorPackIssueLevel.Binding, pack.Name,
-                        $"node {node.NodeId} › ep{endpoint.EndpointId} › {binding.Canonical}",
-                        $"the device does not accept {clear.CommandName}, so {binding.Canonical} is offered "
-                        + $"without {VendorPackManifestReader.ClearToken}"));
-                    clear = null;
-                }
-                candidates.Add(new Candidate(endpoint.EndpointId, cluster.ClusterId, binding, table, target!, clear));
+                var candidate = TryCandidate(node, pack, profile, endpoint, cluster, binding, target,
+                    devices.Length, silent, issues);
+                if (candidate is not null) candidates.Add(candidate);
             }
         }
+        return candidates;
+    }
 
+    private static Candidate? TryCandidate(
+        StoredNode node, CompiledPack pack, CompiledProfile? profile, StoredEndpointStructure endpoint,
+        StoredManufacturerCluster cluster, CompiledBinding binding, string? target, int deviceCount, ushort[] silent,
+        List<VendorPackIssue> issues)
+    {
+        var error = Refusal(endpoint, cluster, binding, target, deviceCount, silent);
+        CompiledTable? table = null;
+        if (error is null && binding.Table is { } name) error = TableRefusal(profile, name, out table);
+
+        if (error is not null)
+        {
+            issues.Add(new(VendorPackIssueLevel.Binding, pack.Name,
+                $"node {node.NodeId} › ep{endpoint.EndpointId} › {binding.Canonical}", error));
+            return null;
+        }
+
+        var clear = binding.Clear;
+        if (clear is not null && !cluster.AcceptedCommandIds.Contains(clear.CommandId))
+        {
+            issues.Add(new(VendorPackIssueLevel.Binding, pack.Name,
+                $"node {node.NodeId} › ep{endpoint.EndpointId} › {binding.Canonical}",
+                $"the device does not accept {clear.CommandName}, so {binding.Canonical} is offered "
+                + $"without {VendorPackManifestReader.ClearToken}"));
+            clear = null;
+        }
+        return new Candidate(endpoint.EndpointId, cluster.ClusterId, binding, table, target!, clear);
+    }
+
+    private static string? TableRefusal(CompiledProfile? profile, string name, out CompiledTable? table)
+    {
+        table = null;
+        if (profile is null) return "no profile is selected for this device";
+        if (!profile.Tables.TryGetValue(name, out table) || table.IsEmpty)
+            return $"the {ManifestJson.Show(profile.Name)} profile has no {name} entries";
+        return null;
+    }
+
+    private static (List<PlannedField> Fields, Dictionary<(ushort EndpointId, uint ClusterId), string> Redirects,
+        Dictionary<(ushort Endpoint, uint Cluster), List<string>> Planned) ClaimCandidates(
+        StoredNode node, CompiledPack pack, List<Candidate> candidates, List<VendorPackIssue> issues)
+    {
         var fields = new List<PlannedField>();
         var redirects = new Dictionary<(ushort EndpointId, uint ClusterId), string>();
         var planned = new Dictionary<(ushort Endpoint, uint Cluster), List<string>>();
@@ -120,12 +155,7 @@ public static class VendorBindingEngine
             if (!string.Equals(chosen.Target, own, StringComparison.Ordinal))
                 redirects[(chosen.EndpointId, chosen.ClusterId)] = chosen.Target;
         }
-
-        var matches = present
-            .Select(p => new VendorClusterMatch(p.Endpoint.EndpointId, p.Cluster.ClusterId, pack.Name, pack.Version,
-                pack.Hash, profile?.Name, planned.GetValueOrDefault((p.Endpoint.EndpointId, p.Cluster.ClusterId), [])))
-            .ToArray();
-        return new(snapshot.Generation, now, node.NodeId, fingerprint, fields, redirects, matches, issues);
+        return (fields, redirects, planned);
     }
 
     public static TypedDiscoveredDevice Decorate(
@@ -160,44 +190,56 @@ public static class VendorBindingEngine
         Action<VendorPackIssue> onIssue)
     {
         var result = device;
-        foreach (var field in fields)
-        {
-            var slot = field.Binding.Slot;
-            if (field.Binding.StateAttributeId is not { } attributeId || !slot.StateType.IsInstanceOfType(result))
-                continue;
-            if (slot.StateProperty.GetValue(result) is not null) continue;
-            if (slot.Kind == CanonicalSlotKind.Toggle)
-            {
-                var cluster = snapshot.GetValueOrDefault(field.Binding.ClusterId);
-                if (!HasAttribute(cluster, attributeId)) continue;
-                var on = ReadBoolean(cluster, attributeId);
-                if (on is null)
-                    onIssue(RuntimeState(field, device, "the device's value for this switch is neither on nor off"));
-                result = CanonicalSlots.With(result, slot.StateProperty, on);
-                continue;
-            }
-            if (ReadInteger(snapshot.GetValueOrDefault(field.Binding.ClusterId), attributeId) is not { } raw) continue;
-
-            object? value;
-            if (field.Table is { } table)
-            {
-                value = table.TokenFor(raw)
-                    ?? (field.Clear is { } clear && clear.States.Contains(raw)
-                        ? VendorPackManifestReader.ClearToken
-                        : null);
-                if (value is null)
-                    onIssue(RuntimeState(field, device, $"device value {raw} is not one this device's list names"));
-            }
-            else
-            {
-                var property = slot.StateProperty.PropertyType;
-                value = Convert.ChangeType(field.Binding.Scale!.ToCanonical(raw),
-                    Nullable.GetUnderlyingType(property) ?? property, CultureInfo.InvariantCulture);
-            }
-
-            result = CanonicalSlots.With(result, slot.StateProperty, value);
-        }
+        foreach (var field in fields) result = ApplyField(result, device, snapshot, field, onIssue);
         return result;
+    }
+
+    private static CanonicalDevice ApplyField(
+        CanonicalDevice result, CanonicalDevice device, IReadOnlyDictionary<uint, string> snapshot, PlannedField field,
+        Action<VendorPackIssue> onIssue)
+    {
+        var slot = field.Binding.Slot;
+        if (field.Binding.StateAttributeId is not { } attributeId || !slot.StateType.IsInstanceOfType(result))
+            return result;
+        if (slot.StateProperty.GetValue(result) is not null) return result;
+        if (slot.Kind == CanonicalSlotKind.Toggle) return ApplyToggle(result, device, snapshot, field, attributeId, onIssue);
+        if (ReadInteger(snapshot.GetValueOrDefault(field.Binding.ClusterId), attributeId) is not { } raw) return result;
+
+        var value = field.Table is { } table
+            ? TableStateValue(field, table, raw, device, onIssue)
+            : ScaledStateValue(field, raw);
+        return CanonicalSlots.With(result, slot.StateProperty, value);
+    }
+
+    private static CanonicalDevice ApplyToggle(
+        CanonicalDevice result, CanonicalDevice device, IReadOnlyDictionary<uint, string> snapshot, PlannedField field,
+        uint attributeId, Action<VendorPackIssue> onIssue)
+    {
+        var cluster = snapshot.GetValueOrDefault(field.Binding.ClusterId);
+        if (!HasAttribute(cluster, attributeId)) return result;
+        var on = ReadBoolean(cluster, attributeId);
+        if (on is null)
+            onIssue(RuntimeState(field, device, "the device's value for this switch is neither on nor off"));
+        return CanonicalSlots.With(result, field.Binding.Slot.StateProperty, on);
+    }
+
+    private static object? TableStateValue(
+        PlannedField field, CompiledTable table, long raw, CanonicalDevice device, Action<VendorPackIssue> onIssue)
+    {
+        object? value = table.TokenFor(raw)
+            ?? (field.Clear is { } clear && clear.States.Contains(raw)
+                ? VendorPackManifestReader.ClearToken
+                : null);
+        if (value is null)
+            onIssue(RuntimeState(field, device, $"device value {raw} is not one this device's list names"));
+        return value;
+    }
+
+    private static object ScaledStateValue(PlannedField field, long raw)
+    {
+        var property = field.Binding.Slot.StateProperty.PropertyType;
+        return Convert.ChangeType(field.Binding.Scale!.ToCanonical(raw),
+            Nullable.GetUnderlyingType(property) ?? property, CultureInfo.InvariantCulture);
     }
 
     private static VendorPackIssue RuntimeState(PlannedField field, CanonicalDevice device, string message) =>
@@ -317,24 +359,31 @@ public static class VendorBindingEngine
 
     private static string? Refusal(
         StoredEndpointStructure endpoint, StoredManufacturerCluster cluster, CompiledBinding binding, string? target,
-        int devices, ushort[] silent) =>
-        target is null
-            ? devices > 1
-                ? $"the cluster sits on an endpoint without a device, and the node has {devices} devices, "
-                    + "so there is no single one to attach it to"
-                : silent.Length > 0
-                    ? "the cluster sits on an endpoint without a device, and "
-                        + $"{string.Join(" and ", silent.Select(e => $"ep{e}"))} did not answer, so the node's "
-                        + "device endpoints are not known"
-                    : "the cluster sits on an endpoint without a device, and the node has no device endpoint to "
-                        + "attach it to"
-            : !endpoint.ServerList.Contains(binding.ClusterId) ? "the endpoint does not list the cluster"
-            : Unanswered(cluster)
-                ? "the cluster did not answer when the node was interviewed, so what it supports is not known"
-            : !cluster.AcceptedCommandIds.Contains(binding.CommandId) ? $"the device does not accept {binding.CommandName}"
-            : binding.StateAttributeId is { } id && !cluster.AttributeIds.Contains(id)
-                ? "the device does not report the state attribute"
-                : null;
+        int devices, ushort[] silent)
+    {
+        if (target is null) return NoTargetRefusal(devices, silent);
+        if (!endpoint.ServerList.Contains(binding.ClusterId)) return "the endpoint does not list the cluster";
+        if (Unanswered(cluster))
+            return "the cluster did not answer when the node was interviewed, so what it supports is not known";
+        if (!cluster.AcceptedCommandIds.Contains(binding.CommandId))
+            return $"the device does not accept {binding.CommandName}";
+        if (binding.StateAttributeId is { } id && !cluster.AttributeIds.Contains(id))
+            return "the device does not report the state attribute";
+        return null;
+    }
+
+    private static string NoTargetRefusal(int devices, ushort[] silent)
+    {
+        if (devices > 1)
+            return $"the cluster sits on an endpoint without a device, and the node has {devices} devices, "
+                + "so there is no single one to attach it to";
+        if (silent.Length > 0)
+            return "the cluster sits on an endpoint without a device, and "
+                + $"{string.Join(" and ", silent.Select(e => $"ep{e}"))} did not answer, so the node's "
+                + "device endpoints are not known";
+        return "the cluster sits on an endpoint without a device, and the node has no device endpoint to "
+            + "attach it to";
+    }
 
     private static CompiledProfile? SelectProfile(
         CompiledPack pack, List<(StoredEndpointStructure Endpoint, StoredManufacturerCluster Cluster)> present,

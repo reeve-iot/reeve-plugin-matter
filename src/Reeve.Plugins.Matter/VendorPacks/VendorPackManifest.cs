@@ -143,29 +143,9 @@ public static partial class VendorPackManifestReader
         List<string> sku = element.TryGetProperty("sku", out var s)
             ? Items(s, skuAt, 0, int.MaxValue).Select((e, i) => Text(e, skuAt.Item(i), null)).ToList()
             : [];
-        var tables = new Dictionary<string, IReadOnlyList<KeyValuePair<string, long[]>>>(StringComparer.Ordinal);
-        var tablesAt = at.Key("tables");
-        if (element.TryGetProperty("tables", out var t))
-        {
-            foreach (var table in Members(t, tablesAt, IdentifierPattern(), IdentifierLength))
-            {
-                var tableAt = tablesAt.Key(table.Name);
-                var rows = new List<KeyValuePair<string, long[]>>();
-                foreach (var row in Members(table.Value, tableAt, TokenPattern(), TokenLength))
-                {
-                    if (row.Name == ClearToken)
-                        throw Fail(tableAt, $"'{ClearToken}' is reserved: a binding declares it with clear");
-                    if (rows.Count == MaxTableEntries)
-                        throw Fail(tableAt, $"expected at most {MaxTableEntries} entries");
-                    var rowAt = tableAt.Key(row.Name);
-                    long[] values = row.Value.ValueKind == JsonValueKind.Array
-                        ? Items(row.Value, rowAt, 1, MaxTableRowValues).Select((e, i) => Integer(e, rowAt.Item(i), -MaxSafeInteger, MaxSafeInteger)).ToArray()
-                        : [Integer(row.Value, rowAt, -MaxSafeInteger, MaxSafeInteger)];
-                    rows.Add(new(row.Name, values));
-                }
-                tables[table.Name] = rows;
-            }
-        }
+        var tables = element.TryGetProperty("tables", out var t)
+            ? ReadTables(t, at.Key("tables"))
+            : new Dictionary<string, IReadOnlyList<KeyValuePair<string, long[]>>>(StringComparer.Ordinal);
         var labels = new Dictionary<string, string>(StringComparer.Ordinal);
         var labelsAt = at.Key("labels");
         if (element.TryGetProperty("labels", out var l))
@@ -174,6 +154,34 @@ public static partial class VendorPackManifestReader
         return new VendorPackProfile(
             Text(element.GetProperty(NameKey), at.Key(NameKey), null, DisplayLength), sku, tables, labels);
     }
+
+    private static Dictionary<string, IReadOnlyList<KeyValuePair<string, long[]>>> ReadTables(
+        JsonElement element, ManifestPath tablesAt)
+    {
+        var tables = new Dictionary<string, IReadOnlyList<KeyValuePair<string, long[]>>>(StringComparer.Ordinal);
+        foreach (var table in Members(element, tablesAt, IdentifierPattern(), IdentifierLength))
+            tables[table.Name] = ReadTableRows(table.Value, tablesAt.Key(table.Name));
+        return tables;
+    }
+
+    private static List<KeyValuePair<string, long[]>> ReadTableRows(JsonElement element, ManifestPath tableAt)
+    {
+        var rows = new List<KeyValuePair<string, long[]>>();
+        foreach (var row in Members(element, tableAt, TokenPattern(), TokenLength))
+        {
+            if (row.Name == ClearToken)
+                throw Fail(tableAt, $"'{ClearToken}' is reserved: a binding declares it with clear");
+            if (rows.Count == MaxTableEntries)
+                throw Fail(tableAt, $"expected at most {MaxTableEntries} entries");
+            rows.Add(new(row.Name, IntegerOrList(row.Value, tableAt.Key(row.Name))));
+        }
+        return rows;
+    }
+
+    private static long[] IntegerOrList(JsonElement element, ManifestPath at) =>
+        element.ValueKind == JsonValueKind.Array
+            ? Items(element, at, 1, MaxTableRowValues).Select((e, i) => Integer(e, at.Item(i), -MaxSafeInteger, MaxSafeInteger)).ToArray()
+            : [Integer(element, at, -MaxSafeInteger, MaxSafeInteger)];
 
     private static VendorPackBinding ReadBinding(JsonElement element, ManifestPath at)
     {
@@ -215,11 +223,7 @@ public static partial class VendorPackManifestReader
             long[] states = [];
             if (cl.TryGetProperty(StateKey, out var cs))
             {
-                var stateAt = clearAt.Key(StateKey);
-                states = cs.ValueKind == JsonValueKind.Array
-                    ? Items(cs, stateAt, 1, MaxTableRowValues)
-                        .Select((e, i) => Integer(e, stateAt.Item(i), -MaxSafeInteger, MaxSafeInteger)).ToArray()
-                    : [Integer(cs, stateAt, -MaxSafeInteger, MaxSafeInteger)];
+                states = IntegerOrList(cs, clearAt.Key(StateKey));
             }
             clear = new VendorPackClear(
                 Text(cl.GetProperty(CommandKey), clearAt.Key(CommandKey), IdentifierPattern()), clearFields, states);

@@ -121,17 +121,23 @@ public static partial class VendorPackCompiler
             foreach (var cluster in ZapParser.Parse(manifest.Name, file, xml, issues.Parsed, budget).Clusters)
             {
                 var locator = $"{file} › {cluster.Name}";
-                string? error = cluster.ManufacturerCode != manifest.VendorId
-                    ? $"belongs to vendor 0x{cluster.ManufacturerCode:X4}, not this pack's 0x{manifest.VendorId:X4}"
-                    : clusters.TryGetValue(cluster.Id, out var first) ? $"0x{cluster.Id:X8} is already defined in {first.File}"
-                    : clusters.Values.FirstOrDefault(c => c.Name == cluster.Name) is { } named
-                        ? $"the name {cluster.Name} is already taken in {named.File}"
-                    : null;
+                var error = ClusterRejection(cluster, manifest, clusters);
                 if (error is null) clusters[cluster.Id] = cluster;
                 else issues.Add(new(VendorPackIssueLevel.Cluster, manifest.Name, locator, error));
             }
         }
         return clusters;
+    }
+
+    private static string? ClusterRejection(
+        ZapCluster cluster, VendorPackManifest manifest, SortedDictionary<uint, ZapCluster> clusters)
+    {
+        if (cluster.ManufacturerCode != manifest.VendorId)
+            return $"belongs to vendor 0x{cluster.ManufacturerCode:X4}, not this pack's 0x{manifest.VendorId:X4}";
+        if (clusters.TryGetValue(cluster.Id, out var first)) return $"0x{cluster.Id:X8} is already defined in {first.File}";
+        if (clusters.Values.FirstOrDefault(c => c.Name == cluster.Name) is { } named)
+            return $"the name {cluster.Name} is already taken in {named.File}";
+        return null;
     }
 
     private sealed record ProfileSelection(
@@ -228,16 +234,7 @@ public static partial class VendorPackCompiler
                 return $"{command.Name} has no field named {name}";
             if (template.ValueKind == JsonValueKind.String && template.GetString() == ValueToken)
             {
-                if (slot.Kind == CanonicalSlotKind.Toggle)
-                {
-                    if (!IsBoolean(field.Type))
-                        return $"{command.Name}.{name} is {Describe(field.Type)}; {binding.Canonical} is on or off "
-                            + "and fills a boolean field";
-                }
-                else if (IntegerRange(field.Type) is null)
-                {
-                    return $"{command.Name}.{name} is {Describe(field.Type)}; $value can only fill an integer field";
-                }
+                if (ValueFieldRefusal(binding, slot, command, name, field) is { } valueError) return valueError;
                 valueSlots++;
                 valueType = field.Type;
                 fields.Add(new CompiledField(field.Id, field.Type, null));
@@ -256,6 +253,19 @@ public static partial class VendorPackCompiler
         if (command.Fields.FirstOrDefault(f => !f.Optional && !placed.Contains(f.Id)) is { } missing)
             return $"{command.Name}.{missing.Name} is mandatory and the template leaves it out";
         return null;
+    }
+
+    private static string? ValueFieldRefusal(
+        VendorPackBinding binding, CanonicalSlot slot, VendorSchemaCommand command, string name, VendorSchemaField field)
+    {
+        if (slot.Kind == CanonicalSlotKind.Toggle)
+            return IsBoolean(field.Type)
+                ? null
+                : $"{command.Name}.{name} is {Describe(field.Type)}; {binding.Canonical} is on or off "
+                    + "and fills a boolean field";
+        return IntegerRange(field.Type) is null
+            ? $"{command.Name}.{name} is {Describe(field.Type)}; $value can only fill an integer field"
+            : null;
     }
 
     private static string? CompileMapping(
@@ -277,6 +287,13 @@ public static partial class VendorPackCompiler
 
         if (binding.Scale is not { } s || binding.Table is not null)
             return $"{binding.Canonical} is a number, so the binding needs a scale and no table";
+        return CompileScale(slot, valueType, s, out scale);
+    }
+
+    private static string? CompileScale(
+        CanonicalSlot slot, VendorSchemaType valueType, VendorPackScale s, out CompiledScale? scale)
+    {
+        scale = null;
         if (CompiledScale.TryCreate(s.CanonicalMin, s.CanonicalMax, s.DeviceMin, s.DeviceMax) is not { } created)
             return "the scale ranges are empty or reversed";
         if (SlotRange(slot) is { } limits && (s.CanonicalMin < limits.Min || s.CanonicalMax > limits.Max))
@@ -324,7 +341,22 @@ public static partial class VendorPackCompiler
                 && c.Direction == VendorSchemaDirections.Request) is not { } command)
             return $"{binding.Cluster} has no request command named {spec.Command}";
 
-        var fields = new List<CompiledField>();
+        if (CompileClearFields(spec, command, out var fields) is { } fieldError) return fieldError;
+
+        var placed = fields.Select(f => f.Id).ToHashSet();
+        if (command.Fields.FirstOrDefault(f => !f.Optional && !placed.Contains(f.Id)) is { } missing)
+            return $"{command.Name}.{missing.Name} is mandatory and the clear leaves it out";
+
+        if (spec.States.Count > 0 && ClearStatesRefusal(spec, cluster, stateId) is { } stateError) return stateError;
+
+        clear = new CompiledClear(command.Id, command.Name, fields, spec.States);
+        return null;
+    }
+
+    private static string? CompileClearFields(
+        VendorPackClear spec, VendorSchemaCommand command, out List<CompiledField> fields)
+    {
+        fields = [];
         foreach (var (name, template) in spec.Fields)
         {
             if (command.Fields.FirstOrDefault(f => f.Name == name) is not { } field)
@@ -335,23 +367,18 @@ public static partial class VendorPackCompiler
                 return $"{command.Name}.{name} is {Describe(field.Type)} and {mismatch}; the template gives {Excerpt(template)}";
             fields.Add(new CompiledField(field.Id, field.Type, template.Clone()));
         }
+        return null;
+    }
 
-        var placed = fields.Select(f => f.Id).ToHashSet();
-        if (command.Fields.FirstOrDefault(f => !f.Optional && !placed.Contains(f.Id)) is { } missing)
-            return $"{command.Name}.{missing.Name} is mandatory and the clear leaves it out";
-
-        if (spec.States.Count > 0)
-        {
-            if (stateId is not { } id)
-                return "the clear names device values to read back, and the binding reads no state attribute";
-            var type = cluster.Attributes.First(a => a.Id == id).Type;
-            var range = IntegerRange(type)!.Value;
-            foreach (var value in spec.States)
-                if (value < range.Min || value > range.Max)
-                    return $"the clear reads back {value}, outside {type.Base}'s {range.Min} to {range.Max}";
-        }
-
-        clear = new CompiledClear(command.Id, command.Name, fields, spec.States);
+    private static string? ClearStatesRefusal(VendorPackClear spec, ZapCluster cluster, uint? stateId)
+    {
+        if (stateId is not { } id)
+            return "the clear names device values to read back, and the binding reads no state attribute";
+        var type = cluster.Attributes.First(a => a.Id == id).Type;
+        var range = IntegerRange(type)!.Value;
+        foreach (var value in spec.States)
+            if (value < range.Min || value > range.Max)
+                return $"the clear reads back {value}, outside {type.Base}'s {range.Min} to {range.Max}";
         return null;
     }
 
@@ -424,17 +451,19 @@ public static partial class VendorPackCompiler
                 : $"needs an integer from {range.Min} to {range.Max}";
         if (BitmapTypes.Contains(type.Base))
             return WholeNumber(value) == 0 ? null : "needs 0; this pack's schema names no bits";
-        return type.Base switch
-        {
-            "bool" => value.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "needs true or false",
-            "string" => value.ValueKind == JsonValueKind.String ? null : "needs a string",
-            "octstr" => value.ValueKind == JsonValueKind.String && HexPattern().IsMatch(value.GetString()!)
-                ? null
-                : "needs a string of hex digit pairs",
-            "single" or "double" => value.ValueKind == JsonValueKind.Number ? null : "needs a number",
-            _ => "cannot take a constant",
-        };
+        return ScalarConstantMismatch(value, type.Base);
     }
+
+    private static string? ScalarConstantMismatch(JsonElement value, string baseType) => baseType switch
+    {
+        "bool" => value.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "needs true or false",
+        "string" => value.ValueKind == JsonValueKind.String ? null : "needs a string",
+        "octstr" => value.ValueKind == JsonValueKind.String && HexPattern().IsMatch(value.GetString()!)
+            ? null
+            : "needs a string of hex digit pairs",
+        "single" or "double" => value.ValueKind == JsonValueKind.Number ? null : "needs a number",
+        _ => "cannot take a constant",
+    };
 
     private static long? WholeNumber(JsonElement value)
     {

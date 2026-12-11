@@ -85,27 +85,46 @@ internal static partial class ManifestJson
         foreach (var rune in text.EnumerateRunes())
         {
             if (count++ == limit) return shown.Append('…').ToString();
-            var escape = !escaping ? null : rune.Value switch
-            {
-                '\n' or '\r' or '\t' when !shorthand => null,
-                '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", '\\' => "\\\\", '\'' when quoted => "\\'",
-                '<' or '>' or '&' or '[' or ']' or '*' or '_' or '`' or '~' or '#' when !markup => null,
-                '<' => "&lt;", '>' => "&gt;", '&' => "&amp;",
-                '[' => "\\[", ']' => "\\]", '*' => "\\*", '_' => "\\_", '`' => "\\`", '~' => "\\~", '#' => "\\#",
-                _ => null,
-            };
-            var category = Rune.GetUnicodeCategory(rune);
-            var mustEscape = escaping && (category is UnicodeCategory.Control or UnicodeCategory.Format
-                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
-                || (count == 1 && category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark));
-            var width = escape?.Length ?? (mustEscape ? (rune.IsBmp ? 6 : 10) : rune.Utf16SequenceLength);
-            if (chars is { } max && shown.Length + width > max) return shown.Append('…').ToString();
-            if (escape is not null) shown.Append(escape);
-            else if (!mustEscape) shown.Append(units[..rune.EncodeToUtf16(units)]);
-            else if (rune.IsBmp) shown.Append(CultureInfo.InvariantCulture, $"\\u{rune.Value:X4}");
-            else shown.Append(CultureInfo.InvariantCulture, $"\\U{rune.Value:X8}");
+            var escape = escaping ? EscapeOf(rune, quoted, shorthand, markup) : null;
+            var mustEscape = escaping && MustEscape(rune, count);
+            if (chars is { } max && shown.Length + WidthOf(rune, escape, mustEscape) > max)
+                return shown.Append('…').ToString();
+            AppendRune(shown, rune, escape, mustEscape, units);
         }
         return shown.ToString();
+    }
+
+    private static string? EscapeOf(Rune rune, bool quoted, bool shorthand, bool markup) => rune.Value switch
+    {
+        '\n' or '\r' or '\t' when !shorthand => null,
+        '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", '\\' => "\\\\", '\'' when quoted => "\\'",
+        '<' or '>' or '&' or '[' or ']' or '*' or '_' or '`' or '~' or '#' when !markup => null,
+        '<' => "&lt;", '>' => "&gt;", '&' => "&amp;",
+        '[' => "\\[", ']' => "\\]", '*' => "\\*", '_' => "\\_", '`' => "\\`", '~' => "\\~", '#' => "\\#",
+        _ => null,
+    };
+
+    private static bool MustEscape(Rune rune, int position)
+    {
+        var category = Rune.GetUnicodeCategory(rune);
+        return category is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+            || (position == 1 && category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark);
+    }
+
+    private static int WidthOf(Rune rune, string? escape, bool mustEscape)
+    {
+        if (escape is not null) return escape.Length;
+        if (!mustEscape) return rune.Utf16SequenceLength;
+        return rune.IsBmp ? 6 : 10;
+    }
+
+    private static void AppendRune(StringBuilder shown, Rune rune, string? escape, bool mustEscape, Span<char> units)
+    {
+        if (escape is not null) shown.Append(escape);
+        else if (!mustEscape) shown.Append(units[..rune.EncodeToUtf16(units)]);
+        else if (rune.IsBmp) shown.Append(CultureInfo.InvariantCulture, $"\\u{rune.Value:X4}");
+        else shown.Append(CultureInfo.InvariantCulture, $"\\U{rune.Value:X8}");
     }
 
     public static string Decode(Func<string> read, ManifestPath at)

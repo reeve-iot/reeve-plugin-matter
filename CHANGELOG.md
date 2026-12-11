@@ -17,6 +17,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 - Internal restructuring of the plugin, with no change in behaviour: the value decoder, the access control list reader,
   the name splitter, the service area names, the clean mode tags, the endpoint view and the model table run in smaller
   steps.
+- Internal restructuring of the plugin, with no change in behaviour: the vendor pack ZAP parser, registry, binding
+  engine, compiler, manifest reader and schema fetch pass run in smaller steps.
 
 ## [2.1.4] - 2026-12-11
 

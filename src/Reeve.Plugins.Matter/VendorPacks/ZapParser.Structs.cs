@@ -28,8 +28,17 @@ public static partial class ZapParser
 
     private static StructTable ReadStructs(IssueSink sink, XElement root)
     {
-        var nodes = new List<StructNode>();
         var declared = new Dictionary<string, StructNode>(StringComparer.Ordinal);
+        var nodes = DeclareStructs(sink, root, declared);
+        LinkStructFields(nodes, declared);
+        new CycleMarker().Run(nodes);
+        DropUsersOfDroppedStructs(nodes);
+        return CollectStructTable(sink, nodes);
+    }
+
+    private static List<StructNode> DeclareStructs(IssueSink sink, XElement root, Dictionary<string, StructNode> declared)
+    {
+        var nodes = new List<StructNode>();
         var read = 0;
         foreach (var element in root.Elements("struct"))
         {
@@ -40,10 +49,7 @@ public static partial class ZapParser
                     + "ones after it are not read, so a type that names one reads as unknown");
                 break;
             }
-            var error = name is null || !Identifier().IsMatch(name) ? "missing or invalid struct name"
-                : IsReservedTypeName(name) ? "a struct cannot reuse a type name"
-                : declared.ContainsKey(name) ? "the struct name is declared twice; the first declaration stays"
-                : null;
+            var error = StructDeclarationError(name, declared);
             if (error is not null)
             {
                 sink.Add(VendorPackIssueLevel.Element, $"{sink.File} › struct {Label(name, "?")}", error);
@@ -53,24 +59,38 @@ public static partial class ZapParser
             declared.Add(node.Name, node);
             nodes.Add(node);
         }
+        return nodes;
+    }
 
+    private static string? StructDeclarationError(string? name, Dictionary<string, StructNode> declared) =>
+        name is null || !Identifier().IsMatch(name) ? "missing or invalid struct name"
+        : IsReservedTypeName(name) ? "a struct cannot reuse a type name"
+        : declared.ContainsKey(name) ? "the struct name is declared twice; the first declaration stays"
+        : null;
+
+    private static void LinkStructFields(List<StructNode> nodes, Dictionary<string, StructNode> declared)
+    {
         var names = declared.Keys.ToHashSet(StringComparer.Ordinal);
         foreach (var node in nodes)
         {
             node.Fields = ReadFields(node.Element.Elements("item"), names, NoStructs, out node.Error);
             if (node.Error is not null) continue;
-            foreach (var field in node.Fields)
-            {
-                foreach (var type in (ReadOnlySpan<string?>)[field.Type.Base, field.Type.Entry])
-                {
-                    if (type is null || !declared.TryGetValue(type, out var target)) continue;
-                    node.Uses.Add(target);
-                    target.UsedBy.Add((node, field.Name));
-                }
-            }
+            foreach (var field in node.Fields) LinkFieldTypes(node, field, declared);
         }
+    }
 
-        MarkCycles(nodes);
+    private static void LinkFieldTypes(StructNode node, VendorSchemaField field, Dictionary<string, StructNode> declared)
+    {
+        foreach (var type in (ReadOnlySpan<string?>)[field.Type.Base, field.Type.Entry])
+        {
+            if (type is null || !declared.TryGetValue(type, out var target)) continue;
+            node.Uses.Add(target);
+            target.UsedBy.Add((node, field.Name));
+        }
+    }
+
+    private static void DropUsersOfDroppedStructs(List<StructNode> nodes)
+    {
         var pending = new Queue<StructNode>(nodes.Where(n => n.Error is not null));
         while (pending.TryDequeue(out var bad))
         {
@@ -81,7 +101,10 @@ public static partial class ZapParser
                 pending.Enqueue(user);
             }
         }
+    }
 
+    private static StructTable CollectStructTable(IssueSink sink, List<StructNode> nodes)
+    {
         var valid = new Dictionary<string, StructNode>(StringComparer.Ordinal);
         var dropped = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in nodes)
@@ -97,49 +120,60 @@ public static partial class ZapParser
         return new StructTable(valid, dropped);
     }
 
-    private static void MarkCycles(List<StructNode> nodes)
+    private sealed class CycleMarker
     {
-        var next = 0;
-        var open = new Stack<StructNode>();
-        var work = new Stack<(StructNode Node, int Edge)>();
-        foreach (var start in nodes)
-        {
-            if (start.Error is not null || start.Index >= 0) continue;
-            Enter(start, ref next, open, work);
-            while (work.TryPop(out var frame))
-            {
-                var (node, edge) = frame;
-                if (edge < node.Uses.Count)
-                {
-                    work.Push((node, edge + 1));
-                    var target = node.Uses[edge];
-                    if (target.Error is not null) continue;
-                    if (target.Index < 0) Enter(target, ref next, open, work);
-                    else if (target.OnStack) node.Low = Math.Min(node.Low, target.Index);
-                    continue;
-                }
-                if (work.TryPeek(out var parent)) parent.Node.Low = Math.Min(parent.Node.Low, node.Low);
-                if (node.Low != node.Index) continue;
+        private readonly Stack<StructNode> _open = new();
+        private readonly Stack<(StructNode Node, int Edge)> _work = new();
+        private int _next;
 
-                var members = new List<StructNode>();
-                StructNode member;
-                do
-                {
-                    member = open.Pop();
-                    member.OnStack = false;
-                    members.Add(member);
-                } while (member != node);
-                if (members.Count == 1 && !node.Uses.Contains(node)) continue;
-                foreach (var m in members) m.Error = "its fields refer back to it through a struct reference cycle";
+        public void Run(List<StructNode> nodes)
+        {
+            foreach (var start in nodes)
+            {
+                if (start.Error is not null || start.Index >= 0) continue;
+                Enter(start);
+                while (_work.TryPop(out var frame)) Step(frame.Node, frame.Edge);
             }
         }
 
-        static void Enter(StructNode node, ref int next, Stack<StructNode> open, Stack<(StructNode Node, int Edge)> work)
+        private void Step(StructNode node, int edge)
         {
-            node.Index = node.Low = next++;
+            if (edge < node.Uses.Count) Follow(node, edge);
+            else Finish(node);
+        }
+
+        private void Follow(StructNode node, int edge)
+        {
+            _work.Push((node, edge + 1));
+            var target = node.Uses[edge];
+            if (target.Error is not null) return;
+            if (target.Index < 0) Enter(target);
+            else if (target.OnStack) node.Low = Math.Min(node.Low, target.Index);
+        }
+
+        private void Finish(StructNode node)
+        {
+            if (_work.TryPeek(out var parent)) parent.Node.Low = Math.Min(parent.Node.Low, node.Low);
+            if (node.Low != node.Index) return;
+
+            var members = new List<StructNode>();
+            StructNode member;
+            do
+            {
+                member = _open.Pop();
+                member.OnStack = false;
+                members.Add(member);
+            } while (member != node);
+            if (members.Count == 1 && !node.Uses.Contains(node)) return;
+            foreach (var m in members) m.Error = "its fields refer back to it through a struct reference cycle";
+        }
+
+        private void Enter(StructNode node)
+        {
+            node.Index = node.Low = _next++;
             node.OnStack = true;
-            open.Push(node);
-            work.Push((node, 0));
+            _open.Push(node);
+            _work.Push((node, 0));
         }
     }
 
@@ -196,6 +230,20 @@ public static partial class ZapParser
 
         private static string TooMany => $"it would carry more than {MaxStructsPerCluster} structs";
 
+        private void SettleClosure(StructNode node)
+        {
+            var closure = new HashSet<string>(StringComparer.Ordinal) { node.Name };
+            var kept = true;
+            foreach (var used in node.Uses)
+            {
+                if (_closures[used.Name] is not { } sub) { kept = false; break; }
+                closure.UnionWith(sub);
+                if (closure.Count > MaxStructsPerCluster) { kept = false; break; }
+            }
+            _closureEntries += closure.Count;
+            _closures[node.Name] = kept ? closure : null;
+        }
+
         private HashSet<string>? ClosureOf(string root)
         {
             if (_closures.TryGetValue(root, out var known)) return known;
@@ -212,16 +260,7 @@ public static partial class ZapParser
                     if (!_closures.ContainsKey(node.Uses[edge].Name)) work.Push((node.Uses[edge], 0));
                     continue;
                 }
-                var closure = new HashSet<string>(StringComparer.Ordinal) { node.Name };
-                var kept = true;
-                foreach (var used in node.Uses)
-                {
-                    if (_closures[used.Name] is not { } sub) { kept = false; break; }
-                    closure.UnionWith(sub);
-                    if (closure.Count > MaxStructsPerCluster) { kept = false; break; }
-                }
-                _closureEntries += closure.Count;
-                _closures[node.Name] = kept ? closure : null;
+                SettleClosure(node);
             }
             return _closures[root];
         }
