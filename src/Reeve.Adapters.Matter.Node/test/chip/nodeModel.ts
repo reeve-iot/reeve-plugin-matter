@@ -141,10 +141,15 @@ export async function scalarAttributesOf(
   return names;
 }
 
+const WAKE_ON_LAN = 0x0503;
+const WAKE_ON_LAN_MAC_ADDRESS = 0x0000;
+const WAKE_ON_LAN_LINK_LOCAL_ADDRESS = 0x0001;
+
 const HOST_ATTRIBUTES = new Map<number, readonly number[]>([
   [NETWORK_COMMISSIONING, [NETWORKS, LAST_NETWORK_ID]],
   [GENERAL_DIAGNOSTICS, [NETWORK_INTERFACES]],
   [ETHERNET_NETWORK_DIAGNOSTICS, ETHERNET_TRAFFIC_COUNTERS],
+  [WAKE_ON_LAN, [WAKE_ON_LAN_MAC_ADDRESS, WAKE_ON_LAN_LINK_LOCAL_ADDRESS]],
 ]);
 
 const describesTheHost = (clusterId: unknown, attributeId: unknown): boolean =>

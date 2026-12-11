@@ -113,6 +113,9 @@ Commissioner Control request, approval and commissioning window. With no second 
 Some apps read their standard input and stop or flood their own event loop once it ends, so every device container keeps
 its standard input open. `chip-bridge-app` has no suite: on an arm64 runner it abandons the controller's first read after
 commissioning when it fails to encode an attribute, without a report or a status, and commissioning is aborted.
+`test/chip/tv.chip.test.ts` checks `chip-tv-app`, a Casting Video Player with a Speaker and Content Apps, through media
+playback, channel, target, input and output changes, key input, URL launch and the speaker level. The app runs an
+interactive shell and exits when its standard input closes.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
@@ -120,7 +123,7 @@ received for those endpoints, in order. Commissioning reads every cluster, so th
 attribute data, only the events the device buffered since boot; the reports are the changes the run caused. A suite that
 failed, or ran only some of its tests, refuses to write its file. `tests/fixtures/chip/` holds these captures for the pinned
 image, for tests that map SDK device data; regenerate them with the image pin. Certificates, unique ids and times differ on
-every run. Integers outside the safe range of a JavaScript number are read and written exactly. What describes the host the device shares its network with, its interfaces, network names and traffic counters,
+every run. Integers outside the safe range of a JavaScript number are read and written exactly. What describes the host the device shares its network with, its interfaces, network names, traffic counters and the Wake On LAN addresses,
 is left out.
 
 ## Images
