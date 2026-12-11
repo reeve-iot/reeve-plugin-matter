@@ -24,7 +24,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/air-quality-sensor"] = [(2, DeviceType.Sensor)],
         ["all-devices-app/air-quality-sensor-full"] = [(3, DeviceType.Sensor)],
         ["all-devices-app/ambient-context-sensor"] = [],
-        ["all-devices-app/chime"] = [(5, DeviceType.Unknown)],
+        ["all-devices-app/chime"] = [(5, DeviceType.Chime)],
         ["all-devices-app/closure"] = [(67, DeviceType.Light)],
         ["all-devices-app/closure-no-lt"] = [(71, DeviceType.Light)],
         ["all-devices-app/closure-no-ps-no-sp"] = [(75, DeviceType.Light)],
@@ -63,7 +63,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/power-source"] = [],
         ["all-devices-app/pressure-sensor"] = [(42, DeviceType.Sensor)],
         ["all-devices-app/proximity-ranger"] = [],
-        ["all-devices-app/rain-sensor"] = [(44, DeviceType.Unknown)],
+        ["all-devices-app/rain-sensor"] = [(44, DeviceType.Sensor)],
         ["all-devices-app/refrigerator"] = [],
         ["all-devices-app/refrigerator-2"] = [],
         ["all-devices-app/robotic-vacuum-cleaner"] = [(47, DeviceType.Vacuum)],
@@ -75,7 +75,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/temperature-sensor"] = [(53, DeviceType.Sensor)],
         ["all-devices-app/thermostat"] = [(54, DeviceType.Climate)],
         ["all-devices-app/thread-border-router"] = [],
-        ["all-devices-app/water-freeze-detector"] = [(56, DeviceType.Unknown)],
+        ["all-devices-app/water-freeze-detector"] = [(56, DeviceType.Sensor)],
         ["all-devices-app/water-heater"] = [(57, DeviceType.Climate)],
         ["all-devices-app/water-leak-detector"] = [(58, DeviceType.Sensor)],
         ["all-devices-app/water-valve"] = [(59, DeviceType.Valve)],
@@ -133,6 +133,9 @@ public sealed class ChipCaptureMappingTests
         new(DeviceType.Camera, d => Camera(d).Pan is null ? [] : [N("camera.pan", 10)]),
         new(DeviceType.MediaPlayer, d => MediaPlayer(d).IsMuted is null ? [] : [B("mediaplayer.isMuted", true), B("mediaplayer.isMuted", false)]),
         new(DeviceType.MediaPlayer, d => MediaPlayer(d).Volume is null ? [] : [N("mediaplayer.volume", 30)]),
+        new(DeviceType.Chime, d => [T("chime.command", "play")]),
+        new(DeviceType.Chime, d => Chime(d).Sound is null ? [] : [O("chime.sound", "Ring Ring")]),
+        new(DeviceType.Chime, d => Chime(d).Enabled is null ? [] : [B("chime.enabled", false)]),
     ];
 
     public static TheoryData<string, string> Captures()
@@ -221,6 +224,40 @@ public sealed class ChipCaptureMappingTests
     }
 
     [Fact]
+    public async Task The_recorded_rain_sensor_reports_rain_and_nothing_else_from_its_boolean_state()
+    {
+        var harness = await DiscoveredAsync(new ChipCapture("all-devices-app", "rain-sensor"));
+
+        var sensor = harness.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        sensor.RainDetected.Should().NotBeNull();
+        (sensor.FreezeDetected, sensor.LeakDetected, sensor.ContactOpen).Should().Be((null, null, null));
+    }
+
+    [Fact]
+    public async Task The_recorded_water_freeze_detector_reports_freezing_and_nothing_else_from_its_boolean_state()
+    {
+        var harness = await DiscoveredAsync(new ChipCapture("all-devices-app", "water-freeze-detector"));
+
+        var sensor = harness.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        sensor.FreezeDetected.Should().NotBeNull();
+        (sensor.RainDetected, sensor.LeakDetected, sensor.ContactOpen).Should().Be((null, null, null));
+    }
+
+    [Fact]
+    public async Task The_recorded_chime_plays_with_PlayChimeSound()
+    {
+        var harness = await DiscoveredAsync(new ChipCapture("all-devices-app", "chime"));
+        var chime = harness.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredChimeDevice>().Subject;
+        chime.Sound!.AllowedValues.Should().Equal("Ding Dong", "Ring Ring");
+
+        await harness.Plugin.SendDeviceCommandAsync(
+            chime.SourceId, new DeviceCommand(DeviceType.Chime, [T("chime.command", "play")]), CancellationToken.None);
+
+        var play = harness.Adapter.InvokeRequests.Should().ContainSingle().Which;
+        (play.ClusterId, play.CommandId).Should().Be((MatterClusterMapper.ClusterChime, 0x00u));
+    }
+
+    [Fact]
     public async Task An_off_only_cook_surface_is_turned_off_and_never_sent_On()
     {
         var harness = await DiscoveredAsync(new ChipCapture("all-devices-app", "oven"));
@@ -277,6 +314,7 @@ public sealed class ChipCaptureMappingTests
         DiscoveredSmokeCoDetectorDevice => DeviceType.SmokeCoDetector,
         DiscoveredVacuumDevice => DeviceType.Vacuum,
         DiscoveredCameraDevice => DeviceType.Camera,
+        DiscoveredChimeDevice => DeviceType.Chime,
         DiscoveredSceneControllerDevice => DeviceType.SceneController,
         DiscoveredMediaPlayerDevice => DeviceType.MediaPlayer,
         DiscoveredUnknownDevice => DeviceType.Unknown,
@@ -295,6 +333,8 @@ public sealed class ChipCaptureMappingTests
 
     private static DiscoveredCameraDevice Camera(TypedDiscoveredDevice device) => (DiscoveredCameraDevice)device;
 
+    private static DiscoveredChimeDevice Chime(TypedDiscoveredDevice device) => (DiscoveredChimeDevice)device;
+
     private static DiscoveredMediaPlayerDevice MediaPlayer(TypedDiscoveredDevice device) => (DiscoveredMediaPlayerDevice)device;
 
     private static IEnumerable<int> Channels(TypedDiscoveredDevice device)
@@ -304,6 +344,8 @@ public sealed class ChipCaptureMappingTests
     }
 
     private static uint Hex(string digits) => uint.Parse(digits, System.Globalization.NumberStyles.HexNumber);
+
+    private static DeviceCommandValue O(string key, string value) => new(key, CapabilityKind.OpenEnum, TokenValue: value);
 
     private sealed record Command(DeviceType Type, Func<TypedDiscoveredDevice, IEnumerable<DeviceCommandValue>> Values);
 }

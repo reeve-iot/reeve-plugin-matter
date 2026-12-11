@@ -877,6 +877,34 @@ public sealed class MatterStateTranslatorTests
         d.Should().BeOfType<SensorDevice>().Which.LeakDetected.Should().BeNull("no StateValue ⇒ unknown");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BooleanState_Freeze_StateValueIsFreezeDetected(bool stateValue)
+    {
+        var d = TranslateAs(MatterClusterMapper.DeviceTypeWaterFreezeDetector,
+            (MatterClusterMapper.ClusterBooleanState, $$"""{"0": {{(stateValue ? "true" : "false")}}}"""));
+        var dev = d.Should().BeOfType<SensorDevice>().Subject;
+        dev.FreezeDetected.Should().Be(stateValue);
+        dev.LeakDetected.Should().BeNull();
+        dev.RainDetected.Should().BeNull();
+        dev.ContactOpen.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BooleanState_Rain_StateValueIsRainDetected(bool stateValue)
+    {
+        var d = TranslateAs(MatterClusterMapper.DeviceTypeRainSensor,
+            (MatterClusterMapper.ClusterBooleanState, $$"""{"0": {{(stateValue ? "true" : "false")}}}"""));
+        var dev = d.Should().BeOfType<SensorDevice>().Subject;
+        dev.RainDetected.Should().Be(stateValue);
+        dev.LeakDetected.Should().BeNull();
+        dev.FreezeDetected.Should().BeNull();
+        dev.ContactOpen.Should().BeNull();
+    }
+
     [Fact]
     public void BooleanState_UnknownDeviceType_ReturnsNull_ForRawFallback()
     {

@@ -345,7 +345,9 @@ public sealed class MatterDeviceTypingTests
     [Theory]
     [InlineData(0x0015u)]
     [InlineData(0x0043u)]
-    public void A_contact_or_leak_sensor_that_also_measures_temperature_keeps_both_readings(uint deviceTypeId)
+    [InlineData(0x0041u)]
+    [InlineData(0x0044u)]
+    public void A_boolean_state_sensor_that_also_measures_temperature_keeps_both_readings(uint deviceTypeId)
     {
         var snapshot = ClustersWithJson(
             (MatterClusterMapper.ClusterBooleanState, """{"0": true}"""),
@@ -358,15 +360,24 @@ public sealed class MatterDeviceTypingTests
 
         discovered.Temperature.Should().NotBeNull();
         state.Temperature.Should().Be(21.5);
-        if (deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor)
+        switch (deviceTypeId)
         {
-            discovered.ContactOpen.Should().NotBeNull();
-            state.ContactOpen.Should().BeFalse("BooleanState true is a closed contact");
-        }
-        else
-        {
-            discovered.LeakDetected.Should().NotBeNull();
-            state.LeakDetected.Should().BeTrue();
+            case MatterClusterMapper.DeviceTypeContactSensor:
+                discovered.ContactOpen.Should().NotBeNull();
+                state.ContactOpen.Should().BeFalse("BooleanState true is a closed contact");
+                break;
+            case MatterClusterMapper.DeviceTypeWaterLeakDetector:
+                discovered.LeakDetected.Should().NotBeNull();
+                state.LeakDetected.Should().BeTrue();
+                break;
+            case MatterClusterMapper.DeviceTypeWaterFreezeDetector:
+                discovered.FreezeDetected.Should().NotBeNull();
+                state.FreezeDetected.Should().BeTrue();
+                break;
+            default:
+                discovered.RainDetected.Should().NotBeNull();
+                state.RainDetected.Should().BeTrue();
+                break;
         }
     }
 }

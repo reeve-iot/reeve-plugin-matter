@@ -873,6 +873,32 @@ public sealed class MatterClusterMapperTests
     }
 
     [Fact]
+    public void BooleanState_WaterFreezeDeviceType_MapsToSensorWithReadOnlyFreezeDetected()
+    {
+        var result = MatterClusterMapper.Map("src", "Freeze Sensor",
+            ClustersWithJson((MatterClusterMapper.ClusterBooleanState, """{"0": false}""")),
+            MatterClusterMapper.DeviceTypeWaterFreezeDetector);
+        var dev = result.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        dev.FreezeDetected!.IsControllable.Should().BeFalse();
+        dev.LeakDetected.Should().BeNull();
+        dev.RainDetected.Should().BeNull();
+        dev.UnmappedProperties.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void BooleanState_RainSensorDeviceType_MapsToSensorWithReadOnlyRainDetected()
+    {
+        var result = MatterClusterMapper.Map("src", "Rain Sensor",
+            ClustersWithJson((MatterClusterMapper.ClusterBooleanState, """{"0": false}""")),
+            MatterClusterMapper.DeviceTypeRainSensor);
+        var dev = result.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        dev.RainDetected!.IsControllable.Should().BeFalse();
+        dev.LeakDetected.Should().BeNull();
+        dev.FreezeDetected.Should().BeNull();
+        dev.UnmappedProperties.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
     public void BooleanState_LeakDetected_IsReadOnly()
     {
         var result = MatterClusterMapper.Map("src", "Leak Sensor",

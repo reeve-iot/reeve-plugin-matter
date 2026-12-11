@@ -36,7 +36,8 @@ session and the plugin keeps it in Reeve's object storage, so rescheduling or re
 
 ## Requirements
 
-- A Reeve host that provides SDK 1.4.0 or a later 1.x (release 2.0.1 and older run on older hosts).
+- A Reeve host that provides SDK 1.6.0 or a later 1.x (release 2.1.4 and older run on a host with SDK 1.4.0, and
+  release 2.0.1 and older on older hosts).
 - A workload provider (for example Docker or Kubernetes) that can run a `linux/amd64` or `linux/arm64` container on the host network with multicast and
   IPv6. The adapter needs no capability, device or root: it runs as user 1000 and asks only for `fsGroup: 1000` on its volume.
 - For Thread devices, a Thread border router of your own.

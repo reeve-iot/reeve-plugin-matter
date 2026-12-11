@@ -142,6 +142,9 @@ public static class MatterCommandTranslator
             case DeviceType.Camera:
                 TranslateCamera(command, writes, deviceSnapshot);
                 break;
+            case DeviceType.Chime:
+                TranslateChime(command, writes, deviceSnapshot);
+                break;
 
             default:
                 break;
@@ -242,6 +245,11 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.MediaPlayer)
         {
             return (TranslateSpeakerInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.Chime)
+        {
+            return (TranslateChimeInvokes(command), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
@@ -689,6 +697,25 @@ public static class MatterCommandTranslator
             : [new ClusterInvoke(
                 MatterClusterMapper.ClusterValveConfigurationAndControl, CommandValveOpen,
                 $"{{\"{ValveOpenFieldTargetLevel}\":{level}}}")];
+    }
+
+    private const uint CommandPlayChimeSound = 0x00;
+
+    private static IReadOnlyList<ClusterInvoke> TranslateChimeInvokes(DeviceCommand command)
+        => TryGetToken(command, "chime.command", out var verb) && verb.Trim() == ChimeCommandTokens.Play
+            ? [new ClusterInvoke(MatterClusterMapper.ClusterChime, CommandPlayChimeSound, "{}")]
+            : [];
+
+    private static void TranslateChime(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        var chime = MatterClusterMapper.ClusterChime;
+        if (TryGetBool(command, "chime.enabled", out var enabled))
+            writes.Add(new ClusterWrite(chime, AttrChimeEnabled, Bool(enabled)));
+        if (TryGetToken(command, "chime.sound", out var wanted)
+            && TryResolveStructListId(snapshot?.GetValueOrDefault(chime),
+                                      MatterClusterMapper.ChimeAttrInstalledSounds, wanted, out var chimeId))
+            writes.Add(new ClusterWrite(chime, AttrChimeSelected, Int(chimeId)));
     }
 
     private const uint AttrCameraHdrModeEnabled = 0x000D;

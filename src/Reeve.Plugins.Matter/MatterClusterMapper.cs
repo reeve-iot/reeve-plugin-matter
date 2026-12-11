@@ -37,8 +37,8 @@ public static class MatterClusterMapper
     public const string BatteryLowUnmappedKey     = "matter_battery_low";
     public const string BooleanStateUnmappedKey = "matter_boolean_state";
     internal const string BooleanStateUnmappedDescription =
-        "Matter BooleanState cluster (0x0045) StateValue. Not mapped to a contact or leak reading — the "
-        + "endpoint's device type does not say which of the two it is.";
+        "Matter BooleanState cluster (0x0045) StateValue. Not mapped to a contact, leak, freeze or rain reading — "
+        + "the endpoint's device type does not say which of them it is.";
     public const uint ClusterCarbonDioxideConcentration = 0x040D;
     public const uint ClusterPm25Concentration          = 0x042A;
     public const uint ClusterFormaldehydeConcentration  = 0x042B;
@@ -150,6 +150,13 @@ public static class MatterClusterMapper
 
     public const uint DeviceTypeContactSensor = 0x0015;
     public const uint DeviceTypeWaterLeakDetector = 0x0043;
+    public const uint DeviceTypeWaterFreezeDetector = 0x0041;
+    public const uint DeviceTypeRainSensor = 0x0044;
+    public const uint DeviceTypeChime = 0x0146;
+
+    internal static bool NamesBooleanState(uint deviceTypeId) =>
+        deviceTypeId is DeviceTypeContactSensor or DeviceTypeWaterLeakDetector
+            or DeviceTypeWaterFreezeDetector or DeviceTypeRainSensor;
 
     public const byte ColorModeHueSaturation = 0x00;
     public const byte ColorModeXY = 0x01;
@@ -247,9 +254,10 @@ public static class MatterClusterMapper
             [DeviceTypeDoorLock]              = DeviceClass.Lock,
             [DeviceTypeFan]                   = DeviceClass.Fan,
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
+            [DeviceTypeChime]                 = DeviceClass.Chime,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -261,6 +269,7 @@ public static class MatterClusterMapper
     {
         if (clusterIds.Contains(ClusterCameraAvStreamManagement)) return DeviceClass.Camera;
         if (clusterIds.Contains(ClusterRvcRunMode)) return DeviceClass.Vacuum;
+        if (clusterIds.Contains(ClusterChime)) return DeviceClass.Chime;
         var onOff = clusterIds.Contains(ClusterOnOff);
         var level = clusterIds.Contains(ClusterLevelControl);
         if (onOff && level && clusterIds.Contains(ClusterColorControl)) return DeviceClass.Light;
@@ -779,6 +788,8 @@ public static class MatterClusterMapper
             return MapAsCamera(sourceId, friendlyName, clusterAttributeJsonByClusterId);
         if (ladderClass == DeviceClass.Vacuum)
             return MapAsVacuum(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+        if (ladderClass == DeviceClass.Chime)
+            return MapAsChime(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
         if (ladderClass == DeviceClass.Light && clusterIds.Contains(ClusterColorControl))
             return MapAsColourLight(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource);
@@ -786,8 +797,7 @@ public static class MatterClusterMapper
         if (ladderClass == DeviceClass.Climate)
             return MapAsClimate(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
 
-        if (clusterIds.Contains(ClusterBooleanState) &&
-            deviceTypeId is not (DeviceTypeContactSensor or DeviceTypeWaterLeakDetector))
+        if (clusterIds.Contains(ClusterBooleanState) && !NamesBooleanState(deviceTypeId))
             AppendBooleanStateUnmapped(unmapped, clusterAttributeJsonByClusterId);
 
         switch (ladderClass)
@@ -921,6 +931,12 @@ public static class MatterClusterMapper
         var leakDetected = deviceTypeId == DeviceTypeWaterLeakDetector
             ? set.Toggle(ClusterBooleanState, "leak_detected", "Leak Detected")
             : null;
+        var freezeDetected = deviceTypeId == DeviceTypeWaterFreezeDetector
+            ? set.Toggle(ClusterBooleanState, "freeze_detected", "Freeze Detected")
+            : null;
+        var rainDetected = deviceTypeId == DeviceTypeRainSensor
+            ? set.Toggle(ClusterBooleanState, "rain_detected", "Rain Detected")
+            : null;
 
         if (!set.Any) return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
 
@@ -953,6 +969,8 @@ public static class MatterClusterMapper
             NitrogenDioxide = no2,
             Ozone           = ozone,
             Radon           = radon,
+            FreezeDetected  = freezeDetected,
+            RainDetected    = rainDetected,
         };
     }
 
@@ -973,6 +991,9 @@ public static class MatterClusterMapper
 
         if (deviceClass == DeviceClass.Vacuum)
             return MapAsVacuum(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+
+        if (deviceClass == DeviceClass.Chime)
+            return MapAsChime(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
         var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
@@ -1514,6 +1535,23 @@ public static class MatterClusterMapper
         {
             return false;
         }
+    }
+
+    private static DiscoveredChimeDevice MapAsChime(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+    {
+        var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
+        var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
+        var chime = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterChime);
+        return new DiscoveredChimeDevice(sourceId, friendlyName, null,
+            Command: new DiscoveredEnumFeature("play_chime_sound", "Play", true, [ChimeCommandTokens.Play]),
+            Sound: NamedListEnum(ReadStructListNames(chime, ChimeAttrInstalledSounds), "chime_sound", "Sound"),
+            Enabled: ClusterExposesAttribute(chime, ChimeAttrEnabled)
+                ? new DiscoveredToggleFeature("chime_enabled", "Enabled", true)
+                : null,
+            UnmappedProperties: FilterUnmapped(unmapped, ClusterChime));
     }
 
     private static DiscoveredCameraDevice MapAsCamera(

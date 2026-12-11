@@ -21,7 +21,7 @@ How to install, configure, upgrade and back up the Matter integration. Known pro
 
 ## Requirements
 
-- A Reeve host that supports SDK 1.4.0. A backend that does not refuses the plugin at preflight, see [upgrading.md](./upgrading.md#host-floor).
+- A Reeve host that supports SDK 1.6.0. A backend that does not refuses the plugin at preflight, see [upgrading.md](./upgrading.md#host-floor).
 - The plugin's `storage` permission is required, because the fabric and the adapter's whole matter.js store live in the plugin's
   object storage. Without it the plugin reports an actionable health message and the adapter is answered `storage_unavailable`. The adapter
   retries a failed load every 10 s, and stops with exit code 75 when a save or check gets it. `workloads.deploy` and `workloads.command` are required too. `cache` is optional: without it
