@@ -26,6 +26,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   steps.
 - Internal restructuring of the adapter, with no change in behaviour: the value shaping, the TLV naming, the payload and
   value JSON writers and the Thread dataset reader run in smaller steps.
+- The cognitive complexity rule (S3776) is on in SonarQube Cloud, and no production method or function in C# or
+  TypeScript is above the limit of 15.
 
 ### Fixed
 
@@ -33,8 +35,6 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   settings those features make mandatory, and the camera refused it with `INVALID_COMMAND`.
 - Live view starts on a camera that sends its `Answer` before the controller has handled the `ProvideOffer` response. The
   answer was refused as belonging to an unknown session, and the viewer never got a picture.
-- The cognitive complexity rule (S3776) is on in SonarQube Cloud for C# and TypeScript, and no production method is above
-  the limit of 15.
 
 ## [2.1.4] - 2026-12-11
 

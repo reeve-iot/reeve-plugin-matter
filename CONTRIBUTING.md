@@ -182,7 +182,8 @@ The rules turned off in the other languages:
 A rule is turned off here, with its reason in a table, never in the SonarQube Cloud quality profile. A single
 finding that is wrong, or one the code keeps on purpose, is marked as a false positive or won't fix in SonarQube Cloud.
 
-No method may exceed a cognitive complexity of 15 (S3776). The rule is on in SonarQube Cloud and reports on the pull request; split the method rather than raising the limit.
+No method may exceed a cognitive complexity of 15 (S3776). The rule is on in SonarQube Cloud and reports on the pull
+request; split the method rather than raising the limit.
 
 ## Releasing
 
