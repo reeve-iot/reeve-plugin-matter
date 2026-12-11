@@ -20,6 +20,7 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | DoorLock | `0x000A` | Lock |
 | Fan | `0x002B` | Fan |
 | WaterValve | `0x0042` | Valve |
+| Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
 | Camera / FloodlightCamera / SnapshotCamera | `0x0142`,`0x0144`,`0x0145` | Camera, even beside light clusters |
 
@@ -94,6 +95,12 @@ Window covering lift reads `CurrentPositionLiftPercent100ths` (`0x000E`), and fa
 
 ## Attributes, enums and commands
 
+Before a command reaches the wire, each invoke is checked against the cluster's `AcceptedCommandList` (`0xFFF9`) and each
+attribute write against its `AttributeList` (`0xFFFB`), as the device last reported them. A command the device does not
+list is refused with the command or attribute named and nothing is sent, so an OnOff with the OffOnly feature is turned
+off but never sent `On`, and a setpoint the thermostat does not have is never written. A cluster whose lists were not read
+is not checked.
+
 ### Thermostat `0x0201`
 
 | Attribute | Id | Canonical |
@@ -119,6 +126,12 @@ Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. 
 
 `CurrentState` `0x0004` gives `IsOpen`, true only for Open (1), so Transitioning (2) reads closed. `CurrentLevel` `0x0006` gives the position and is declared only when present. `valve.isOpen` sends `Open 0x00` or `Close 0x01`. `valve.position` 1–100 sends `Open` with `TargetLevel` (field 1), and 0 sends `Close`.
 
+### Speaker `0x0022`
+
+A speaker is a media player with a volume and a mute, and no playback state. `OnOff` `0x0006` `OnOff` is the mute inverted: on means sound, off means muted, so `IsMuted` is true when it reads false. `LevelControl` `0x0008` `CurrentLevel` `0x0000` is the volume on the same 0–254 to 0–100 percent scale as a light's brightness. Each slot is declared only when its cluster is present, both are controllable, and every other media player slot stays empty.
+
+`mediaplayer.isMuted` true sends `Off 0x00` and false sends `On 0x01`, both with an empty payload. `mediaplayer.volume` sends `MoveToLevel 0x00` with `Level`, `TransitionTime` 0 and both option fields 0, never `MoveToLevelWithOnOff 0x04`, which would unmute. A nonzero volume sends at least level 1, and the level is kept within `MinLevel` `0x0002` and `MaxLevel` `0x0003` when the device reports them. Volume 0 sends `MoveToLevel` with `MinLevel`, or level 1 when the device does not report it; it never sends `Off`, because muting is the separate toggle.
+
 ### Window covering `0x0102`
 
 `Type` `0x0000` selects the cover class: `0`–`3`, `5`, `6` shade, `4` curtain, `7`, `8` blind. Commands are `UpOrOpen 0x00`, `DownOrClose 0x01`, `StopMotion 0x02`, `GoToLiftPercentage 0x05` and `GoToTiltPercentage 0x08`. A canonical position of 100 sends lift percentage 0 (open).
@@ -129,7 +142,7 @@ Writes become `On 0x01` / `Off 0x00`, `MoveToLevelWithOnOff 0x04`, `MoveToColorT
 
 ### Battery
 
-PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light and Switch have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
+PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light, Switch and Speaker have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
 
 ### Camera
 

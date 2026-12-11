@@ -132,6 +132,12 @@ image, for tests that map SDK device data; regenerate them with the image pin. C
 every run. Integers outside the safe range of a JavaScript number are read and written exactly. What describes the host the device shares its network with, its interfaces, network names, traffic counters and the Wake On LAN addresses,
 is left out.
 
+`ChipCaptureMappingTests` in the plugin tests feed each capture to the plugin's discovery offline, one node per device,
+with the root endpoint's `PartsList` narrowed to that device's endpoints. A table names the Reeve devices each capture must
+become, and a capture without a row fails, so a new capture needs a decision. Every command a discovered device declares is
+then sent, and anything that reaches the fake adapter must be a command in the cluster's `AcceptedCommandList` or an
+attribute in its `AttributeList`.
+
 ## Images
 
 Both images build from `src/Reeve.Adapters.Matter.Node` on `node:26-slim`; the build commands are in

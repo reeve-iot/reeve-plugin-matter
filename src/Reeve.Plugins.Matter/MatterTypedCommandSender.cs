@@ -78,6 +78,7 @@ internal sealed partial class MatterTypedCommandSender(
         LogWithheldValues(target, withheld);
 
         var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
+        RefuseWhatTheDeviceDoesNotAccept(target, writes, invokes, colorIsCTOnly, deviceSnapshot);
         var colour = ColourWrites.Of(writes);
         writes = await SendHueAndSaturationAsync(target, writes, colour, colorIsCTOnly, ct);
         writes = await SendXyAsync(target, writes, colour, colorIsCTOnly, ct);
@@ -127,6 +128,23 @@ internal sealed partial class MatterTypedCommandSender(
                 ? "This plugin instance holds no accumulated state for the device, so a value that converts "
                   + "against the device's own range cannot be translated."
                 : $"The device's accumulated state covers {deviceSnapshot.Count} cluster(s)."));
+    }
+
+    private void RefuseWhatTheDeviceDoesNotAccept(
+        Target target, IReadOnlyList<ClusterWrite> writes, IReadOnlyList<ClusterInvoke> invokes, bool colorIsCTOnly,
+        IReadOnlyDictionary<uint, string> deviceSnapshot)
+    {
+        var refusals = MatterWireConformance.Refusals(writes, invokes, colorIsCTOnly, deviceSnapshot);
+        if (refusals.Count == 0) return;
+
+        var described = string.Join("; ", refusals);
+        logger.LogWarning(
+            "[MatterPlugin:{InstanceId}] Typed command for {SourceId} ({DeviceType}) was refused before the wire: "
+            + "the device does not offer {Refused}.",
+            instanceId, target.SourceId, target.DeviceType, described);
+        throw new MatterCommandNotTranslatableException(
+            $"Typed command for {target.SourceId} ({target.DeviceType}) needs {described}. The device does not offer "
+            + "it, so nothing was sent.");
     }
 
     private void LogWithheldValues(Target target, IReadOnlyList<WithheldValue> withheld)

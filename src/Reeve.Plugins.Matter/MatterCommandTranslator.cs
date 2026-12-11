@@ -136,6 +136,9 @@ public static class MatterCommandTranslator
             case DeviceType.Valve:
                 TranslateValve(command, writes);
                 break;
+            case DeviceType.MediaPlayer:
+                TranslateSpeaker(command, writes);
+                break;
             case DeviceType.Camera:
                 TranslateCamera(command, writes, deviceSnapshot);
                 break;
@@ -234,6 +237,11 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.Valve)
         {
             return (TranslateValveInvokes(command), []);
+        }
+
+        if (command.DeviceType == DeviceType.MediaPlayer)
+        {
+            return (TranslateSpeakerInvokes(command, deviceSnapshot), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
@@ -637,6 +645,34 @@ public static class MatterCommandTranslator
             var target = isOpen ? ValveTargetStateOpen : ValveTargetStateClosed;
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveTargetState, Int(target)));
         }
+    }
+
+    private const string SpeakerIsMutedKey = "mediaplayer.isMuted";
+    private const string SpeakerVolumeKey = "mediaplayer.volume";
+    private const string AttrLevelControlMinLevel = "2";
+    private const string AttrLevelControlMaxLevel = "3";
+
+    private static void TranslateSpeaker(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, SpeakerIsMutedKey, out var isMuted))
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(!isMuted)));
+        }
+    }
+
+    private static IReadOnlyList<ClusterInvoke> TranslateSpeakerInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (!TryGetNumber(command, SpeakerVolumeKey, out var percent)) return [];
+
+        var minLevel = (int)(TryReadSnapshotNumber(snapshot, MatterClusterMapper.ClusterLevelControl, AttrLevelControlMinLevel) ?? 1);
+        var maxLevel = (int)(TryReadSnapshotNumber(snapshot, MatterClusterMapper.ClusterLevelControl, AttrLevelControlMaxLevel) ?? ZclLevelMax);
+        var level = percent <= 0
+            ? minLevel
+            : Math.Clamp(Math.Max(1, PercentToZclLevel(percent)), minLevel, Math.Max(minLevel, maxLevel));
+        return [new ClusterInvoke(
+            MatterClusterMapper.ClusterLevelControl, MatterPlugin.LevelControlCommandMoveToLevel,
+            $"{{\"0\":{level},\"1\":0,\"2\":0,\"3\":0}}")];
     }
 
     private const uint CommandValveOpen = 0x00;

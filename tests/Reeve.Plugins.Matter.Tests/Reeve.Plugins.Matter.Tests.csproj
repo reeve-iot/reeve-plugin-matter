@@ -35,6 +35,7 @@
     <None Include="VendorPacks/Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/wire/*.json" Link="Fixtures/wire/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/chip/*.json" Link="Fixtures/chip/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Reeve.Plugins.Matter/VendorPacks/vendor-pack.schema.json" Link="VendorPacks/vendor-pack.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
