@@ -361,7 +361,7 @@ public sealed partial class MatterPlugin
 
     private static readonly TimeSpan SessionHealthHeartbeat = TimeSpan.FromMinutes(1);
 
-    private static readonly TimeSpan SessionHealthStaleAfter = TimeSpan.FromMinutes(3);
+    internal static readonly TimeSpan SessionHealthStaleAfter = TimeSpan.FromMinutes(3);
 
     private static readonly TimeSpan SessionHealthTtl = TimeSpan.FromMinutes(10);
 
@@ -396,7 +396,7 @@ public sealed partial class MatterPlugin
         FreshnessWindowFromGrant(
             _nodeGrantedMaxInterval.TryGetValue(nodeId, out var granted) ? (int)granted.TotalSeconds : null);
 
-    private static TimeSpan FreshnessWindowFromGrant(int? grantedSeconds)
+    internal static TimeSpan FreshnessWindowFromGrant(int? grantedSeconds)
     {
         if (grantedSeconds is not { } seconds || seconds <= 0)
             return PushFreshnessWindow;
@@ -2542,7 +2542,7 @@ public sealed partial class MatterPlugin
     private static bool IcdSupportsCheckIn(StoredNode node) =>
         (node.IcdFeatureMap & IcdFeatureLongIdleTimeSupport) != 0;
 
-    private static string IcdKind(StoredNode node) => node switch
+    internal static string IcdKind(StoredNode node) => node switch
     {
         { IcdFeatureMap: null, IcdOperatingMode: null } => "ICD",
         { IcdOperatingMode: 1 } => "LIT",
@@ -4515,7 +4515,7 @@ public sealed partial class MatterPlugin
         }
     }
 
-    private static string DescribeUnresolvedSpan(TimeSpan span)
+    internal static string DescribeUnresolvedSpan(TimeSpan span)
     {
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
         if (span.TotalDays >= 1) return $"{(int)span.TotalDays} d {span.Hours} h";
@@ -5585,7 +5585,7 @@ public sealed partial class MatterPlugin
     internal static string MarkdownCell(string value) =>
         value.Replace("\\", "\\\\").Replace("|", "\\|").ReplaceLineEndings(" ").Trim();
 
-    private static string FriendlyNameFor(StoredNode node)
+    internal static string FriendlyNameFor(StoredNode node)
     {
         if (!string.IsNullOrWhiteSpace(node.Label))
             return node.Label;
