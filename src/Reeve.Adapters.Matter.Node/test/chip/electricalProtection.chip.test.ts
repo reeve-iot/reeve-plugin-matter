@@ -36,7 +36,7 @@ beforeAll(async () => {
   const device = await ChipDevice.start({ app: 'chip-electrical-protection-app' });
   teardown.push({ what: `the CHIP device ${device.container}`, close: () => device.remove() });
   rig = await AdapterRig.start(teardown);
-  commissioned = await rig.commission(device.qrPayload);
+  commissioned = await rig.commission(device);
   capture = new NodeCapture(rig, commissioned.nodeId);
   const subscribed = await rig.subscribeAll(commissioned.nodeId);
   expect(subscribed.success, subscribed.errorMessage).toBe(true);
