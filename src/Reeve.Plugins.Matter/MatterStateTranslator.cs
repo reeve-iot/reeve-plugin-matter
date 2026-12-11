@@ -167,295 +167,240 @@ public static class MatterStateTranslator
         ArgumentNullException.ThrowIfNull(snapshot);
 
         var clusters = new HashSet<uint>(snapshot.Keys);
-        var unmapped = (IReadOnlyList<CanonicalUnmappedProperty>?)null;
-
-        if (clusters.Contains(MatterClusterMapper.ClusterBooleanState) &&
-            deviceTypeId != MatterClusterMapper.DeviceTypeContactSensor &&
-            deviceTypeId != MatterClusterMapper.DeviceTypeWaterLeakDetector)
-        {
-            unmapped = AppendBooleanStateUnmapped(
-                unmapped, ReadBool(snapshot, MatterClusterMapper.ClusterBooleanState, AttrBooleanStateValue));
-        }
-
-        bool    hasPowerSource = clusters.Contains(MatterClusterMapper.ClusterPowerSource);
-        double? batteryLevel   = null;
-        bool?   batteryLow     = null;
-        if (hasPowerSource)
-        {
-            var batPctRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterPowerSource, AttrBatPercentRemaining);
-            if (batPctRaw is not null) batteryLevel = batPctRaw.Value / 2.0;
-
-            var batLevelRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterPowerSource, AttrBatChargeLevel);
-            if (batLevelRaw is not null) batteryLow = (int)batLevelRaw.Value >= 1;
-        }
-        var unmappedForLightSwitch = hasPowerSource
+        var unmapped = BooleanStateUnmapped(snapshot, clusters, deviceTypeId);
+        var (batteryLevel, batteryLow) = ReadBattery(snapshot, clusters);
+        var unmappedForLightSwitch = clusters.Contains(MatterClusterMapper.ClusterPowerSource)
             ? AppendBatteryUnmapped(unmapped, batteryLevel, batteryLow)
             : unmapped;
 
-        switch (MatterClusterMapper.ClassOf(deviceTypeId, clusters))
+        return MatterClusterMapper.ClassOf(deviceTypeId, clusters) switch
         {
-            case MatterClusterMapper.DeviceClass.Camera:
-                return BuildCamera(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped);
-            case MatterClusterMapper.DeviceClass.Vacuum:
+            MatterClusterMapper.DeviceClass.Camera =>
+                BuildCamera(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+            MatterClusterMapper.DeviceClass.Vacuum =>
+                BuildVacuum(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel),
+            MatterClusterMapper.DeviceClass.Light => clusters.Contains(MatterClusterMapper.ClusterOnOff)
+                ? BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                : null,
+            MatterClusterMapper.DeviceClass.Switch => clusters.Contains(MatterClusterMapper.ClusterOnOff)
+                ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                : null,
+            MatterClusterMapper.DeviceClass.SceneController =>
+                new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
+                    UnmappedProperties: unmapped, BatteryLevel: batteryLevel, BatteryLow: batteryLow),
+            MatterClusterMapper.DeviceClass.Climate =>
+                BuildClimate(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow),
+            MatterClusterMapper.DeviceClass.SmokeCoAlarm =>
+                BuildSmokeCoAlarm(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow),
+            MatterClusterMapper.DeviceClass.Cover =>
+                BuildCover(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
+            MatterClusterMapper.DeviceClass.Lock =>
+                BuildLock(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow),
+            MatterClusterMapper.DeviceClass.Fan =>
+                BuildFan(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
+            MatterClusterMapper.DeviceClass.Valve =>
+                BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
+            _ => BuildSensor(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, deviceTypeId,
+                unmapped, batteryLevel, batteryLow),
+        };
+    }
+
+    private static IReadOnlyList<CanonicalUnmappedProperty>? BooleanStateUnmapped(
+        IReadOnlyDictionary<uint, string> snapshot, HashSet<uint> clusters, uint deviceTypeId)
+    {
+        if (!clusters.Contains(MatterClusterMapper.ClusterBooleanState) ||
+            deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor ||
+            deviceTypeId == MatterClusterMapper.DeviceTypeWaterLeakDetector)
+        {
+            return null;
+        }
+
+        return AppendBooleanStateUnmapped(
+            null, ReadBool(snapshot, MatterClusterMapper.ClusterBooleanState, AttrBooleanStateValue));
+    }
+
+    private static (double? Level, bool? Low) ReadBattery(
+        IReadOnlyDictionary<uint, string> snapshot, HashSet<uint> clusters)
+    {
+        if (!clusters.Contains(MatterClusterMapper.ClusterPowerSource)) return (null, null);
+
+        var percentRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterPowerSource, AttrBatPercentRemaining);
+        var chargeLevelRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterPowerSource, AttrBatChargeLevel);
+        return (
+            percentRaw is { } percent ? percent / 2.0 : null,
+            chargeLevelRaw is { } chargeLevel ? (int)chargeLevel >= 1 : null);
+    }
+
+    private static VacuumDevice BuildVacuum(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, double? batteryLevel)
+    {
+        var serviceArea = ScopedCluster(snapshot, MatterClusterMapper.ClusterServiceArea);
+        var areas = MatterServiceAreas.Read(serviceArea);
+        var reported = MatterServiceAreas.ReadSelectedAreaIds(serviceArea);
+        var currentAreaId = MatterServiceAreas.ReadCurrentAreaId(serviceArea);
+
+        return new VacuumDevice(
+            id, sourceId, friendlyName, online, lastUpdateUtc,
+            Activity: FoldVacuumActivity(snapshot),
+            Command: null,
+            FanSpeed: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterRvcCleanMode),
+            BatteryLevel: batteryLevel,
+            UnmappedProperties: unmapped)
+        {
+            SelectedAreas = reported is null ? null : areas.TokensFor(reported),
+            CurrentArea = currentAreaId is null ? null : areas.TokenFor(currentAreaId.Value),
+        };
+    }
+
+    private sealed class SensorReader(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        public bool AnyCluster { get; private set; }
+
+        public bool Has(uint clusterId)
+        {
+            if (!snapshot.ContainsKey(clusterId)) return false;
+            AnyCluster = true;
+            return true;
+        }
+
+        public double? Number(uint clusterId, string attrId)
+            => Has(clusterId) ? ReadNumber(snapshot, clusterId, attrId) : null;
+
+        public double? Divided(uint clusterId, string attrId, double divisor)
+            => Number(clusterId, attrId) is { } value ? value / divisor : null;
+
+        public bool? Occupied()
+            => Number(MatterClusterMapper.ClusterOccupancySensing, AttrOccupancy) is { } value
+                ? ((int)value & 0x1) != 0
+                : null;
+
+        public double? Illuminance()
+            => Number(MatterClusterMapper.ClusterIlluminanceMeasurement, AttrMeasuredValue) is { } raw
+                ? MatterIlluminanceToLux(raw)
+                : null;
+
+        public double? Concentration(uint clusterId, bool targetIsPpm)
+        {
+            if (!Has(clusterId)) return null;
+            var (value, unit) = ReadConcentrationRaw(clusterId);
+            return value is { } v ? ConcentrationToCanonical(v, unit, targetIsPpm) : null;
+        }
+
+        public double? Radon()
+        {
+            if (!Has(MatterClusterMapper.ClusterRadonConcentration)) return null;
+            var (value, unit) = ReadConcentrationRaw(MatterClusterMapper.ClusterRadonConcentration);
+            return value is { } v ? RadonToCanonical(v, unit) : null;
+        }
+
+        public double? CumulativeEnergy()
+            => Has(MatterClusterMapper.ClusterElectricalEnergyMeasurement)
+                ? ReadEemCumulativeEnergyImported(
+                    ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement))
+                : null;
+
+        public int? AirQualityOrdinal()
+        {
+            if (!Has(MatterClusterMapper.ClusterAirQuality)) return null;
+            var raw = ReadNumber(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality);
+            return raw is { } ordinal && (int)ordinal is >= 1 and <= 6 ? (int)ordinal : null;
+        }
+
+        public (bool? ContactOpen, bool? LeakDetected) BooleanState(uint deviceTypeId)
+        {
+            if (deviceTypeId is not (MatterClusterMapper.DeviceTypeContactSensor
+                    or MatterClusterMapper.DeviceTypeWaterLeakDetector)
+                || !Has(MatterClusterMapper.ClusterBooleanState))
             {
-                var serviceArea = ScopedCluster(snapshot, MatterClusterMapper.ClusterServiceArea);
-                var areas = MatterServiceAreas.Read(serviceArea);
-                var reported = MatterServiceAreas.ReadSelectedAreaIds(serviceArea);
-                var currentAreaId = MatterServiceAreas.ReadCurrentAreaId(serviceArea);
-
-                return new VacuumDevice(
-                    id, sourceId, friendlyName, online, lastUpdateUtc,
-                    Activity: FoldVacuumActivity(snapshot),
-                    Command: null,
-                    FanSpeed: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterRvcCleanMode),
-                    BatteryLevel: batteryLevel,
-                    UnmappedProperties: unmapped)
-                {
-                    SelectedAreas = reported is null ? null : areas.TokensFor(reported),
-                    CurrentArea = currentAreaId is null ? null : areas.TokenFor(currentAreaId.Value),
-                };
+                return (null, null);
             }
-            case MatterClusterMapper.DeviceClass.Light:
-                return clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                    ? BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                    : null;
-            case MatterClusterMapper.DeviceClass.Switch:
-                return clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                    ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                    : null;
-            case MatterClusterMapper.DeviceClass.SceneController:
-                return new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
-                    UnmappedProperties: unmapped, BatteryLevel: batteryLevel, BatteryLow: batteryLow);
-            case MatterClusterMapper.DeviceClass.Climate:
-                return BuildClimate(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow);
-            case MatterClusterMapper.DeviceClass.SmokeCoAlarm:
-                return BuildSmokeCoAlarm(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow);
-            case MatterClusterMapper.DeviceClass.Cover:
-                return BuildCover(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
-            case MatterClusterMapper.DeviceClass.Lock:
-                return BuildLock(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow);
-            case MatterClusterMapper.DeviceClass.Fan:
-                return BuildFan(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
-            case MatterClusterMapper.DeviceClass.Valve:
-                return BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
-        }
 
-        bool anySensorCluster = false;
-        double? temperature  = null;
-        double? humidity     = null;
-        bool?   occupancy    = null;
-        double? illuminance  = null;
-        double? power        = null;
-        double? voltage      = null;
-        double? current      = null;
-        double? co2          = null;
-        double? pm25         = null;
-        double? formaldehyde = null;
-        double? pm1          = null;
-        double? pm10         = null;
-        double? voc          = null;
-        double? pressure     = null;
-        double? flow         = null;
-        double? soilMoisture = null;
-        double? carbonMonoxide  = null;
-        double? nitrogenDioxide = null;
-        double? ozone           = null;
-        double? radon           = null;
-
-        if (clusters.Contains(MatterClusterMapper.ClusterTemperatureMeasurement))
-        {
-            anySensorCluster = true;
-            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterTemperatureMeasurement, AttrMeasuredValue);
-            temperature = v is { } x ? x / CentiDegreePerDegree : null;
-        }
-
-        if (clusters.Contains(MatterClusterMapper.ClusterRelativeHumidityMeasurement))
-        {
-            anySensorCluster = true;
-            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterRelativeHumidityMeasurement, AttrMeasuredValue);
-            humidity = v is { } x ? x / CentiDegreePerDegree : null;
-        }
-
-        if (clusters.Contains(MatterClusterMapper.ClusterOccupancySensing))
-        {
-            anySensorCluster = true;
-            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterOccupancySensing, AttrOccupancy);
-            occupancy = v is { } x ? ((int)x & 0x1) != 0 : null;
-        }
-
-        if (clusters.Contains(MatterClusterMapper.ClusterIlluminanceMeasurement))
-        {
-            anySensorCluster = true;
-            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterIlluminanceMeasurement, AttrMeasuredValue);
-            illuminance = v is { } raw ? MatterIlluminanceToLux(raw) : null;
-        }
-
-        if (clusters.Contains(MatterClusterMapper.ClusterElectricalPowerMeasurement))
-        {
-            anySensorCluster = true;
-            var rawPower   = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower);
-            var rawVoltage = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage);
-            var rawCurrent = ReadNumber(snapshot, MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent);
-            power   = rawPower   is { } pw ? pw   / 1000.0 : null;
-            voltage = rawVoltage is { } vt ? vt   / 1000.0 : null;
-            current = rawCurrent is { } cr ? cr   / 1000.0 : null;
-        }
-
-        if (clusters.Contains(MatterClusterMapper.ClusterCarbonDioxideConcentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonDioxideConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonDioxideConcentration, AttrConcentrationMeasurementUnit);
-            co2 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: true) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterPm25Concentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm25Concentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm25Concentration, AttrConcentrationMeasurementUnit);
-            pm25 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterFormaldehydeConcentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterFormaldehydeConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterFormaldehydeConcentration, AttrConcentrationMeasurementUnit);
-            formaldehyde = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterPm1Concentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm1Concentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm1Concentration, AttrConcentrationMeasurementUnit);
-            pm1 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterPm10Concentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterPm10Concentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterPm10Concentration, AttrConcentrationMeasurementUnit);
-            pm10 = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterTvocConcentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterTvocConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterTvocConcentration, AttrConcentrationMeasurementUnit);
-            voc = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterCarbonMonoxideConcentration)
-            && !clusters.Contains(MatterClusterMapper.ClusterSmokeCoAlarm))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasurementUnit);
-            carbonMonoxide = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: true) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterNitrogenDioxideConcentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterNitrogenDioxideConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterNitrogenDioxideConcentration, AttrConcentrationMeasurementUnit);
-            nitrogenDioxide = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterOzoneConcentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterOzoneConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterOzoneConcentration, AttrConcentrationMeasurementUnit);
-            ozone = rawVal is { } v ? ConcentrationToCanonical(v, rawUnit is { } u ? (int)u : null, targetIsPpm: false) : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterRadonConcentration))
-        {
-            anySensorCluster = true;
-            var rawVal  = ReadNumber(snapshot, MatterClusterMapper.ClusterRadonConcentration, AttrConcentrationMeasuredValue);
-            var rawUnit = ReadNumber(snapshot, MatterClusterMapper.ClusterRadonConcentration, AttrConcentrationMeasurementUnit);
-            radon = rawVal is { } v ? RadonToCanonical(v, rawUnit is { } u ? (int)u : null) : null;
-        }
-
-        if (clusters.Contains(MatterClusterMapper.ClusterPressureMeasurement))
-        {
-            anySensorCluster = true;
-            pressure = ReadNumber(snapshot, MatterClusterMapper.ClusterPressureMeasurement, AttrMeasuredValue);
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterFlowMeasurement))
-        {
-            anySensorCluster = true;
-            var v = ReadNumber(snapshot, MatterClusterMapper.ClusterFlowMeasurement, AttrMeasuredValue);
-            flow = v is { } x ? x / 10.0 : null;
-        }
-        if (clusters.Contains(MatterClusterMapper.ClusterSoilMeasurement))
-        {
-            anySensorCluster = true;
-            soilMoisture = ReadNumber(snapshot, MatterClusterMapper.ClusterSoilMeasurement, AttrSoilMoistureMeasuredValue);
-        }
-
-        double? energy = null;
-        if (clusters.Contains(MatterClusterMapper.ClusterElectricalEnergyMeasurement))
-        {
-            anySensorCluster = true;
-            energy = ReadEemCumulativeEnergyImported(ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement));
-        }
-
-        int? airQualityEnumOrdinal = null;
-        if (clusters.Contains(MatterClusterMapper.ClusterAirQuality))
-        {
-            anySensorCluster = true;
-            var rawOrdinal = ReadNumber(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality);
-            if (rawOrdinal is { } ord && (int)ord >= 1 && (int)ord <= 6)
-                airQualityEnumOrdinal = (int)ord;
-        }
-
-        bool? contactOpen = null;
-        bool? leakDetected = null;
-        if (clusters.Contains(MatterClusterMapper.ClusterBooleanState) &&
-            deviceTypeId is MatterClusterMapper.DeviceTypeContactSensor or MatterClusterMapper.DeviceTypeWaterLeakDetector)
-        {
-            anySensorCluster = true;
             var raw = ReadBool(snapshot, MatterClusterMapper.ClusterBooleanState, AttrBooleanStateValue);
-            if (deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor) contactOpen = raw is { } b ? !b : null;
-            else leakDetected = raw;
+            return deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor
+                ? (raw is { } open ? !open : null, null)
+                : (null, raw);
         }
 
-        var sensorUnmapped = airQualityEnumOrdinal is { } aqOrd
-            ? FilterUnmapped(AppendAirQualityEnumUnmapped(unmapped, aqOrd))
+        private (double? Value, int? Unit) ReadConcentrationRaw(uint clusterId)
+        {
+            var value = ReadNumber(snapshot, clusterId, AttrConcentrationMeasuredValue);
+            var unit = ReadNumber(snapshot, clusterId, AttrConcentrationMeasurementUnit);
+            return (value, unit is { } u ? (int)u : null);
+        }
+    }
+
+    private static SensorDevice? BuildSensor(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc, uint deviceTypeId,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
+        double? batteryLevel, bool? batteryLow)
+    {
+        var reader = new SensorReader(snapshot);
+
+        var temperature = reader.Divided(MatterClusterMapper.ClusterTemperatureMeasurement, AttrMeasuredValue, CentiDegreePerDegree);
+        var humidity = reader.Divided(MatterClusterMapper.ClusterRelativeHumidityMeasurement, AttrMeasuredValue, CentiDegreePerDegree);
+        var occupancy = reader.Occupied();
+        var illuminance = reader.Illuminance();
+        var power = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower, 1000.0);
+        var voltage = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage, 1000.0);
+        var current = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent, 1000.0);
+        var co2 = reader.Concentration(MatterClusterMapper.ClusterCarbonDioxideConcentration, targetIsPpm: true);
+        var pm25 = reader.Concentration(MatterClusterMapper.ClusterPm25Concentration, targetIsPpm: false);
+        var formaldehyde = reader.Concentration(MatterClusterMapper.ClusterFormaldehydeConcentration, targetIsPpm: false);
+        var pm1 = reader.Concentration(MatterClusterMapper.ClusterPm1Concentration, targetIsPpm: false);
+        var pm10 = reader.Concentration(MatterClusterMapper.ClusterPm10Concentration, targetIsPpm: false);
+        var voc = reader.Concentration(MatterClusterMapper.ClusterTvocConcentration, targetIsPpm: false);
+        var carbonMonoxide = snapshot.ContainsKey(MatterClusterMapper.ClusterSmokeCoAlarm)
+            ? null
+            : reader.Concentration(MatterClusterMapper.ClusterCarbonMonoxideConcentration, targetIsPpm: true);
+        var nitrogenDioxide = reader.Concentration(MatterClusterMapper.ClusterNitrogenDioxideConcentration, targetIsPpm: false);
+        var ozone = reader.Concentration(MatterClusterMapper.ClusterOzoneConcentration, targetIsPpm: false);
+        var radon = reader.Radon();
+        var pressure = reader.Number(MatterClusterMapper.ClusterPressureMeasurement, AttrMeasuredValue);
+        var flow = reader.Divided(MatterClusterMapper.ClusterFlowMeasurement, AttrMeasuredValue, 10.0);
+        var soilMoisture = reader.Number(MatterClusterMapper.ClusterSoilMeasurement, AttrSoilMoistureMeasuredValue);
+        var energy = reader.CumulativeEnergy();
+        var airQualityEnumOrdinal = reader.AirQualityOrdinal();
+        var (contactOpen, leakDetected) = reader.BooleanState(deviceTypeId);
+
+        if (!reader.AnyCluster) return null;
+
+        var sensorUnmapped = airQualityEnumOrdinal is { } ordinal
+            ? FilterUnmapped(AppendAirQualityEnumUnmapped(unmapped, ordinal))
             : unmapped;
 
-        if (anySensorCluster)
+        return new SensorDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
+            ContactOpen:      contactOpen,
+            LeakDetected:     leakDetected,
+            Temperature:      temperature,
+            Humidity:         humidity,
+            OccupancyDetected: occupancy,
+            Illuminance:      illuminance,
+            Power:            power,
+            Voltage:          voltage,
+            Current:          current,
+            Co2:              co2,
+            Pm25:             pm25,
+            Formaldehyde:     formaldehyde,
+            Pm1:              pm1,
+            Pm10:             pm10,
+            Voc:              voc,
+            UnmappedProperties: sensorUnmapped,
+            BatteryLevel:     batteryLevel,
+            BatteryLow:       batteryLow,
+            Energy:           energy,
+            Pressure:         pressure,
+            SoilMoisture:     soilMoisture,
+            AirQualityIndex:  null)
         {
-            return new SensorDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
-                ContactOpen:      contactOpen,
-                LeakDetected:     leakDetected,
-                Temperature:      temperature,
-                Humidity:         humidity,
-                OccupancyDetected: occupancy,
-                Illuminance:      illuminance,
-                Power:            power,
-                Voltage:          voltage,
-                Current:          current,
-                Co2:              co2,
-                Pm25:             pm25,
-                Formaldehyde:     formaldehyde,
-                Pm1:              pm1,
-                Pm10:             pm10,
-                Voc:              voc,
-                UnmappedProperties: sensorUnmapped,
-                BatteryLevel:     batteryLevel,
-                BatteryLow:       batteryLow,
-                Energy:           energy,
-                Pressure:         pressure,
-                SoilMoisture:     soilMoisture,
-                AirQualityIndex:  null)
-            {
-                Flow            = flow,
-                CarbonMonoxide  = carbonMonoxide,
-                NitrogenDioxide = nitrogenDioxide,
-                Ozone           = ozone,
-                Radon           = radon,
-            };
-        }
-
-        return null;
+            Flow            = flow,
+            CarbonMonoxide  = carbonMonoxide,
+            NitrogenDioxide = nitrogenDioxide,
+            Ozone           = ozone,
+            Radon           = radon,
+        };
     }
 
     private static ClimateDevice BuildClimate(
@@ -506,12 +451,7 @@ public static class MatterStateTranslator
         bool? smokeDetected = smokeStateRaw is { } sm ? (int)sm != 0 : null;
         bool? coDetected    = coStateRaw    is { } co ? (int)co != 0 : null;
 
-        int? highestAlarm = null;
-        if (smokeStateRaw is { } sr) highestAlarm = highestAlarm is null ? (int)sr : Math.Max(highestAlarm.Value, (int)sr);
-        if (coStateRaw    is { } cr) highestAlarm = highestAlarm is null ? (int)cr : Math.Max(highestAlarm.Value, (int)cr);
-        string? alarmState = highestAlarm is { } ha
-            ? (AlarmStateToken.TryGetValue(ha, out var tok) ? tok : null)
-            : null;
+        var alarmState = FoldAlarmState(smokeStateRaw, coStateRaw);
 
         var muted         = ReadBool(snapshot, MatterClusterMapper.ClusterSmokeCoAlarm, AttrSmokeCoDeviceMuted);
 
@@ -535,11 +475,7 @@ public static class MatterStateTranslator
             id, sourceId, friendlyName, online, lastUpdateUtc,
             SmokeDetected: smokeDetected,
             CoDetected:    coDetected,
-            CoPpm:         ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasuredValue) is { } coRaw
-                ? ConcentrationToCanonical(coRaw,
-                    ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasurementUnit) is { } coUnit ? (int)coUnit : null,
-                    targetIsPpm: true)
-                : null,
+            CoPpm:         ReadCoPpm(snapshot),
             TestMode:      testMode,
             BatteryLevel:  batteryLevel,
             BatteryLow:    smokeBatteryLow,
@@ -549,6 +485,21 @@ public static class MatterStateTranslator
             Muted:         muted,
             Sensitivity:   sensitivity,
             AlarmState:    alarmState);
+    }
+
+    private static string? FoldAlarmState(double? smokeState, double? coState)
+    {
+        var levels = new[] { smokeState, coState }.OfType<double>().Select(state => (int)state).ToList();
+        return levels.Count > 0 && AlarmStateToken.TryGetValue(levels.Max(), out var token) ? token : null;
+    }
+
+    private static double? ReadCoPpm(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var raw = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasuredValue);
+        if (raw is not { } value) return null;
+
+        var unit = ReadNumber(snapshot, MatterClusterMapper.ClusterCarbonMonoxideConcentration, AttrConcentrationMeasurementUnit);
+        return ConcentrationToCanonical(value, unit is { } u ? (int)u : null, targetIsPpm: true);
     }
 
     private static CoverDevice BuildCover(
@@ -724,6 +675,8 @@ public static class MatterStateTranslator
             UnmappedProperties: unmapped);
     }
 
+    private readonly record struct LightColor(int? Temperature, ColorValue? Color, string? Mode);
+
     private static LightDevice BuildLight(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
@@ -737,46 +690,50 @@ public static class MatterStateTranslator
             brightness = ZclLevelToPercent(level);
         }
 
-        int? colorTemp = null;
-        ColorValue? color = null;
-        string? colorMode = null;
-        if (snapshot.ContainsKey(MatterClusterMapper.ClusterColorControl))
-        {
-            var mode = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrColorMode);
-            colorMode = mode is { } cm ? MatterClusterMapper.ColorModeToken((int)cm) : null;
-            if (mode is { } m && (byte)m == ColorModeColorTemperature)
-            {
-                if (ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrColorTemperatureMireds) is > 0 and { } mireds)
-                {
-                    colorTemp = MiredsToKelvin(mireds);
-                }
-            }
-            else if (mode is { } m2 && (byte)m2 == ColorModeHueSaturation)
-            {
-                var hueRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentHue);
-                var satRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentSaturation);
-                if (hueRaw is { } hv && satRaw is { } sv)
-                {
-                    var hDeg = hv / 254.0 * 360.0;
-                    var sPct = sv / 254.0 * 100.0;
-                    var (r, g, b) = HsToRgb(hDeg, sPct);
-                    color = new ColorValue(r, g, b, ColorModel.HueSaturation, Hue: hDeg, Saturation: sPct);
-                }
-            }
-            else
-            {
-                var x = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentX);
-                var y = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentY);
-                if (x is { } xv && y is { } yv)
-                {
-                    color = MatterXyToRgb(xv, yv);
-                }
-            }
-        }
+        var color = ReadLightColor(snapshot);
 
-        return new LightDevice(id, sourceId, friendlyName, online, ts, isOn, brightness, colorTemp, color,
+        return new LightDevice(id, sourceId, friendlyName, online, ts, isOn, brightness, color.Temperature, color.Color,
             UnmappedProperties: unmapped,
-            ColorMode: colorMode);
+            ColorMode: color.Mode);
+    }
+
+    private static LightColor ReadLightColor(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        if (!snapshot.ContainsKey(MatterClusterMapper.ClusterColorControl)) return default;
+
+        var mode = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrColorMode);
+        var modeToken = mode is { } cm ? MatterClusterMapper.ColorModeToken((int)cm) : null;
+        byte? modeByte = mode is { } m ? (byte)m : null;
+        return modeByte switch
+        {
+            ColorModeColorTemperature => new LightColor(ReadColorTemperature(snapshot), null, modeToken),
+            ColorModeHueSaturation => new LightColor(null, ReadHueSaturationColor(snapshot), modeToken),
+            _ => new LightColor(null, ReadXyColor(snapshot), modeToken),
+        };
+    }
+
+    private static int? ReadColorTemperature(IReadOnlyDictionary<uint, string> snapshot)
+        => ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrColorTemperatureMireds) is > 0 and { } mireds
+            ? MiredsToKelvin(mireds)
+            : null;
+
+    private static ColorValue? ReadHueSaturationColor(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var hueRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentHue);
+        var satRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentSaturation);
+        if (hueRaw is not { } hue || satRaw is not { } saturation) return null;
+
+        var hDeg = hue / 254.0 * 360.0;
+        var sPct = saturation / 254.0 * 100.0;
+        var (r, g, b) = HsToRgb(hDeg, sPct);
+        return new ColorValue(r, g, b, ColorModel.HueSaturation, Hue: hDeg, Saturation: sPct);
+    }
+
+    private static ColorValue? ReadXyColor(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var x = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentX);
+        var y = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrCurrentY);
+        return x is { } xv && y is { } yv ? MatterXyToRgb(xv, yv) : null;
     }
 
     private static ValveDevice BuildValve(
@@ -955,40 +912,53 @@ public static class MatterStateTranslator
 
         var current = ReadNumber(snapshot, clusterId, AttrModeCurrentMode);
         if (current is null) return false;
-        if (!TryGetAttribute(snapshot, clusterId, AttrModeSupportedModes, out var modes)) return false;
-        if (modes.ValueKind != JsonValueKind.Array) return false;
+        if (!TryGetArrayAttribute(snapshot, clusterId, AttrModeSupportedModes, out var modes)) return false;
 
         foreach (var option in modes.EnumerateArray())
         {
-            if (option.ValueKind != JsonValueKind.Object) continue;
-            if (!option.TryGetProperty(ModeOptionModeField, out var modeEl)) continue;
-            if (!modeEl.TryGetDouble(out var mode) || (int)mode != (int)current.Value) continue;
+            if (!TryGetModeValue(option, out var mode) || (int)mode != (int)current.Value) continue;
 
-            if (option.TryGetProperty(ModeOptionLabelField, out var labelEl) &&
-                labelEl.ValueKind == JsonValueKind.String)
-            {
-                label = labelEl.GetString();
-            }
-
-            var found = new List<int>();
-            if (option.TryGetProperty(ModeOptionTagsField, out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var tag in tagsEl.EnumerateArray())
-                {
-                    if (tag.ValueKind == JsonValueKind.Object &&
-                        tag.TryGetProperty(ModeTagValueField, out var valueEl) &&
-                        valueEl.TryGetDouble(out var value))
-                    {
-                        found.Add((int)value);
-                    }
-                }
-            }
-
-            tags = found;
+            label = ReadModeLabel(option);
+            tags = ReadModeTags(option, standardTagsOnly: false);
             return true;
         }
 
         return false;
+    }
+
+    private static bool TryGetModeValue(JsonElement option, out double mode)
+    {
+        mode = 0;
+        return option.ValueKind == JsonValueKind.Object
+            && option.TryGetProperty(ModeOptionModeField, out var modeEl)
+            && modeEl.TryGetDouble(out mode);
+    }
+
+    private static string? ReadModeLabel(JsonElement option)
+        => option.TryGetProperty(ModeOptionLabelField, out var labelEl) && labelEl.ValueKind == JsonValueKind.String
+            ? labelEl.GetString()
+            : null;
+
+    private static List<int> ReadModeTags(JsonElement option, bool standardTagsOnly)
+    {
+        var found = new List<int>();
+        if (!option.TryGetProperty(ModeOptionTagsField, out var tagsEl) || tagsEl.ValueKind != JsonValueKind.Array)
+        {
+            return found;
+        }
+
+        foreach (var tag in tagsEl.EnumerateArray())
+        {
+            if (tag.ValueKind == JsonValueKind.Object &&
+                !(standardTagsOnly && tag.TryGetProperty(ModeTagMfgCodeField, out _)) &&
+                tag.TryGetProperty(ModeTagValueField, out var valueEl) &&
+                valueEl.TryGetDouble(out var value))
+            {
+                found.Add((int)value);
+            }
+        }
+
+        return found;
     }
 
     private static string? FoldVacuumActivity(IReadOnlyDictionary<uint, string> snapshot)
@@ -1021,36 +991,13 @@ public static class MatterStateTranslator
         IReadOnlyDictionary<uint, string> snapshot, uint clusterId,
         Func<string?, IReadOnlyList<int>, bool> matches)
     {
-        if (!TryGetAttribute(snapshot, clusterId, AttrModeSupportedModes, out var modes)) return null;
-        if (modes.ValueKind != JsonValueKind.Array) return null;
+        if (!TryGetArrayAttribute(snapshot, clusterId, AttrModeSupportedModes, out var modes)) return null;
 
         foreach (var option in modes.EnumerateArray())
         {
-            if (option.ValueKind != JsonValueKind.Object) continue;
-            if (!option.TryGetProperty(ModeOptionModeField, out var modeEl)) continue;
-            if (!modeEl.TryGetDouble(out var mode)) continue;
+            if (!TryGetModeValue(option, out var mode)) continue;
 
-            var label = option.TryGetProperty(ModeOptionLabelField, out var labelEl) &&
-                        labelEl.ValueKind == JsonValueKind.String
-                ? labelEl.GetString()
-                : null;
-
-            var tags = new List<int>();
-            if (option.TryGetProperty(ModeOptionTagsField, out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var tagEl in tagsEl.EnumerateArray())
-                {
-                    if (tagEl.ValueKind == JsonValueKind.Object &&
-                        !tagEl.TryGetProperty(ModeTagMfgCodeField, out _) &&
-                        tagEl.TryGetProperty(ModeTagValueField, out var valueEl) &&
-                        valueEl.TryGetDouble(out var value))
-                    {
-                        tags.Add((int)value);
-                    }
-                }
-            }
-
-            if (matches(label, tags)) return (int)mode;
+            if (matches(ReadModeLabel(option), ReadModeTags(option, standardTagsOnly: true))) return (int)mode;
         }
 
         return null;
@@ -1103,8 +1050,7 @@ public static class MatterStateTranslator
         IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId, double? wantedId)
     {
         if (wantedId is not { } id) return null;
-        if (!TryGetAttribute(snapshot, clusterId, attrId, out var list)) return null;
-        if (list.ValueKind != JsonValueKind.Array) return null;
+        if (!TryGetArrayAttribute(snapshot, clusterId, attrId, out var list)) return null;
         foreach (var entry in list.EnumerateArray())
         {
             if (entry.ValueKind != JsonValueKind.Object) continue;
@@ -1118,39 +1064,70 @@ public static class MatterStateTranslator
 
     private static string? ReadPresetAtPosition(IReadOnlyDictionary<uint, string> snapshot)
     {
-        const uint ptz = MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement;
-        var axes = new[] { MptzFieldPan, MptzFieldTilt, MptzFieldZoom };
-        var here = new double[axes.Length];
-        for (var i = 0; i < axes.Length; i++)
+        var here = ReadPtzPosition(snapshot);
+        if (here is null) return null;
+        if (!TryGetArrayAttribute(snapshot, MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement,
+                MatterClusterMapper.PtzAttrMptzPresets, out var list))
         {
-            if (ReadStructNumber(snapshot, ptz, MatterClusterMapper.PtzAttrMptzPosition, axes[i]) is not { } v)
-                return null;
-            here[i] = v;
+            return null;
         }
-
-        if (!TryGetAttribute(snapshot, ptz, MatterClusterMapper.PtzAttrMptzPresets, out var list)) return null;
-        if (list.ValueKind != JsonValueKind.Array) return null;
 
         foreach (var entry in list.EnumerateArray())
         {
-            if (entry.ValueKind != JsonValueKind.Object) continue;
-            if (!entry.TryGetProperty(PresetFieldSettings, out var settings)
-                || settings.ValueKind != JsonValueKind.Object) continue;
-
-            var matches = true;
-            for (var i = 0; i < axes.Length && matches; i++)
+            if (entry.ValueKind != JsonValueKind.Object
+                || !entry.TryGetProperty(PresetFieldSettings, out var settings)
+                || !PresetSettingsMatch(settings, here))
             {
-                matches = settings.TryGetProperty(axes[i], out var axis)
-                    && axis.ValueKind == JsonValueKind.Number
-                    && axis.TryGetDouble(out var n)
-                    && n == here[i];
+                continue;
             }
-            if (!matches) continue;
-            if (!entry.TryGetProperty(MatterClusterMapper.PresetFieldName, out var name)) continue;
-            if (name.ValueKind == JsonValueKind.String) return name.GetString();
+
+            if (entry.TryGetProperty(MatterClusterMapper.PresetFieldName, out var name)
+                && name.ValueKind == JsonValueKind.String)
+            {
+                return name.GetString();
+            }
         }
+
         return null;
     }
+
+    private static readonly string[] PtzAxes = [MptzFieldPan, MptzFieldTilt, MptzFieldZoom];
+
+    private static double[]? ReadPtzPosition(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var here = new double[PtzAxes.Length];
+        for (var i = 0; i < PtzAxes.Length; i++)
+        {
+            var axis = ReadStructNumber(snapshot, MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement,
+                MatterClusterMapper.PtzAttrMptzPosition, PtzAxes[i]);
+            if (axis is not { } value) return null;
+            here[i] = value;
+        }
+
+        return here;
+    }
+
+    private static bool PresetSettingsMatch(JsonElement settings, double[] here)
+    {
+        if (settings.ValueKind != JsonValueKind.Object) return false;
+
+        for (var i = 0; i < PtzAxes.Length; i++)
+        {
+            if (!settings.TryGetProperty(PtzAxes[i], out var axis)
+                || axis.ValueKind != JsonValueKind.Number
+                || !axis.TryGetDouble(out var n)
+                || n.CompareTo(here[i]) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryGetArrayAttribute(
+        IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId, out JsonElement list)
+        => TryGetAttribute(snapshot, clusterId, attrId, out list) && list.ValueKind == JsonValueKind.Array;
 
     private static bool TryGetAttribute(
         IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId, out JsonElement element)

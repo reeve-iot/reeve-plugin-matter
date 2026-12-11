@@ -253,49 +253,74 @@ public static class MatterCommandTranslator
 
         foreach (var value in command.Values)
         {
-            if (string.Equals(value.Key, VacuumCommandKey, StringComparison.Ordinal) &&
-                value.TokenValue is { } verb)
-            {
-                var invoke = TranslateVacuumVerb(verb.Trim(), deviceSnapshot);
-                if (invoke is not null) invokes.Add(invoke.Value);
-            }
-            else if (string.Equals(value.Key, VacuumSelectedAreasKey, StringComparison.Ordinal) &&
-                     value.TokensValue is { } rooms)
-            {
-                if (staysMidRun)
-                {
-                    withheld.Add(new WithheldValue(value.Key, WithheldReason.RefusedMidRun));
-                    continue;
-                }
-
-                if (verbToken is not null && rooms.Count == 0)
-                {
-                    withheld.Add(new WithheldValue(value.Key, WithheldReason.NothingSelected));
-                    continue;
-                }
-
-                var invoke = TranslateRoomSelection(rooms, deviceSnapshot);
-                if (invoke is not null) invokes.Add(invoke.Value);
-            }
-            else if (string.Equals(value.Key, VacuumFanSpeedKey, StringComparison.Ordinal) &&
-                     value.TextValue is { } label)
-            {
-                if (staysMidRun)
-                {
-                    withheld.Add(new WithheldValue(value.Key, WithheldReason.RefusedMidRun));
-                    continue;
-                }
-
-                var mode = MatterStateTranslator.FindModeOrdinalByLabel(
-                    deviceSnapshot, MatterClusterMapper.ClusterRvcCleanMode, label);
-                if (mode is not null)
-                {
-                    invokes.Add(new ClusterInvoke(
-                        MatterClusterMapper.ClusterRvcCleanMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
-                }
-            }
+            PlanVacuumValue(value, deviceSnapshot, verbToken, staysMidRun, invokes, withheld);
         }
 
+        return (OrderVacuumInvokes(invokes, haltsToIdle), withheld);
+    }
+
+    private static void PlanVacuumValue(
+        DeviceCommandValue value, IReadOnlyDictionary<uint, string> snapshot, string? verbToken, bool staysMidRun,
+        List<ClusterInvoke> invokes, List<WithheldValue> withheld)
+    {
+        if (string.Equals(value.Key, VacuumCommandKey, StringComparison.Ordinal) && value.TokenValue is { } verb)
+        {
+            AddIfPlanned(invokes, TranslateVacuumVerb(verb.Trim(), snapshot));
+        }
+        else if (string.Equals(value.Key, VacuumSelectedAreasKey, StringComparison.Ordinal)
+                 && value.TokensValue is { } rooms)
+        {
+            PlanRoomSelectionValue(value.Key, rooms, snapshot, verbToken, staysMidRun, invokes, withheld);
+        }
+        else if (string.Equals(value.Key, VacuumFanSpeedKey, StringComparison.Ordinal) && value.TextValue is { } label)
+        {
+            PlanFanSpeedValue(value.Key, label, snapshot, staysMidRun, invokes, withheld);
+        }
+    }
+
+    private static void AddIfPlanned(List<ClusterInvoke> invokes, ClusterInvoke? invoke)
+    {
+        if (invoke is not null) invokes.Add(invoke.Value);
+    }
+
+    private static void PlanRoomSelectionValue(
+        string key, IReadOnlyList<string> rooms, IReadOnlyDictionary<uint, string> snapshot, string? verbToken,
+        bool staysMidRun, List<ClusterInvoke> invokes, List<WithheldValue> withheld)
+    {
+        if (staysMidRun)
+        {
+            withheld.Add(new WithheldValue(key, WithheldReason.RefusedMidRun));
+        }
+        else if (verbToken is not null && rooms.Count == 0)
+        {
+            withheld.Add(new WithheldValue(key, WithheldReason.NothingSelected));
+        }
+        else
+        {
+            AddIfPlanned(invokes, TranslateRoomSelection(rooms, snapshot));
+        }
+    }
+
+    private static void PlanFanSpeedValue(
+        string key, string label, IReadOnlyDictionary<uint, string> snapshot, bool staysMidRun,
+        List<ClusterInvoke> invokes, List<WithheldValue> withheld)
+    {
+        if (staysMidRun)
+        {
+            withheld.Add(new WithheldValue(key, WithheldReason.RefusedMidRun));
+            return;
+        }
+
+        var mode = MatterStateTranslator.FindModeOrdinalByLabel(snapshot, MatterClusterMapper.ClusterRvcCleanMode, label);
+        if (mode is not null)
+        {
+            invokes.Add(new ClusterInvoke(
+                MatterClusterMapper.ClusterRvcCleanMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
+        }
+    }
+
+    private static IReadOnlyList<ClusterInvoke> OrderVacuumInvokes(List<ClusterInvoke> invokes, bool haltsToIdle)
+    {
         static int Rank(ClusterInvoke invoke) => invoke.ClusterId switch
         {
             MatterClusterMapper.ClusterServiceArea => 0,
@@ -310,7 +335,7 @@ public static class MatterCommandTranslator
             ? invokes.OrderBy(HaltRank).ThenBy(Rank)
             : invokes.OrderBy(Rank);
 
-        return (ordered.ToArray(), withheld);
+        return ordered.ToArray();
     }
 
     private static bool LeavesTheRobotMidRun(string verb, IReadOnlyDictionary<uint, string> snapshot) =>
@@ -666,47 +691,54 @@ public static class MatterCommandTranslator
 
     private static void TranslateCamera(
         DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+        => new CameraWritePlanner(command, writes, snapshot).Plan();
+
+    private sealed class CameraWritePlanner(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
     {
-        const uint av = MatterClusterMapper.ClusterCameraAvStreamManagement;
-        const uint ptz = MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement;
+        private const uint Av = MatterClusterMapper.ClusterCameraAvStreamManagement;
+        private const uint Ptz = MatterClusterMapper.ClusterCameraAvSettingsUserLevelManagement;
 
-        AddTriState("camera.nightVision", AttrCameraNightVision);
-        AddTriState("camera.nightVisionIllumination", AttrCameraNightVisionIllum);
-
-        AddToggle(av, "camera.livestreamPrivacy", AttrCameraSoftLivestreamPrivacy);
-        AddToggle(av, "camera.recordingPrivacy", AttrCameraSoftRecordingPrivacy);
-        AddToggle(av, "camera.microphoneMuted", AttrCameraMicrophoneMuted);
-        AddToggle(av, "camera.speakerMuted", AttrCameraSpeakerMuted);
-        AddToggle(av, "camera.recording", AttrCameraLocalVideoRecording);
-        AddToggle(av, "camera.snapshotRecording", AttrCameraLocalSnapshotRecording);
-        AddToggle(av, "camera.hdrMode", AttrCameraHdrModeEnabled);
-        AddToggle(av, "camera.imageFlipHorizontal", AttrCameraImageFlipHorizontal);
-        AddToggle(av, "camera.imageFlipVertical", AttrCameraImageFlipVertical);
-        AddToggle(av, "camera.microphoneAgc", AttrCameraMicrophoneAgcEnabled);
-        AddToggle(av, "camera.statusLight", AttrCameraStatusLightEnabled);
-        AddToggle(MatterClusterMapper.ClusterChime, "camera.chimeEnabled", AttrChimeEnabled);
-
-        AddRounded(av, "camera.imageRotation", AttrCameraImageRotation);
-        AddRounded(MatterClusterMapper.ClusterZoneManagement, "camera.motionSensitivity", AttrZoneSensitivity);
-
-        AddVolume("camera.microphoneVolume", AttrCameraMicrophoneVolumeLevel,
-            MatterClusterMapper.CameraAttrMicrophoneMaxLevel, MatterClusterMapper.CameraAttrMicrophoneMinLevel);
-        AddVolume("camera.speakerVolume", AttrCameraSpeakerVolumeLevel,
-            MatterClusterMapper.CameraAttrSpeakerMaxLevel, MatterClusterMapper.CameraAttrSpeakerMinLevel);
-
-        AddPtzPreset();
-        AddChimeSound();
-        AddPtz();
-
-        void AddPtzPreset()
+        public void Plan()
         {
-            if (!TryGetToken(command, "camera.ptzPreset", out var wanted)) return;
-            if (TryResolveStructListId(snapshot?.GetValueOrDefault(ptz),
-                                       MatterClusterMapper.PtzAttrMptzPresets, wanted, out var presetId))
-                writes.Add(new ClusterWrite(ptz, AttrPtzMptzPresets, Int(presetId)));
+            AddTriState("camera.nightVision", AttrCameraNightVision);
+            AddTriState("camera.nightVisionIllumination", AttrCameraNightVisionIllum);
+
+            AddToggle(Av, "camera.livestreamPrivacy", AttrCameraSoftLivestreamPrivacy);
+            AddToggle(Av, "camera.recordingPrivacy", AttrCameraSoftRecordingPrivacy);
+            AddToggle(Av, "camera.microphoneMuted", AttrCameraMicrophoneMuted);
+            AddToggle(Av, "camera.speakerMuted", AttrCameraSpeakerMuted);
+            AddToggle(Av, "camera.recording", AttrCameraLocalVideoRecording);
+            AddToggle(Av, "camera.snapshotRecording", AttrCameraLocalSnapshotRecording);
+            AddToggle(Av, "camera.hdrMode", AttrCameraHdrModeEnabled);
+            AddToggle(Av, "camera.imageFlipHorizontal", AttrCameraImageFlipHorizontal);
+            AddToggle(Av, "camera.imageFlipVertical", AttrCameraImageFlipVertical);
+            AddToggle(Av, "camera.microphoneAgc", AttrCameraMicrophoneAgcEnabled);
+            AddToggle(Av, "camera.statusLight", AttrCameraStatusLightEnabled);
+            AddToggle(MatterClusterMapper.ClusterChime, "camera.chimeEnabled", AttrChimeEnabled);
+
+            AddRounded(Av, "camera.imageRotation", AttrCameraImageRotation);
+            AddRounded(MatterClusterMapper.ClusterZoneManagement, "camera.motionSensitivity", AttrZoneSensitivity);
+
+            AddVolume("camera.microphoneVolume", AttrCameraMicrophoneVolumeLevel,
+                MatterClusterMapper.CameraAttrMicrophoneMaxLevel, MatterClusterMapper.CameraAttrMicrophoneMinLevel);
+            AddVolume("camera.speakerVolume", AttrCameraSpeakerVolumeLevel,
+                MatterClusterMapper.CameraAttrSpeakerMaxLevel, MatterClusterMapper.CameraAttrSpeakerMinLevel);
+
+            AddPtzPreset();
+            AddChimeSound();
+            AddPtz();
         }
 
-        void AddChimeSound()
+        private void AddPtzPreset()
+        {
+            if (!TryGetToken(command, "camera.ptzPreset", out var wanted)) return;
+            if (TryResolveStructListId(snapshot?.GetValueOrDefault(Ptz),
+                                       MatterClusterMapper.PtzAttrMptzPresets, wanted, out var presetId))
+                writes.Add(new ClusterWrite(Ptz, AttrPtzMptzPresets, Int(presetId)));
+        }
+
+        private void AddChimeSound()
         {
             if (!TryGetToken(command, "camera.chimeSound", out var wanted)) return;
             var chime = MatterClusterMapper.ClusterChime;
@@ -715,54 +747,63 @@ public static class MatterCommandTranslator
                 writes.Add(new ClusterWrite(chime, AttrChimeSelected, Int(chimeId)));
         }
 
-        void AddTriState(string key, uint attributeId)
+        private void AddTriState(string key, uint attributeId)
         {
             if (TryGetToken(command, key, out var token) && NightVisionWire.TryGetValue(token, out var ordinal))
-                writes.Add(new ClusterWrite(av, attributeId, Int(ordinal)));
+                writes.Add(new ClusterWrite(Av, attributeId, Int(ordinal)));
         }
 
-        void AddToggle(uint clusterId, string key, uint attributeId)
+        private void AddToggle(uint clusterId, string key, uint attributeId)
         {
             if (TryGetBool(command, key, out var on)) writes.Add(new ClusterWrite(clusterId, attributeId, Bool(on)));
         }
 
-        void AddRounded(uint clusterId, string key, uint attributeId)
+        private void AddRounded(uint clusterId, string key, uint attributeId)
         {
             if (TryGetNumber(command, key, out var value))
                 writes.Add(new ClusterWrite(clusterId, attributeId,
                     Int((int)Math.Round(value, MidpointRounding.AwayFromZero))));
         }
 
-        void AddVolume(string key, uint attributeId, string maxAttrKey, string minAttrKey)
+        private void AddVolume(string key, uint attributeId, string maxAttrKey, string minAttrKey)
         {
             if (!TryGetNumber(command, key, out var percent)) return;
-            if (TryReadSnapshotNumber(snapshot, av, maxAttrKey) is not { } max) return;
-            var min = TryReadSnapshotNumber(snapshot, av, minAttrKey) ?? 0;
+            if (TryReadSnapshotNumber(snapshot, Av, maxAttrKey) is not { } max) return;
+            var min = TryReadSnapshotNumber(snapshot, Av, minAttrKey) ?? 0;
             if (max <= min) return;
             var level = (int)Math.Clamp(
                 Math.Round(min + percent / 100.0 * (max - min), MidpointRounding.AwayFromZero), min, max);
-            writes.Add(new ClusterWrite(av, attributeId, Int(level)));
+            writes.Add(new ClusterWrite(Av, attributeId, Int(level)));
         }
 
-        void AddPtz()
+        private void AddPtz()
         {
             var fields = new List<string>(3);
-            if (TryGetNumber(command, "camera.pan", out var pan))
-                fields.Add($"\"{PtzWireFieldPan}\":{Int((int)Math.Round(pan, MidpointRounding.AwayFromZero))}");
-            if (TryGetNumber(command, "camera.tilt", out var tilt))
-                fields.Add($"\"{PtzWireFieldTilt}\":{Int((int)Math.Round(tilt, MidpointRounding.AwayFromZero))}");
+            AddPtzAxis(fields, "camera.pan", PtzWireFieldPan);
+            AddPtzAxis(fields, "camera.tilt", PtzWireFieldTilt);
+            AddPtzZoom(fields);
+
+            if (fields.Count > 0)
+            {
+                writes.Add(new ClusterWrite(Ptz, AttrPtzMptzPosition, "{" + string.Join(",", fields) + "}"));
+            }
+        }
+
+        private void AddPtzAxis(List<string> fields, string key, string wireField)
+        {
+            if (TryGetNumber(command, key, out var degrees))
+                fields.Add($"\"{wireField}\":{Int((int)Math.Round(degrees, MidpointRounding.AwayFromZero))}");
+        }
+
+        private void AddPtzZoom(List<string> fields)
+        {
             if (TryGetNumber(command, "camera.zoom", out var zoomPercent) &&
-                TryReadSnapshotNumber(snapshot, ptz, MatterClusterMapper.PtzAttrZoomMax) is { } zoomMax &&
+                TryReadSnapshotNumber(snapshot, Ptz, MatterClusterMapper.PtzAttrZoomMax) is { } zoomMax &&
                 zoomMax > 1)
             {
                 var step = (int)Math.Clamp(
                     Math.Round(zoomPercent / 100.0 * (zoomMax - 1), MidpointRounding.AwayFromZero) + 1, 1, zoomMax);
                 fields.Add($"\"{PtzWireFieldZoom}\":{Int(step)}");
-            }
-
-            if (fields.Count > 0)
-            {
-                writes.Add(new ClusterWrite(ptz, AttrPtzMptzPosition, "{" + string.Join(",", fields) + "}"));
             }
         }
     }
@@ -826,20 +867,26 @@ public static class MatterCommandTranslator
 
             foreach (var entry in list.EnumerateArray())
             {
-                if (entry.ValueKind != JsonValueKind.Object) continue;
-                if (!entry.TryGetProperty(MatterClusterMapper.PresetFieldName, out var entryName) ||
-                    entryName.ValueKind != JsonValueKind.String) continue;
-                if (!string.Equals(entryName.GetString(), name, StringComparison.Ordinal)) continue;
-                if (!entry.TryGetProperty(MatterClusterMapper.PresetFieldId, out var entryId) ||
-                    entryId.ValueKind != JsonValueKind.Number) continue;
-                if (!entryId.TryGetInt32(out id)) continue;
-                return true;
+                if (TryReadNamedEntryId(entry, name, out id)) return true;
             }
         }
         catch (JsonException)
         {
         }
+        id = 0;
         return false;
+    }
+
+    private static bool TryReadNamedEntryId(JsonElement entry, string name, out int id)
+    {
+        id = 0;
+        return entry.ValueKind == JsonValueKind.Object
+            && entry.TryGetProperty(MatterClusterMapper.PresetFieldName, out var entryName)
+            && entryName.ValueKind == JsonValueKind.String
+            && string.Equals(entryName.GetString(), name, StringComparison.Ordinal)
+            && entry.TryGetProperty(MatterClusterMapper.PresetFieldId, out var entryId)
+            && entryId.ValueKind == JsonValueKind.Number
+            && entryId.TryGetInt32(out id);
     }
 
     private static bool TryGetToken(DeviceCommand command, string key, out string value)

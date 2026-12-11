@@ -6,6 +6,15 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Changed
+
+- Internal restructuring of the plugin, with no change in behaviour: the state translator reads sensors, lights, smoke and
+  CO alarms, mode lists and camera presets in smaller steps.
+- Internal restructuring of the plugin, with no change in behaviour: the Thread status view, the border router view, the
+  Thread dataset reader and the Thread network staleness check run in smaller steps.
+- Internal restructuring of the plugin, with no change in behaviour: the cluster mapper maps lights, switches, sensors
+  and thermostat modes, and the command translator plans vacuum and camera writes, in smaller steps.
+
 ### Fixed
 
 - Live view starts on a camera that sends its `Answer` before the controller has handled the `ProvideOffer` response. The
