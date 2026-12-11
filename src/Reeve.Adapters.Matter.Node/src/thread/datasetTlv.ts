@@ -16,29 +16,45 @@ function normalise(raw: string): string {
   return text.toLowerCase();
 }
 
-export function validateDataset(raw: string): DatasetValidation {
-  const hex = normalise(raw);
-  if (hex.length === 0) return { valid: false, problem: 'empty' };
-  if (!/^[0-9a-f]+$/.test(hex)) return { valid: false, problem: 'not hex' };
-  if (hex.length % 2 !== 0) return { valid: false, problem: 'odd number of hex digits' };
+function hexProblem(hex: string): string | undefined {
+  if (hex.length === 0) return 'empty';
+  if (!/^[0-9a-f]+$/.test(hex)) return 'not hex';
+  if (hex.length % 2 !== 0) return 'odd number of hex digits';
+  if (hex.length / 2 > MAX_DATASET_BYTES) return `longer than ${MAX_DATASET_BYTES} bytes`;
+  return undefined;
+}
 
-  if (hex.length / 2 > MAX_DATASET_BYTES) return { valid: false, problem: `longer than ${MAX_DATASET_BYTES} bytes` };
-
-  const bytes = Buffer.from(hex, 'hex');
+function readTlvs(bytes: Buffer): { readonly tlvs: ReadonlyMap<number, Buffer> } | { readonly problem: string } {
   const tlvs = new Map<number, Buffer>();
   for (let offset = 0; offset < bytes.length; ) {
-    if (offset + 2 > bytes.length) return { valid: false, problem: 'truncated TLV' };
+    if (offset + 2 > bytes.length) return { problem: 'truncated TLV' };
     const length = bytes[offset + 1]!;
-    if (length === EXTENDED_LENGTH) return { valid: false, problem: 'extended TLV length is not supported' };
+    if (length === EXTENDED_LENGTH) return { problem: 'extended TLV length is not supported' };
     const end = offset + 2 + length;
-    if (end > bytes.length) return { valid: false, problem: 'truncated TLV' };
+    if (end > bytes.length) return { problem: 'truncated TLV' };
     tlvs.set(bytes[offset]!, bytes.subarray(offset + 2, end));
     offset = end;
   }
+  return { tlvs };
+}
 
-  if (tlvs.get(TLV_NETWORK_KEY)?.length !== 16) return { valid: false, problem: 'no network key' };
-  if (tlvs.get(TLV_EXTENDED_PAN_ID)?.length !== 8) return { valid: false, problem: 'no extended PAN id' };
-  if (tlvs.get(TLV_CHANNEL)?.length !== 3) return { valid: false, problem: 'no channel' };
+const REQUIRED_TLVS: readonly { readonly type: number; readonly length: number; readonly problem: string }[] = [
+  { type: TLV_NETWORK_KEY, length: 16, problem: 'no network key' },
+  { type: TLV_EXTENDED_PAN_ID, length: 8, problem: 'no extended PAN id' },
+  { type: TLV_CHANNEL, length: 3, problem: 'no channel' },
+];
+
+export function validateDataset(raw: string): DatasetValidation {
+  const hex = normalise(raw);
+  const problem = hexProblem(hex);
+  if (problem !== undefined) return { valid: false, problem };
+
+  const read = readTlvs(Buffer.from(hex, 'hex'));
+  if ('problem' in read) return { valid: false, problem: read.problem };
+  const { tlvs } = read;
+
+  const missing = REQUIRED_TLVS.find(required => tlvs.get(required.type)?.length !== required.length);
+  if (missing !== undefined) return { valid: false, problem: missing.problem };
 
   const name = tlvs.get(TLV_NETWORK_NAME);
   const networkName = name === undefined || name.length === 0 ? undefined : name.toString('utf8');

@@ -83,6 +83,73 @@ function bytesFromHex(hex: string, where: string): Uint8Array {
   return out;
 }
 
+type BitmapTable = NonNullable<ReturnType<typeof bitmapTableFor>>;
+
+function assertBitmapHasTable(element: ModelElement, value: unknown, where: string): void {
+  const exposesNoBits = bitmapTableFor(element) === undefined && element.effectiveMetatype === 'bitmap';
+  if (exposesNoBits && (typeof value === 'number' || typeof value === 'bigint') && Number(value) !== 0) {
+    throw new MatterValueShapeError(
+      `${where}: this bitmap's schema exposes no bit table, so a non-zero value cannot be encoded safely`,
+    );
+  }
+}
+
+function namedBitmap(bits: BitmapTable, value: unknown, where: string): unknown {
+  if (typeof value === 'number' || typeof value === 'bigint') {
+    return flagsFromNumber(bits, Number(value), where);
+  }
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed)) {
+      throw new MatterValueShapeError(`${where}: expected an integer bitmap value`);
+    }
+    return flagsFromNumber(bits, parsed, where);
+  }
+  if (typeof value === 'object') {
+    return value;
+  }
+  throw new MatterValueShapeError(`${where}: expected an integer bitmap value`);
+}
+
+function namedList(element: ModelElement, value: readonly unknown[], where: string): unknown {
+  const entry = entryOf(element);
+  if (entry === undefined) {
+    throw new MatterValueShapeError(`${where}: the model does not describe this element as a list`);
+  }
+  return value.map((item, index) => toNamedValue(entry, item, `${where}[${index}]`));
+}
+
+function namedStruct(element: ModelElement, source: Record<string, unknown>, where: string): unknown {
+  const members = encoding().scope.membersOf(element);
+  const named: Record<string, unknown> = {};
+
+  for (const key of Object.keys(source)) {
+    const fieldId = Number(key);
+    if (key.trim() === '' || !Number.isInteger(fieldId)) {
+      throw new MatterValueShapeError(
+        `${where}: struct keys must be decimal field ids on the write path, got "${key}"`,
+      );
+    }
+    const child = members(fieldId);
+    if (child === undefined) {
+      throw new MatterValueShapeError(
+        `${where}: ${element.name} has no field ${fieldId} in the model it was resolved from`,
+      );
+    }
+    named[camelize(child.name)] = toNamedValue(child, source[key], `${where}.${fieldId}`);
+  }
+
+  return named;
+}
+
+function namedInteger(value: string, where: string): bigint {
+  try {
+    return BigInt(value);
+  } catch {
+    throw new MatterValueShapeError(`${where}: expected a number for a numeric field`);
+  }
+}
+
 export function toNamedValue(element: ModelElement, value: unknown, where = 'value'): unknown {
   if (value === null) {
     return null;
@@ -90,29 +157,10 @@ export function toNamedValue(element: ModelElement, value: unknown, where = 'val
 
   const metatype = element.effectiveMetatype;
 
+  assertBitmapHasTable(element, value, where);
   const bits = bitmapTableFor(element);
-  if (bits === undefined && metatype === 'bitmap' && (typeof value === 'number' || typeof value === 'bigint')) {
-    if (Number(value) !== 0) {
-      throw new MatterValueShapeError(
-        `${where}: this bitmap's schema exposes no bit table, so a non-zero value cannot be encoded safely`,
-      );
-    }
-  }
   if (bits !== undefined) {
-    if (typeof value === 'number' || typeof value === 'bigint') {
-      return flagsFromNumber(bits, Number(value), where);
-    }
-    if (typeof value === 'string') {
-      const parsed = Number(value);
-      if (!Number.isInteger(parsed)) {
-        throw new MatterValueShapeError(`${where}: expected an integer bitmap value`);
-      }
-      return flagsFromNumber(bits, parsed, where);
-    }
-    if (typeof value === 'object') {
-      return value;
-    }
-    throw new MatterValueShapeError(`${where}: expected an integer bitmap value`);
+    return namedBitmap(bits, value, where);
   }
 
   if (metatype === 'bytes') {
@@ -123,43 +171,15 @@ export function toNamedValue(element: ModelElement, value: unknown, where = 'val
   }
 
   if (Array.isArray(value)) {
-    const entry = entryOf(element);
-    if (entry === undefined) {
-      throw new MatterValueShapeError(`${where}: the model does not describe this element as a list`);
-    }
-    return value.map((item, index) => toNamedValue(entry, item, `${where}[${index}]`));
+    return namedList(element, value, where);
   }
 
   if (typeof value === 'object') {
-    const source = value as Record<string, unknown>;
-    const members = encoding().scope.membersOf(element);
-    const named: Record<string, unknown> = {};
-
-    for (const key of Object.keys(source)) {
-      const fieldId = Number(key);
-      if (key.trim() === '' || !Number.isInteger(fieldId)) {
-        throw new MatterValueShapeError(
-          `${where}: struct keys must be decimal field ids on the write path, got "${key}"`,
-        );
-      }
-      const child = members(fieldId);
-      if (child === undefined) {
-        throw new MatterValueShapeError(
-          `${where}: ${element.name} has no field ${fieldId} in the model it was resolved from`,
-        );
-      }
-      named[camelize(child.name)] = toNamedValue(child, source[key], `${where}.${fieldId}`);
-    }
-
-    return named;
+    return namedStruct(element, value as Record<string, unknown>, where);
   }
 
   if (typeof value === 'string' && (metatype === 'integer' || metatype === 'enum')) {
-    try {
-      return BigInt(value);
-    } catch {
-      throw new MatterValueShapeError(`${where}: expected a number for a numeric field`);
-    }
+    return namedInteger(value, where);
   }
 
   return value;
