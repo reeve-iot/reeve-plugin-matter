@@ -99,46 +99,32 @@ public sealed partial class MatterPlugin
         return MatterMeasurementFold.Decide(bridgeSeen, endpoints) is not null;
     }
 
-    private async Task<StoredMeasurementFold?> PublishMeasurementEndpointsAsync(
-        StoredNode node, IReadOnlyList<MeasurementWalkEndpoint> held, bool bridgeSeen,
-        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
+    private StoredMeasurementFold? KeepPreviousFold(
+        StoredNode node, StoredMeasurementFold? previous, IReadOnlyList<MeasurementWalkEndpoint> held,
+        IReadOnlyList<ushort> partsList, HashSet<ushort> noVerdict)
     {
-        var previous = KnownMeasurementFold(node);
-        StoredMeasurementFold? fold;
-        if (noVerdict.Count == 0)
-        {
-            fold = MatterMeasurementFold.Decide(
-                bridgeSeen, held.Select(h => new MatterMeasurementFold.Endpoint(h.EndpointId, h.Role, h.Humidity)).ToList());
-        }
-        else if (previous is not null)
-        {
-            bool Holds(ushort ep, Func<MeasurementWalkEndpoint, bool> still) =>
-                partsList.Contains(ep) && (held.Any(h => h.EndpointId == ep && still(h)) || noVerdict.Contains(ep));
-            var members = previous.Members
-                .Where(m => Holds(m, h => h.Role == MatterMeasurementFold.Role.Measurement)).ToArray();
-            fold = partsList.Contains(previous.Anchor)
-                && Holds(previous.HumidityEndpoint, h => h.Role == MatterMeasurementFold.Role.Measurement && h.Humidity)
-                && members.Contains(previous.HumidityEndpoint)
-                    ? previous with { Members = members }
-                    : null;
-            _logger.LogWarning(
-                "[MatterPlugin:{InstanceId}] Partial interview for node {NodeId}: {Count} endpoint(s) gave no verdict, so "
-                + "its thermostat fold is kept as the last complete walk left it.",
-                _instanceId, node.NodeId, noVerdict.Count);
-        }
-        else
-        {
-            fold = null;
-        }
+        if (previous is null) return null;
 
-        if (fold is null)
-        {
-            foreach (var endpoint in held) await PublishHeldEndpointAsync(node, endpoint, endpoint.Discovered, ct);
-            if (previous is not null) await CommitMeasurementFoldAsync(node, null, ct);
-            return null;
-        }
+        bool Holds(ushort ep, Func<MeasurementWalkEndpoint, bool> still) =>
+            partsList.Contains(ep) && (held.Any(h => h.EndpointId == ep && still(h)) || noVerdict.Contains(ep));
+        var members = previous.Members
+            .Where(m => Holds(m, h => h.Role == MatterMeasurementFold.Role.Measurement)).ToArray();
+        var fold = partsList.Contains(previous.Anchor)
+            && Holds(previous.HumidityEndpoint, h => h.Role == MatterMeasurementFold.Role.Measurement && h.Humidity)
+            && members.Contains(previous.HumidityEndpoint)
+                ? previous with { Members = members }
+                : null;
+        _logger.LogWarning(
+            "[MatterPlugin:{InstanceId}] Partial interview for node {NodeId}: {Count} endpoint(s) gave no verdict, so "
+            + "its thermostat fold is kept as the last complete walk left it.",
+            _instanceId, node.NodeId, noVerdict.Count);
+        return fold;
+    }
 
-        await CommitMeasurementFoldAsync(node, fold, ct);
+    private async Task PublishFoldedEndpointsAsync(
+        StoredNode node, IReadOnlyList<MeasurementWalkEndpoint> held, StoredMeasurementFold fold,
+        List<string> batteryTargets, CancellationToken ct)
+    {
         var humidityJson = held.FirstOrDefault(h => h.EndpointId == fold.HumidityEndpoint)
             ?.Attributes.GetValueOrDefault(MatterClusterMapper.ClusterRelativeHumidityMeasurement);
         var anchorSource = DeviceSourceId(node.NodeId, fold.Anchor);
@@ -167,6 +153,27 @@ public sealed partial class MatterPlugin
             var endpoints = string.Join(",", fold.Members);
             LogThermostatFolded(_logger, _instanceId, node.NodeId, anchorSource, endpoints);
         }
+    }
+
+    private async Task<StoredMeasurementFold?> PublishMeasurementEndpointsAsync(
+        StoredNode node, IReadOnlyList<MeasurementWalkEndpoint> held, bool bridgeSeen,
+        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
+    {
+        var previous = KnownMeasurementFold(node);
+        var fold = noVerdict.Count == 0
+            ? MatterMeasurementFold.Decide(
+                bridgeSeen, held.Select(h => new MatterMeasurementFold.Endpoint(h.EndpointId, h.Role, h.Humidity)).ToList())
+            : KeepPreviousFold(node, previous, held, partsList, noVerdict);
+
+        if (fold is null)
+        {
+            foreach (var endpoint in held) await PublishHeldEndpointAsync(node, endpoint, endpoint.Discovered, ct);
+            if (previous is not null) await CommitMeasurementFoldAsync(node, null, ct);
+            return null;
+        }
+
+        await CommitMeasurementFoldAsync(node, fold, ct);
+        await PublishFoldedEndpointsAsync(node, held, fold, batteryTargets, ct);
         return fold;
     }
 

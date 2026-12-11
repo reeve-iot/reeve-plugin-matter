@@ -244,116 +244,9 @@ public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
             _plugin.RecordCommission(response.Success);
             paired = response.Success;
 
-            if (!response.Success)
-            {
-                await context.HostServices.AuditSink.WriteAsync(
-                    "matter.commissioning.failed",
-                    "PluginInstance",
-                    metadata: new
-                    {
-                        nodeLabel,
-                        errorCode = response.ErrorCode,
-                        errorMessage = response.ErrorMessage,
-                        flowId = context.FlowId
-                    },
-                    cancellationToken: ct);
+            if (!response.Success) return await FailCommissionAsync(context, nodeLabel, response, ct);
 
-                if (response.ErrorCode == MatterCommissionErrorCodes.Canceled)
-                    return new ConfigFlowResult.Error(StoppedMessage(context.FlowId));
-
-                if (response.ErrorCode == MatterCommissionErrorCodes.Busy)
-                    return new ConfigFlowResult.Error(
-                        "Another pairing is still running on this Matter controller. Start the action again once it has finished.");
-
-                if (response.ErrorCode == MatterCommissionErrorCodes.SessionLost)
-                    return new ConfigFlowResult.Error(
-                        "The connection to the Matter adapter dropped before the pairing started. Start the action again.");
-
-                if (response.ErrorCode is MatterCommissionErrorCodes.ThreadDatasetUnavailable
-                        or MatterCommissionErrorCodes.BleRadioNotPowered
-                    && !string.IsNullOrWhiteSpace(response.ErrorMessage))
-                {
-                    return new ConfigFlowResult.Error(response.ErrorMessage);
-                }
-
-                return new ConfigFlowResult.Error(
-                    MatterCommissionFailureText.For(response.ErrorCode, response.ErrorMessage)
-                    ?? $"Commissioning failed: {response.ErrorMessage ?? response.ErrorCode ?? "unknown error"}. " +
-                    "Ensure the device is still in pairing mode and start the action again.");
-            }
-
-            var existingFabric = await _plugin.FabricStore.GetFabricAsync(ct);
-            Guid fabricId;
-            if (existingFabric is null)
-            {
-                fabricId = Guid.NewGuid();
-                var fabric = new StoredFabric(
-                    fabricId,
-                    MatterFabricLabels.Reeve,
-                    DateTimeOffset.UtcNow,
-                    DateTimeOffset.UtcNow);
-                await _plugin.FabricStore.SaveFabricAsync(fabric, ct);
-
-                await context.HostServices.AuditSink.WriteAsync(
-                    "matter.fabric.created",
-                    "MatterFabric",
-                    fabricId,
-                    actorUserId: context.UserId,
-                    metadata: new { fabricLabel = MatterFabricLabels.Reeve },
-                    cancellationToken: ct);
-            }
-            else
-            {
-                fabricId = existingFabric.Id;
-                LogRefreshingFabricRecord(_logger, fabricId);
-                var updatedFabric = existingFabric with
-                {
-                    FabricLabel = MatterFabricLabels.Reeve,
-                    LastUsedAtUtc = DateTimeOffset.UtcNow,
-                };
-                await _plugin.FabricStore.SaveFabricAsync(updatedFabric, ct);
-            }
-
-            var nodeRecord = new StoredNode(
-                Guid.NewGuid(),
-                response.NodeId,
-                response.VendorId,
-                response.ProductId,
-                response.DeviceTypeId,
-                null,
-                DateTimeOffset.UtcNow,
-                UniqueId: null,
-                Label: string.IsNullOrWhiteSpace(nodeLabel) ? null : nodeLabel);
-
-            nodeRecord = await _plugin.ResolveIdentityAndDedupeAsync(nodeRecord, ct);
-            await _plugin.FabricStore.SaveNodeAsync(nodeRecord, ct);
-
-            if (!string.IsNullOrWhiteSpace(nodeLabel))
-                await _plugin.ApplyNodeLabelAsync(response.NodeId, nodeLabel, ct);
-
-            await context.HostServices.AuditSink.WriteAsync(
-                "matter.commissioning.succeeded",
-                "MatterNode",
-                nodeRecord.Id,
-                actorUserId: context.UserId,
-                metadata: new
-                {
-                    nodeId = response.NodeId,
-                    vendorId = nodeRecord.VendorId,
-                    productId = nodeRecord.ProductId,
-                    deviceTypeId = nodeRecord.DeviceTypeId,
-                    nodeLabel,
-                    flowId = context.FlowId
-                },
-                cancellationToken: ct);
-
-            await _plugin.EmitDiscoveryAfterCommissionAsync(nodeRecord, nodeLabel, ct);
-
-            return new ConfigFlowResult.Finish(new Dictionary<string, object?>
-            {
-                ["CommissionedNodeId"] = response.NodeId.ToString(),
-                ["FabricId"] = fabricId.ToString(),
-            });
+            return await FinishCommissionAsync(context, nodeLabel, response, ct);
         }
         catch (OperationCanceledException) when (!paired && _plugin.CommissioningRuns.StopReasonOf(context.FlowId) is not null)
         {
@@ -361,27 +254,146 @@ public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
         }
         catch (OperationCanceledException)
         {
-            return paired
-                ? await FailedAsync(context, nodeLabel, "cancelled-after-pairing", PairedButIncomplete)
-                : await FailedAsync(context, nodeLabel, "cancelled",
-                    "Commissioning timed out. The device may have exited pairing mode. " +
-                    "Reset the device and start the action again.");
+            return await FailedAsync(context, nodeLabel, paired, "cancelled",
+                "Commissioning timed out. The device may have exited pairing mode. " +
+                "Reset the device and start the action again.");
         }
         catch (MatterAdapterNotConnectedException)
         {
-            return paired
-                ? await FailedAsync(context, nodeLabel, "adapter-unreachable-after-pairing", PairedButIncomplete)
-                : await FailedAsync(context, nodeLabel, "adapter-unreachable",
-                    "Cannot reach the Matter adapter. Ensure the adapter workload is running, then start the " +
-                    "action again.");
+            return await FailedAsync(context, nodeLabel, paired, "adapter-unreachable",
+                "Cannot reach the Matter adapter. Ensure the adapter workload is running, then start the " +
+                "action again.");
         }
         catch (Exception ex)
         {
-            return paired
-                ? await FailedAsync(context, nodeLabel, ex.GetType().Name + "-after-pairing", PairedButIncomplete)
-                : await FailedAsync(context, nodeLabel, ex.GetType().Name,
-                    $"Commissioning encountered an unexpected error: {ex.Message}");
+            return await FailedAsync(context, nodeLabel, paired, ex.GetType().Name,
+                $"Commissioning encountered an unexpected error: {ex.Message}");
         }
+    }
+
+    private Task<ConfigFlowResult> FailedAsync(
+        InstanceActionContext context, string? nodeLabel, bool paired, string reason, string message) =>
+        paired
+            ? FailedAsync(context, nodeLabel, reason + "-after-pairing", PairedButIncomplete)
+            : FailedAsync(context, nodeLabel, reason, message);
+
+    private async Task<ConfigFlowResult> FailCommissionAsync(
+        InstanceActionContext context, string? nodeLabel, MatterCommissionResponse response, CancellationToken ct)
+    {
+        await context.HostServices.AuditSink.WriteAsync(
+            "matter.commissioning.failed",
+            "PluginInstance",
+            metadata: new
+            {
+                nodeLabel,
+                errorCode = response.ErrorCode,
+                errorMessage = response.ErrorMessage,
+                flowId = context.FlowId
+            },
+            cancellationToken: ct);
+
+        return new ConfigFlowResult.Error(CommissionFailureMessage(context.FlowId, response));
+    }
+
+    private string CommissionFailureMessage(string flowId, MatterCommissionResponse response)
+    {
+        if (response.ErrorCode == MatterCommissionErrorCodes.Canceled) return StoppedMessage(flowId);
+
+        if (response.ErrorCode == MatterCommissionErrorCodes.Busy)
+            return "Another pairing is still running on this Matter controller. Start the action again once it has finished.";
+
+        if (response.ErrorCode == MatterCommissionErrorCodes.SessionLost)
+            return "The connection to the Matter adapter dropped before the pairing started. Start the action again.";
+
+        if (response.ErrorCode is MatterCommissionErrorCodes.ThreadDatasetUnavailable
+                or MatterCommissionErrorCodes.BleRadioNotPowered
+            && !string.IsNullOrWhiteSpace(response.ErrorMessage))
+        {
+            return response.ErrorMessage;
+        }
+
+        return MatterCommissionFailureText.For(response.ErrorCode, response.ErrorMessage)
+            ?? $"Commissioning failed: {response.ErrorMessage ?? response.ErrorCode ?? "unknown error"}. " +
+            "Ensure the device is still in pairing mode and start the action again.";
+    }
+
+    private async Task<ConfigFlowResult> FinishCommissionAsync(
+        InstanceActionContext context, string? nodeLabel, MatterCommissionResponse response, CancellationToken ct)
+    {
+        var fabricId = await EnsureFabricAsync(context, ct);
+
+        var nodeRecord = new StoredNode(
+            Guid.NewGuid(),
+            response.NodeId,
+            response.VendorId,
+            response.ProductId,
+            response.DeviceTypeId,
+            null,
+            DateTimeOffset.UtcNow,
+            UniqueId: null,
+            Label: string.IsNullOrWhiteSpace(nodeLabel) ? null : nodeLabel);
+
+        nodeRecord = await _plugin.ResolveIdentityAndDedupeAsync(nodeRecord, ct);
+        await _plugin.FabricStore.SaveNodeAsync(nodeRecord, ct);
+        if (!string.IsNullOrWhiteSpace(nodeLabel))
+            await _plugin.ApplyNodeLabelAsync(response.NodeId, nodeLabel, ct);
+
+        await context.HostServices.AuditSink.WriteAsync(
+            "matter.commissioning.succeeded",
+            "MatterNode",
+            nodeRecord.Id,
+            actorUserId: context.UserId,
+            metadata: new
+            {
+                nodeId = response.NodeId,
+                vendorId = nodeRecord.VendorId,
+                productId = nodeRecord.ProductId,
+                deviceTypeId = nodeRecord.DeviceTypeId,
+                nodeLabel,
+                flowId = context.FlowId
+            },
+            cancellationToken: ct);
+
+        await _plugin.EmitDiscoveryAfterCommissionAsync(nodeRecord, nodeLabel, ct);
+
+        return new ConfigFlowResult.Finish(new Dictionary<string, object?>
+        {
+            ["CommissionedNodeId"] = response.NodeId.ToString(),
+            ["FabricId"] = fabricId.ToString(),
+        });
+    }
+
+    private async Task<Guid> EnsureFabricAsync(InstanceActionContext context, CancellationToken ct)
+    {
+        var existingFabric = await _plugin.FabricStore.GetFabricAsync(ct);
+        if (existingFabric is not null)
+        {
+            LogRefreshingFabricRecord(_logger, existingFabric.Id);
+            var updatedFabric = existingFabric with
+            {
+                FabricLabel = MatterFabricLabels.Reeve,
+                LastUsedAtUtc = DateTimeOffset.UtcNow,
+            };
+            await _plugin.FabricStore.SaveFabricAsync(updatedFabric, ct);
+            return existingFabric.Id;
+        }
+
+        var fabricId = Guid.NewGuid();
+        var fabric = new StoredFabric(
+            fabricId,
+            MatterFabricLabels.Reeve,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow);
+        await _plugin.FabricStore.SaveFabricAsync(fabric, ct);
+
+        await context.HostServices.AuditSink.WriteAsync(
+            "matter.fabric.created",
+            "MatterFabric",
+            fabricId,
+            actorUserId: context.UserId,
+            metadata: new { fabricLabel = MatterFabricLabels.Reeve },
+            cancellationToken: ct);
+        return fabricId;
     }
 
     private string StoppedMessage(string flowId) => StoppedText(_plugin.CommissioningRuns.StopReasonOf(flowId));

@@ -112,18 +112,7 @@ public sealed partial class MatterFabricStore
     {
 
         var now = _time.GetUtcNow();
-        long epoch;
-        lock (_cacheSync)
-        {
-            epoch = _writeEpoch;
-            if (!revalidate && _cachedIndex is { } indexed && now - _indexVerifiedAt < NodeRevalidationInterval)
-            {
-                var served = new List<StoredNode>(indexed.Length);
-                foreach (var id in indexed)
-                    if (_nodeCache.TryGetValue(id, out var hit)) served.Add(hit.Node);
-                return served;
-            }
-        }
+        if (TryServeNodesFromCache(revalidate, now, out var epoch, out var served)) return served;
 
         var nodeIds = await GetNodeIdIndexAsync(ct).ConfigureAwait(false);
         if (nodeIds.Count == 0)
@@ -146,6 +135,32 @@ public sealed partial class MatterFabricStore
             else dropped.Add(failure ?? "unknown");
         }
 
+        StoreRefreshedNodes(epoch, nodeIds, refreshed, dropped.Count == 0, now);
+        ReportDroppedNodes(dropped, nodeIds.Count);
+        return nodes;
+    }
+
+    private bool TryServeNodesFromCache(
+        bool revalidate, DateTimeOffset now, out long epoch, out List<StoredNode> served)
+    {
+        lock (_cacheSync)
+        {
+            epoch = _writeEpoch;
+            served = [];
+            if (revalidate || _cachedIndex is not { } indexed || now - _indexVerifiedAt >= NodeRevalidationInterval)
+                return false;
+
+            served = new List<StoredNode>(indexed.Length);
+            foreach (var id in indexed)
+                if (_nodeCache.TryGetValue(id, out var hit)) served.Add(hit.Node);
+            return true;
+        }
+    }
+
+    private void StoreRefreshedNodes(
+        long epoch, IReadOnlyCollection<ulong> nodeIds, Dictionary<ulong, CachedNode> refreshed, bool noneDropped,
+        DateTimeOffset now)
+    {
         lock (_cacheSync)
         {
             foreach (var id in nodeIds) _everHeld.Add(id);
@@ -154,16 +169,13 @@ public sealed partial class MatterFabricStore
                 _nodeCache.Clear();
                 foreach (var (id, entry) in refreshed) _nodeCache[id] = entry;
                 _cachedIndex = nodeIds.ToArray();
-                _indexVerifiedAt = dropped.Count == 0 ? now : DateTimeOffset.MinValue;
+                _indexVerifiedAt = noneDropped ? now : DateTimeOffset.MinValue;
             }
             else
             {
                 _indexVerifiedAt = DateTimeOffset.MinValue;
             }
         }
-
-        ReportDroppedNodes(dropped, nodeIds.Count);
-        return nodes;
     }
 
     private CachedNode? GetCached(ulong nodeId)
@@ -275,26 +287,8 @@ public sealed partial class MatterFabricStore
         {
             for (var attempt = 0; attempt < MaxUpdateAttempts; attempt++)
             {
-                var knownBefore = WasHere(nodeId);
-                var entry = await LoadNodeAsync(nodeId, current: true, ct).ConfigureAwait(false);
-                if (entry is null)
-                {
-                    if (createIfNeverHere is null || knownBefore) return null;
-                    var created = update(createIfNeverHere);
-                    if (created is null) return null;
-                    await SaveNodeAsync(created, ct).ConfigureAwait(false);
-                    return created;
-                }
-
-                var merged = update(entry.Node);
-                if (merged is null) return null;
-
-                var meta = await Storage.GetMetadataAsync(NodeKeyFor(_instanceId, nodeId), ct).ConfigureAwait(false);
-                if (meta is null) return null;
-                if (entry.Stamp != new NodeStamp(meta.SizeBytes, meta.UpdatedUtc)) continue;
-
-                await SaveNodeAsync(merged, ct).ConfigureAwait(false);
-                return merged;
+                var (retry, node) = await TryUpdateNodeOnceAsync(nodeId, update, createIfNeverHere, ct).ConfigureAwait(false);
+                if (!retry) return node;
             }
         }
         finally
@@ -303,6 +297,35 @@ public sealed partial class MatterFabricStore
         }
 
         throw new IOException($"Node {nodeId} kept changing in storage while it was being updated.");
+    }
+
+    private async Task<(bool Retry, StoredNode? Node)> TryUpdateNodeOnceAsync(
+        ulong nodeId, Func<StoredNode, StoredNode?> update, StoredNode? createIfNeverHere, CancellationToken ct)
+    {
+        var knownBefore = WasHere(nodeId);
+        var entry = await LoadNodeAsync(nodeId, current: true, ct).ConfigureAwait(false);
+        if (entry is null)
+            return (false, await CreateNodeAsync(update, createIfNeverHere, knownBefore, ct).ConfigureAwait(false));
+
+        var merged = update(entry.Node);
+        if (merged is null) return (false, null);
+
+        var meta = await Storage.GetMetadataAsync(NodeKeyFor(_instanceId, nodeId), ct).ConfigureAwait(false);
+        if (meta is null) return (false, null);
+        if (entry.Stamp != new NodeStamp(meta.SizeBytes, meta.UpdatedUtc)) return (true, null);
+
+        await SaveNodeAsync(merged, ct).ConfigureAwait(false);
+        return (false, merged);
+    }
+
+    private async Task<StoredNode?> CreateNodeAsync(
+        Func<StoredNode, StoredNode?> update, StoredNode? createIfNeverHere, bool knownBefore, CancellationToken ct)
+    {
+        if (createIfNeverHere is null || knownBefore) return null;
+        var created = update(createIfNeverHere);
+        if (created is null) return null;
+        await SaveNodeAsync(created, ct).ConfigureAwait(false);
+        return created;
     }
 
     private async Task<(StoredNode? Node, string? Failure)> ReadNodeAsync(ulong nodeId, CancellationToken ct)
@@ -314,44 +337,14 @@ public sealed partial class MatterFabricStore
         var dto = Deserialize(bytes, FabricStoreJson.Default.NodeDto);
         if (dto is null) return (null, "that did not deserialise");
 
+        return (ToStoredNode(dto), null);
+    }
+
+    private static StoredNode ToStoredNode(NodeDto dto)
+    {
         Guid? logicalDeviceId = dto.LogicalDeviceId == Guid.Empty ? null : dto.LogicalDeviceId;
 
-        StoredEndpointInterview[]? interviews = null;
-        if (dto.EndpointInterviews?.Length > 0)
-        {
-            interviews = dto.EndpointInterviews
-                .Select(d => new StoredEndpointInterview(
-                    d.EndpointId,
-                    d.DeviceTypes ?? Array.Empty<uint>(),
-                    d.ServerList ?? Array.Empty<uint>(),
-                    d.BridgedName))
-                .ToArray();
-        }
-
-        StoredEndpointStructure[]? structure = null;
-        if (dto.EndpointStructure?.Length > 0)
-        {
-            structure = dto.EndpointStructure
-                .Select(d => new StoredEndpointStructure(
-                    d.EndpointId,
-                    d.DeviceTypes ?? Array.Empty<uint>(),
-                    d.ServerList ?? Array.Empty<uint>(),
-                    d.DescriptorRead,
-                    d.Outcome ?? MatterEndpointOutcomes.Unreadable,
-                    d.ManufacturerClusters?.Length > 0
-                        ? d.ManufacturerClusters
-                            .Select(m => new StoredManufacturerCluster(
-                                m.ClusterId,
-                                m.AttributeIds ?? Array.Empty<uint>(),
-                                m.AcceptedCommandIds ?? Array.Empty<uint>(),
-                                m.GeneratedCommandIds ?? Array.Empty<uint>(),
-                                m.AttributeValuesJson))
-                            .ToArray()
-                        : null))
-                .ToArray();
-        }
-
-        return (new StoredNode(
+        return new StoredNode(
             dto.Id,
             dto.NodeId,
             dto.Vendor,
@@ -362,19 +355,122 @@ public sealed partial class MatterFabricStore
             dto.UniqueId,
             dto.Label,
             dto.Endpoints?.Length > 0 ? dto.Endpoints : null,
-            interviews,
+            ToStoredInterviews(dto),
             dto.IsIcd,
             dto.KnownPartsList?.Length > 0 ? dto.KnownPartsList : null,
             dto.FoldedButtonEndpoints?.Length > 0 ? dto.FoldedButtonEndpoints.Order().ToArray() : null,
             dto.IcdFeatureMap,
             dto.IcdOperatingMode,
             dto.FirstUnresolvedAtUtc,
-            structure,
+            ToStoredStructure(dto),
             dto.EndpointsPastWalkCeiling > 0 ? dto.EndpointsPastWalkCeiling : null,
             dto.FoldedSwitchEndpoints?.Length > 0 ? dto.FoldedSwitchEndpoints.Order().ToArray() : null,
             dto.MeasurementFold is { Members.Length: > 0 } mf
                 ? new StoredMeasurementFold(mf.Anchor, mf.Members.Order().ToArray(), mf.HumidityEndpoint)
-                : null), null);
+                : null);
+    }
+
+    private static StoredEndpointInterview[]? ToStoredInterviews(NodeDto dto)
+    {
+        if (dto.EndpointInterviews is not { Length: > 0 } interviews) return null;
+        return interviews
+            .Select(d => new StoredEndpointInterview(
+                d.EndpointId,
+                d.DeviceTypes ?? Array.Empty<uint>(),
+                d.ServerList ?? Array.Empty<uint>(),
+                d.BridgedName))
+            .ToArray();
+    }
+
+    private static StoredEndpointStructure[]? ToStoredStructure(NodeDto dto)
+    {
+        if (dto.EndpointStructure is not { Length: > 0 } structure) return null;
+        return structure
+            .Select(d => new StoredEndpointStructure(
+                d.EndpointId,
+                d.DeviceTypes ?? Array.Empty<uint>(),
+                d.ServerList ?? Array.Empty<uint>(),
+                d.DescriptorRead,
+                d.Outcome ?? MatterEndpointOutcomes.Unreadable,
+                ToStoredManufacturerClusters(d.ManufacturerClusters)))
+            .ToArray();
+    }
+
+    private static StoredManufacturerCluster[]? ToStoredManufacturerClusters(ManufacturerClusterDto[]? clusters)
+    {
+        if (clusters is not { Length: > 0 }) return null;
+        return clusters
+            .Select(m => new StoredManufacturerCluster(
+                m.ClusterId,
+                m.AttributeIds ?? Array.Empty<uint>(),
+                m.AcceptedCommandIds ?? Array.Empty<uint>(),
+                m.GeneratedCommandIds ?? Array.Empty<uint>(),
+                m.AttributeValuesJson))
+            .ToArray();
+    }
+
+    private static NodeDto ToNodeDto(StoredNode node) => new(
+        node.Id,
+        node.NodeId,
+        node.VendorId,
+        node.ProductId,
+        node.DeviceTypeId,
+        node.CommissionedAtUtc,
+        node.LogicalDeviceId ?? Guid.Empty,
+        node.UniqueId,
+        node.Label,
+        node.Endpoints?.Length > 0 ? node.Endpoints : null,
+        ToInterviewDtos(node),
+        node.IsIcd,
+        node.KnownPartsList?.Length > 0 ? node.KnownPartsList : null,
+        node.FoldedButtonEndpoints?.Length > 0 ? node.FoldedButtonEndpoints.Order().ToArray() : null,
+        node.IcdFeatureMap,
+        node.IcdOperatingMode,
+        node.FirstUnresolvedAtUtc,
+        ToStructureDtos(node),
+        node.EndpointsPastWalkCeiling > 0 ? node.EndpointsPastWalkCeiling : null,
+        node.FoldedSwitchEndpoints?.Length > 0 ? node.FoldedSwitchEndpoints.Order().ToArray() : null,
+        node.MeasurementFold is { Members.Length: > 0 } fold
+            ? new MeasurementFoldDto(fold.Anchor, fold.Members.Order().ToArray(), fold.HumidityEndpoint)
+            : null);
+
+    private static EndpointInterviewDto[]? ToInterviewDtos(StoredNode node)
+    {
+        if (node.EndpointInterviews is not { Length: > 0 } interviews) return null;
+        return interviews
+            .Select(i => new EndpointInterviewDto(
+                i.EndpointId,
+                i.DeviceTypes?.Length > 0 ? i.DeviceTypes : null,
+                i.ServerList?.Length > 0 ? i.ServerList : null,
+                i.BridgedName))
+            .ToArray();
+    }
+
+    private static EndpointStructureDto[]? ToStructureDtos(StoredNode node)
+    {
+        if (node.EndpointStructure is not { Length: > 0 } structure) return null;
+        return structure
+            .Select(s => new EndpointStructureDto(
+                s.EndpointId,
+                s.DeviceTypes?.Length > 0 ? s.DeviceTypes : null,
+                s.ServerList?.Length > 0 ? s.ServerList : null,
+                s.DescriptorRead,
+                s.Outcome,
+                ToManufacturerClusterDtos(s.ManufacturerClusters)))
+            .ToArray();
+    }
+
+    private static ManufacturerClusterDto[]? ToManufacturerClusterDtos(StoredManufacturerCluster[]? clusters)
+    {
+        if (clusters is not { Length: > 0 }) return null;
+        return clusters
+            .Select(m => new ManufacturerClusterDto(
+                m.ClusterId,
+                m.AttributeIds?.Length > 0 ? m.AttributeIds : null,
+                m.AcceptedCommandIds?.Length > 0 ? m.AcceptedCommandIds : null,
+                m.GeneratedCommandIds?.Length > 0 ? m.GeneratedCommandIds : null,
+                m.AttributeValuesJson))
+            .ToArray();
     }
 
     public async Task SaveNodeAsync(StoredNode node, CancellationToken ct = default)
@@ -382,65 +478,7 @@ public sealed partial class MatterFabricStore
 
         LogPersistingNode(_logger, _instanceId, node.NodeId);
 
-        EndpointInterviewDto[]? interviewDtos = null;
-        if (node.EndpointInterviews?.Length > 0)
-        {
-            interviewDtos = node.EndpointInterviews
-                .Select(i => new EndpointInterviewDto(
-                    i.EndpointId,
-                    i.DeviceTypes?.Length > 0 ? i.DeviceTypes : null,
-                    i.ServerList?.Length > 0 ? i.ServerList : null,
-                    i.BridgedName))
-                .ToArray();
-        }
-
-        EndpointStructureDto[]? structureDtos = null;
-        if (node.EndpointStructure?.Length > 0)
-        {
-            structureDtos = node.EndpointStructure
-                .Select(s => new EndpointStructureDto(
-                    s.EndpointId,
-                    s.DeviceTypes?.Length > 0 ? s.DeviceTypes : null,
-                    s.ServerList?.Length > 0 ? s.ServerList : null,
-                    s.DescriptorRead,
-                    s.Outcome,
-                    s.ManufacturerClusters?.Length > 0
-                        ? s.ManufacturerClusters
-                            .Select(m => new ManufacturerClusterDto(
-                                m.ClusterId,
-                                m.AttributeIds?.Length > 0 ? m.AttributeIds : null,
-                                m.AcceptedCommandIds?.Length > 0 ? m.AcceptedCommandIds : null,
-                                m.GeneratedCommandIds?.Length > 0 ? m.GeneratedCommandIds : null,
-                                m.AttributeValuesJson))
-                            .ToArray()
-                        : null))
-                .ToArray();
-        }
-
-        var dto = new NodeDto(
-            node.Id,
-            node.NodeId,
-            node.VendorId,
-            node.ProductId,
-            node.DeviceTypeId,
-            node.CommissionedAtUtc,
-            node.LogicalDeviceId ?? Guid.Empty,
-            node.UniqueId,
-            node.Label,
-            node.Endpoints?.Length > 0 ? node.Endpoints : null,
-            interviewDtos,
-            node.IsIcd,
-            node.KnownPartsList?.Length > 0 ? node.KnownPartsList : null,
-            node.FoldedButtonEndpoints?.Length > 0 ? node.FoldedButtonEndpoints.Order().ToArray() : null,
-            node.IcdFeatureMap,
-            node.IcdOperatingMode,
-            node.FirstUnresolvedAtUtc,
-            structureDtos,
-            node.EndpointsPastWalkCeiling > 0 ? node.EndpointsPastWalkCeiling : null,
-            node.FoldedSwitchEndpoints?.Length > 0 ? node.FoldedSwitchEndpoints.Order().ToArray() : null,
-            node.MeasurementFold is { Members.Length: > 0 } fold
-                ? new MeasurementFoldDto(fold.Anchor, fold.Members.Order().ToArray(), fold.HumidityEndpoint)
-                : null);
+        var dto = ToNodeDto(node);
 
         var key = NodeKeyFor(_instanceId, node.NodeId);
         var payload = Serialize(dto, FabricStoreJson.Default.NodeDto);

@@ -19,6 +19,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   steps.
 - Internal restructuring of the plugin, with no change in behaviour: the vendor pack ZAP parser, registry, binding
   engine, compiler, manifest reader and schema fetch pass run in smaller steps.
+- Internal restructuring of the plugin, with no change in behaviour: the fabric store, the commissioning, share and
+  admin removal flows, the camera stream allocation and the measurement fold run in smaller steps.
 
 ## [2.1.4] - 2026-12-11
 

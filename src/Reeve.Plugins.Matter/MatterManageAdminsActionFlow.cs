@@ -300,118 +300,33 @@ public sealed partial class MatterManageAdminsActionFlow : IInstanceActionFlow
             ulong.TryParse(nodeIdText.Trim(), out nodeId);
     }
 
+    private static bool TryReadFabricIndex(InstanceActionContext context, out uint fabricIndex)
+    {
+        fabricIndex = 0;
+        return context.PriorStepAnswers.TryGetValue(StepRemoveForm, out var removeAnswers) &&
+            removeAnswers is not null &&
+            removeAnswers.TryGetValue(FieldFabricIndex, out var rawFabricIndex) &&
+            rawFabricIndex?.ToString() is { Length: > 0 } fabricIndexText &&
+            uint.TryParse(fabricIndexText.Trim(), out fabricIndex) &&
+            fabricIndex != 0;
+    }
+
     private async Task<ConfigFlowResult> HandleRemoveRunAsync(
         InstanceActionContext context, CancellationToken ct)
     {
-        if (!context.PriorStepAnswers.TryGetValue(StepNodeForm, out var nodeAnswers) ||
-            nodeAnswers is null ||
-            !nodeAnswers.TryGetValue(FieldNodeId, out var rawNodeId) ||
-            rawNodeId?.ToString() is not { Length: > 0 } nodeIdText ||
-            !ulong.TryParse(nodeIdText.Trim(), out var nodeId))
+        if (!TryReadNodeId(context, out var nodeId))
         {
             return new ConfigFlowResult.Error("Could not retrieve the node ID. Please restart.");
         }
 
-        if (!context.PriorStepAnswers.TryGetValue(StepRemoveForm, out var removeAnswers) ||
-            removeAnswers is null ||
-            !removeAnswers.TryGetValue(FieldFabricIndex, out var rawFabricIndex) ||
-            rawFabricIndex?.ToString() is not { Length: > 0 } fabricIndexText ||
-            !uint.TryParse(fabricIndexText.Trim(), out var fabricIndex) ||
-            fabricIndex == 0)
+        if (!TryReadFabricIndex(context, out var fabricIndex))
         {
             return new ConfigFlowResult.Error("A valid non-zero Fabric Index is required.");
         }
 
         try
         {
-            var currentFabricIndex = await _plugin.ReadCurrentFabricIndexAsync(nodeId, ct);
-            if (!MatterAclHelpers.IsCurrentFabricIndexKnown(currentFabricIndex))
-            {
-                return new ConfigFlowResult.Error(
-                    "Could not read CurrentFabricIndex from the device — refusing removal as a safety measure. " +
-                    "Ensure the device is online and try again.");
-            }
-
-            if (MatterAclHelpers.IsOwnFabricIndex(fabricIndex, currentFabricIndex))
-            {
-                return new ConfigFlowResult.Error(
-                    $"Fabric index {fabricIndex} is THIS HUB's own fabric (CurrentFabricIndex={currentFabricIndex}). " +
-                    "Removing own fabric is forbidden — it would lock this hub out of the device permanently.");
-            }
-
-            await context.HostServices.AuditSink.WriteAsync(
-                "matter.manage-admins.remove-fabric.started",
-                "PluginInstance",
-                actorUserId: context.UserId,
-                metadata: new { nodeId, fabricIndex, currentFabricIndex, flowId = context.FlowId },
-                cancellationToken: ct);
-
-            LogInvokingRemoveFabric(_logger, nodeId, fabricIndex, currentFabricIndex);
-
-            var commandPayload = $"{{\"0\":{fabricIndex}}}";
-            var responseJson = await _plugin.InvokeCommandForResponseAsync(
-                nodeId, (ushort)0,
-                MatterClusterMapper.ClusterOperationalCredentials,
-                CommandRemoveFabric,
-                commandPayload,
-                ct).ConfigureAwait(false);
-            var status = ReadNocResponseStatus(responseJson);
-
-            IReadOnlyList<MatterFabricEntry>? updatedFabrics;
-            try
-            {
-                updatedFabrics = await _plugin.EnumerateFabricsAsync(nodeId, ct);
-                if (updatedFabrics.Count == 0) updatedFabrics = null;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                updatedFabrics = null;
-            }
-
-            var remaining = updatedFabrics is null
-                ? "(could not re-read fabric list)"
-                : string.Join(", ", updatedFabrics.Select(f =>
-                {
-                    var label = string.IsNullOrWhiteSpace(f.Label) ? "(no label)" : f.Label;
-                    return $"index {f.FabricIndex} ({label})";
-                }));
-            var stillListed = updatedFabrics?.Any(f => f.FabricIndex == fabricIndex);
-
-            var refusal = status switch
-            {
-                not null and not NocStatusOk => $"the device refused it with {NocStatusName(status.Value)}",
-                _ when stillListed == true => "the device still lists that fabric",
-                null when stillListed is null => "the device's answer carried no status and the fabric list could not be read again",
-                _ => null,
-            };
-
-            if (refusal is not null)
-            {
-                await context.HostServices.AuditSink.WriteAsync(
-                    "matter.manage-admins.remove-fabric.failed",
-                    "PluginInstance",
-                    actorUserId: context.UserId,
-                    metadata: new { nodeId, fabricIndex, nocStatus = status, stillListed, flowId = context.FlowId },
-                    cancellationToken: ct);
-
-                return new ConfigFlowResult.Error(
-                    $"Fabric index {fabricIndex} was not confirmed removed: {refusal}. The other ecosystem may still " +
-                    $"control the device. Fabrics now: {remaining}.");
-            }
-
-            await context.HostServices.AuditSink.WriteAsync(
-                "matter.manage-admins.remove-fabric.completed",
-                "PluginInstance",
-                actorUserId: context.UserId,
-                metadata: new { nodeId, fabricIndex, remainingFabricsCount = updatedFabrics?.Count, flowId = context.FlowId },
-                cancellationToken: ct);
-
-            return new ConfigFlowResult.Finish(new Dictionary<string, object?>
-            {
-                ["RemovedFabricIndex"] = fabricIndex.ToString(),
-                ["RemainingFabrics"] = remaining,
-                ["Message"] = $"Fabric index {fabricIndex} was removed. Remaining fabrics: {remaining}.",
-            });
+            return await RemoveFabricAsync(context, nodeId, fabricIndex, ct);
         }
         catch (MatterAdapterNotConnectedException)
         {
@@ -426,6 +341,105 @@ public sealed partial class MatterManageAdminsActionFlow : IInstanceActionFlow
             return new ConfigFlowResult.Error($"Failed to remove fabric: {ex.Message}");
         }
     }
+
+    private async Task<ConfigFlowResult> RemoveFabricAsync(
+        InstanceActionContext context, ulong nodeId, uint fabricIndex, CancellationToken ct)
+    {
+        var currentFabricIndex = await _plugin.ReadCurrentFabricIndexAsync(nodeId, ct);
+        if (!MatterAclHelpers.IsCurrentFabricIndexKnown(currentFabricIndex))
+        {
+            return new ConfigFlowResult.Error(
+                "Could not read CurrentFabricIndex from the device — refusing removal as a safety measure. " +
+                "Ensure the device is online and try again.");
+        }
+
+        if (MatterAclHelpers.IsOwnFabricIndex(fabricIndex, currentFabricIndex))
+        {
+            return new ConfigFlowResult.Error(
+                $"Fabric index {fabricIndex} is THIS HUB's own fabric (CurrentFabricIndex={currentFabricIndex}). " +
+                "Removing own fabric is forbidden — it would lock this hub out of the device permanently.");
+        }
+
+        await context.HostServices.AuditSink.WriteAsync(
+            "matter.manage-admins.remove-fabric.started",
+            "PluginInstance",
+            actorUserId: context.UserId,
+            metadata: new { nodeId, fabricIndex, currentFabricIndex, flowId = context.FlowId },
+            cancellationToken: ct);
+
+        LogInvokingRemoveFabric(_logger, nodeId, fabricIndex, currentFabricIndex);
+
+        var commandPayload = $"{{\"0\":{fabricIndex}}}";
+        var responseJson = await _plugin.InvokeCommandForResponseAsync(
+            nodeId, (ushort)0,
+            MatterClusterMapper.ClusterOperationalCredentials,
+            CommandRemoveFabric,
+            commandPayload,
+            ct).ConfigureAwait(false);
+        var status = ReadNocResponseStatus(responseJson);
+
+        var updatedFabrics = await TryEnumerateFabricsAsync(nodeId, ct);
+        var remaining = DescribeFabrics(updatedFabrics);
+        var stillListed = updatedFabrics?.Any(f => f.FabricIndex == fabricIndex);
+
+        var refusal = status switch
+        {
+            not null and not NocStatusOk => $"the device refused it with {NocStatusName(status.Value)}",
+            _ when stillListed == true => "the device still lists that fabric",
+            null when stillListed is null => "the device's answer carried no status and the fabric list could not be read again",
+            _ => null,
+        };
+
+        if (refusal is not null)
+        {
+            await context.HostServices.AuditSink.WriteAsync(
+                "matter.manage-admins.remove-fabric.failed",
+                "PluginInstance",
+                actorUserId: context.UserId,
+                metadata: new { nodeId, fabricIndex, nocStatus = status, stillListed, flowId = context.FlowId },
+                cancellationToken: ct);
+
+            return new ConfigFlowResult.Error(
+                $"Fabric index {fabricIndex} was not confirmed removed: {refusal}. The other ecosystem may still " +
+                $"control the device. Fabrics now: {remaining}.");
+        }
+
+        await context.HostServices.AuditSink.WriteAsync(
+            "matter.manage-admins.remove-fabric.completed",
+            "PluginInstance",
+            actorUserId: context.UserId,
+            metadata: new { nodeId, fabricIndex, remainingFabricsCount = updatedFabrics?.Count, flowId = context.FlowId },
+            cancellationToken: ct);
+
+        return new ConfigFlowResult.Finish(new Dictionary<string, object?>
+        {
+            ["RemovedFabricIndex"] = fabricIndex.ToString(),
+            ["RemainingFabrics"] = remaining,
+            ["Message"] = $"Fabric index {fabricIndex} was removed. Remaining fabrics: {remaining}.",
+        });
+    }
+
+    private async Task<IReadOnlyList<MatterFabricEntry>?> TryEnumerateFabricsAsync(ulong nodeId, CancellationToken ct)
+    {
+        try
+        {
+            var fabrics = await _plugin.EnumerateFabricsAsync(nodeId, ct);
+            return fabrics.Count == 0 ? null : fabrics;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private static string DescribeFabrics(IReadOnlyList<MatterFabricEntry>? fabrics) =>
+        fabrics is null
+            ? "(could not re-read fabric list)"
+            : string.Join(", ", fabrics.Select(f =>
+            {
+                var label = string.IsNullOrWhiteSpace(f.Label) ? "(no label)" : f.Label;
+                return $"index {f.FabricIndex} ({label})";
+            }));
 
     internal static int? ReadNocResponseStatus(string? responseJson)
     {
