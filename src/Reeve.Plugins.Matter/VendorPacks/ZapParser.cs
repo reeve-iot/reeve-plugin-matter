@@ -118,15 +118,11 @@ public static partial class ZapParser
         {
             if (++read > clusterLimit)
             {
-                sink.FileIssue((clusterLimit < MaxClustersPerFile
-                        ? $"the pack has room for only {clusterLimit} more clusters"
-                        : $"the file defines more than {MaxClustersPerFile} clusters")
-                    + $"; {Label(element.Element("name")?.Value.Trim(), ClusterElement)} and the {total - read + 1} "
-                    + "clusters from it on are dropped");
+                sink.FileIssue(ClusterLimitMessage(clusterLimit, element, total - read + 1));
                 break;
             }
             if (ReadCluster(sink, element, structs) is not { } cluster) continue;
-            if (ids.Contains(cluster.Id) || names.Contains(Fold(cluster.Name)))
+            if (IsDuplicateCluster(cluster, ids, names))
             {
                 sink.Add(VendorPackIssueLevel.Cluster, $"{sink.File} › {cluster.Name}",
                     "the cluster id or name is defined twice in this file");
@@ -134,10 +130,7 @@ public static partial class ZapParser
             }
             if (carried + cluster.Structs.Count > structLimit)
             {
-                sink.FileIssue((structLimit < MaxCarriedStructs
-                        ? $"the pack has room for only {structLimit} more carried structs"
-                        : $"the clusters would carry more than {MaxCarriedStructs} structs between them")
-                    + $"; {cluster.Name} and the {total - read + 1} clusters from it on are dropped");
+                sink.FileIssue(StructLimitMessage(structLimit, cluster.Name, total - read + 1));
                 break;
             }
             carried += cluster.Structs.Count;
@@ -148,6 +141,22 @@ public static partial class ZapParser
         budget.Spend(clusters.Count, carried);
         return clusters;
     }
+
+    private static string ClusterLimitMessage(int clusterLimit, XElement element, int dropped) =>
+        (clusterLimit < MaxClustersPerFile
+            ? $"the pack has room for only {clusterLimit} more clusters"
+            : $"the file defines more than {MaxClustersPerFile} clusters")
+        + $"; {Label(element.Element("name")?.Value.Trim(), ClusterElement)} and the {dropped} "
+        + "clusters from it on are dropped";
+
+    private static string StructLimitMessage(int structLimit, string clusterName, int dropped) =>
+        (structLimit < MaxCarriedStructs
+            ? $"the pack has room for only {structLimit} more carried structs"
+            : $"the clusters would carry more than {MaxCarriedStructs} structs between them")
+        + $"; {clusterName} and the {dropped} clusters from it on are dropped";
+
+    private static bool IsDuplicateCluster(ZapCluster cluster, HashSet<uint> ids, HashSet<string> names) =>
+        ids.Contains(cluster.Id) || names.Contains(Fold(cluster.Name));
 
     private static ZapCluster? ReadCluster(IssueSink sink, XElement element, StructTable structs)
     {
@@ -188,6 +197,32 @@ public static partial class ZapParser
         }
     }
 
+    private static string? AttributeError(
+        string name, string? side, uint? id, string? idError, string? typeError, HashSet<uint> ids, HashSet<string> names) =>
+        !Identifier().IsMatch(name) ? "missing or invalid attribute name"
+        : side is not null && !Is(side, "server") ? $"unknown side '{Shown(side)}'"
+        : idError ?? typeError
+          ?? (ids.Contains(id!.Value) || names.Contains(Fold(name)) ? "defined twice" : null);
+
+    private static string? CommandError(
+        string? name, string? source, (uint? Id, string Direction) key, string? idError, string? fieldError,
+        HashSet<(uint, string)> ids, HashSet<string> names) =>
+        name is null || !Identifier().IsMatch(name) ? "missing or invalid command name"
+        : source is not null && !Is(source, "client") && !Is(source, "server") ? $"unknown source '{Shown(source)}'"
+        : idError ?? fieldError
+          ?? (ids.Contains((key.Id!.Value, key.Direction)) || names.Contains(Fold(name)) ? "defined twice" : null);
+
+    private static string? FieldError(
+        string? name, uint index, uint? id, string? typeError, HashSet<uint> ids, HashSet<string> names)
+    {
+        if (name is null || !Identifier().IsMatch(name)) return $"field {index} has no valid name";
+        if (id is null) return $"{name}: invalid field id";
+        if (id > MaxFieldId)
+            return $"{name}: the field id 0x{id:X2} is above 0x{MaxFieldId:X2}, the highest a vendor struct may claim";
+        if (typeError is not null) return $"{name}: {typeError}";
+        return ids.Contains(id.Value) || names.Contains(Fold(name)) ? $"{name}: defined twice" : null;
+    }
+
     private static List<VendorSchemaAttribute> ReadAttributes(
         IssueSink sink, string locator, XElement cluster, ushort vendor, StructTable structs)
     {
@@ -201,10 +236,7 @@ public static partial class ZapParser
             var name = OwnText(a) is { Length: > 0 } text ? text : (string?)a.Attribute("name") ?? "";
             var id = ElementId((string?)a.Attribute("code"), vendor, MaxAttributeSuffix, out var idError);
             var type = structs.Resolve(a, out var typeError);
-            var error = !Identifier().IsMatch(name) ? "missing or invalid attribute name"
-                : side is not null && !Is(side, "server") ? $"unknown side '{Shown(side)}'"
-                : idError ?? typeError
-                  ?? (ids.Contains(id!.Value) || names.Contains(Fold(name)) ? "defined twice" : null);
+            var error = AttributeError(name, side, id, idError, typeError, ids, names);
             if (error is not null)
             {
                 sink.Add(VendorPackIssueLevel.Element, $"{locator} › {Label(name, "attribute")}", error);
@@ -230,10 +262,7 @@ public static partial class ZapParser
             var direction = Is(source, "server") ? VendorSchemaDirections.Response : VendorSchemaDirections.Request;
             var id = ElementId((string?)c.Attribute("code"), vendor, MaxCommandSuffix, out var idError);
             var fields = structs.ReadCommandFields(c.Elements("arg"), out var fieldError);
-            var error = name is null || !Identifier().IsMatch(name) ? "missing or invalid command name"
-                : source is not null && !Is(source, "client") && !Is(source, "server") ? $"unknown source '{Shown(source)}'"
-                : idError ?? fieldError
-                  ?? (ids.Contains((id!.Value, direction)) || names.Contains(Fold(name)) ? "defined twice" : null);
+            var error = CommandError(name, source, (id, direction), idError, fieldError, ids, names);
             if (error is not null)
             {
                 sink.Add(VendorPackIssueLevel.Element, $"{locator} › {Label(name, "command")}", error);
@@ -278,13 +307,7 @@ public static partial class ZapParser
             var name = (string?)element.Attribute("name");
             var id = element.Attribute("fieldId") is { } explicitId ? Number(explicitId.Value) : index;
             var type = ResolveType(element, structs, dropped, out var typeError);
-            error = name is null || !Identifier().IsMatch(name) ? $"field {index} has no valid name"
-                : id is null ? $"{name}: invalid field id"
-                : id > MaxFieldId ? $"{name}: the field id 0x{id:X2} is above 0x{MaxFieldId:X2}, "
-                    + "the highest a vendor struct may claim"
-                : typeError is not null ? $"{name}: {typeError}"
-                : ids.Contains(id.Value) || names.Contains(Fold(name)) ? $"{name}: defined twice"
-                : null;
+            error = FieldError(name, index, id, typeError, ids, names);
             index++;
             if (error is not null) return fields;
             ids.Add(id!.Value);

@@ -84,96 +84,110 @@ public sealed class VendorPackRegistry
         }
     }
 
+    private sealed class RebuildState
+    {
+        public Dictionary<ushort, string> Vendors { get; } = [];
+        public SchemaRoom Room { get; } = new();
+        public List<string> Signature { get; } = [];
+        public HashSet<string> Used { get; } = new(StringComparer.Ordinal);
+        public bool Reproducible { get; set; } = true;
+    }
+
     private bool Rebuild(IReadOnlyList<VendorPackSourceInput> sources)
     {
         var inputs = InputSignature(sources);
         if (_current.Fault is null && string.Equals(_inputSignature, inputs, StringComparison.Ordinal)) return false;
 
+        var rebuild = new RebuildState();
         var states = new List<VendorPackSourceState>();
-        var vendors = new Dictionary<ushort, string>();
-        var room = new SchemaRoom();
-        var signature = new List<string>();
-        var used = new HashSet<string>(StringComparer.Ordinal);
-        var reproducible = true;
-        foreach (var source in sources)
-        {
-            if (string.IsNullOrWhiteSpace(source.Url))
-            {
-                states.Add(new VendorPackSourceState("", null, null,
-                    [new(VendorPackIssueLevel.Fetch, "", VendorPackFetcher.SourceLocator, "the source has no URL")]));
-                continue;
-            }
-
-            if (source.Refusal is { } refusal)
-            {
-                var refused = VendorPackFetcher.SafeUrl(source.Url);
-                states.Add(new VendorPackSourceState(refused, null, null,
-                    [new(VendorPackIssueLevel.Source, refused, VendorPackFetcher.SourceLocator,
-                        Escape(refusal))]));
-                continue;
-            }
-
-            var url = source.Url;
-            var shown = VendorPackFetcher.SafeUrl(url);
-            var issues = new List<VendorPackIssue>();
-            CompiledPack? pack = null;
-            try
-            {
-                if (source.Pointer?.LastError is { } error)
-                    issues.Add(new(source.Pointer.LastErrorLevel ?? VendorPackIssueLevel.Fetch, shown,
-                        VendorPackFetcher.SourceLocator, Safe(error, url)));
-                if (source.Pointer?.BundleHash is { } hash)
-                {
-                    if (source.Bundle is null)
-                    {
-                        issues.Add(new(VendorPackIssueLevel.Fetch, shown, VendorPackFetcher.SourceLocator,
-                            "the stored bundle is missing or unreadable"));
-                    }
-                    else
-                    {
-                        var key = $"{url}\n{hash}";
-                        used.Add(key);
-                        if (!_compiled.TryGetValue(key, out var result))
-                        {
-                            var fenced = SafeCompile(url, shown, hash, source.Bundle);
-                            result = fenced.Result;
-                            if (fenced.Answered) _compiled[key] = result;
-                            else reproducible = false;
-                        }
-                        issues.AddRange(result.Issues);
-                        pack = Admit(result.Pack, shown, vendors, room, issues);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                issues.Add(new(VendorPackIssueLevel.Manifest, shown, VendorPackFetcher.ManifestLocator,
-                    Safe($"the pack could not be loaded: {ex.Message}", url)));
-                pack = null;
-            }
-
-            if (pack is not null) signature.Add($"{url}\n{pack.Hash}");
-            var pointer = source.Pointer is { } p
-                ? p with
-                {
-                    Url = shown, ETag = VendorPackFetcher.SafeETag(p.ETag),
-                    LastError = p.LastError is { } e ? Safe(e, url) : null,
-                }
-                : null;
-            states.Add(new VendorPackSourceState(shown, pointer, pack, Bounded(issues, shown)));
-        }
+        foreach (var source in sources) states.Add(BuildSourceState(source, rebuild));
 
         var schema = states.Select(s => s.Pack).OfType<CompiledPack>().SelectMany(p => p.Clusters).OrderBy(c => c.Id).ToArray();
         var schemaHash = VendorSchemaHash.Of(schema);
-        var accepted = string.Join("\n\n", signature);
+        var accepted = string.Join("\n\n", rebuild.Signature);
         var changed = !string.Equals(_acceptedSignature, accepted, StringComparison.Ordinal);
         var previous = Current;
         _acceptedSignature = accepted;
-        _inputSignature = reproducible ? inputs : null;
+        _inputSignature = rebuild.Reproducible ? inputs : null;
         Volatile.Write(ref _current,
             new VendorPackSnapshot(changed ? previous.Generation + 1 : previous.Generation, schemaHash, states, schema));
-        foreach (var stale in _compiled.Keys.Where(k => !used.Contains(k)).ToArray()) _compiled.Remove(stale);
+        foreach (var stale in _compiled.Keys.Where(k => !rebuild.Used.Contains(k)).ToArray()) _compiled.Remove(stale);
         return changed;
+    }
+
+    private VendorPackSourceState BuildSourceState(VendorPackSourceInput source, RebuildState rebuild)
+    {
+        if (string.IsNullOrWhiteSpace(source.Url))
+        {
+            return new VendorPackSourceState("", null, null,
+                [new(VendorPackIssueLevel.Fetch, "", VendorPackFetcher.SourceLocator, "the source has no URL")]);
+        }
+
+        if (source.Refusal is { } refusal)
+        {
+            var refused = VendorPackFetcher.SafeUrl(source.Url);
+            return new VendorPackSourceState(refused, null, null,
+                [new(VendorPackIssueLevel.Source, refused, VendorPackFetcher.SourceLocator, Escape(refusal))]);
+        }
+
+        var url = source.Url;
+        var shown = VendorPackFetcher.SafeUrl(url);
+        var issues = new List<VendorPackIssue>();
+        var pack = LoadPack(source, url, shown, issues, rebuild);
+
+        if (pack is not null) rebuild.Signature.Add($"{url}\n{pack.Hash}");
+        var pointer = source.Pointer is { } p
+            ? p with
+            {
+                Url = shown, ETag = VendorPackFetcher.SafeETag(p.ETag),
+                LastError = p.LastError is { } e ? Safe(e, url) : null,
+            }
+            : null;
+        return new VendorPackSourceState(shown, pointer, pack, Bounded(issues, shown));
+    }
+
+    private CompiledPack? LoadPack(
+        VendorPackSourceInput source, string url, string shown, List<VendorPackIssue> issues, RebuildState rebuild)
+    {
+        try
+        {
+            if (source.Pointer?.LastError is { } error)
+                issues.Add(new(source.Pointer.LastErrorLevel ?? VendorPackIssueLevel.Fetch, shown,
+                    VendorPackFetcher.SourceLocator, Safe(error, url)));
+            return source.Pointer?.BundleHash is { } hash
+                ? AdmitBundle(source, hash, url, shown, issues, rebuild)
+                : null;
+        }
+        catch (Exception ex)
+        {
+            issues.Add(new(VendorPackIssueLevel.Manifest, shown, VendorPackFetcher.ManifestLocator,
+                Safe($"the pack could not be loaded: {ex.Message}", url)));
+            return null;
+        }
+    }
+
+    private CompiledPack? AdmitBundle(
+        VendorPackSourceInput source, string hash, string url, string shown, List<VendorPackIssue> issues,
+        RebuildState rebuild)
+    {
+        if (source.Bundle is null)
+        {
+            issues.Add(new(VendorPackIssueLevel.Fetch, shown, VendorPackFetcher.SourceLocator,
+                "the stored bundle is missing or unreadable"));
+            return null;
+        }
+
+        var key = $"{url}\n{hash}";
+        rebuild.Used.Add(key);
+        if (!_compiled.TryGetValue(key, out var result))
+        {
+            var fenced = SafeCompile(url, shown, hash, source.Bundle);
+            result = fenced.Result;
+            if (fenced.Answered) _compiled[key] = result;
+            else rebuild.Reproducible = false;
+        }
+        issues.AddRange(result.Issues);
+        return Admit(result.Pack, shown, rebuild.Vendors, rebuild.Room, issues);
     }
 
     private static List<VendorPackIssue> Bounded(List<VendorPackIssue> issues, string shown)
@@ -210,74 +224,88 @@ public sealed class VendorPackRegistry
             return null;
         }
 
-        var kept = new List<VendorSchemaCluster>();
-        var dropped = new HashSet<uint>();
-        var refusals = new List<VendorPackIssue>();
-        var pastCap = new List<VendorSchemaCluster>();
-        var pastSize = new List<VendorSchemaCluster>();
+        var placement = PlaceClusters(pack, shown, room);
+        if (placement.Refusals.Count > 0)
+        {
+            pack = pack with
+            {
+                Clusters = placement.Kept.ToArray(),
+                SchemaHash = VendorSchemaHash.Of(placement.Kept),
+                Bindings = pack.Bindings.Where(b => !placement.Dropped.Contains(b.ClusterId)).ToArray(),
+                Issues = pack.Issues.Concat(placement.Refusals).ToArray(),
+            };
+            issues.AddRange(placement.Refusals);
+        }
+
+        pack = DropProfilesOfLostSelector(pack, placement.Dropped, shown, issues);
+
+        vendors[pack.VendorId] = shown;
+        foreach (var cluster in pack.Clusters) room.Take(cluster, shown);
+        return pack;
+    }
+
+    private sealed class ClusterPlacement
+    {
+        public List<VendorSchemaCluster> Kept { get; } = [];
+        public HashSet<uint> Dropped { get; } = [];
+        public List<VendorPackIssue> Refusals { get; } = [];
+        public List<VendorSchemaCluster> PastCap { get; } = [];
+        public List<VendorSchemaCluster> PastSize { get; } = [];
+    }
+
+    private static ClusterPlacement PlaceClusters(CompiledPack pack, string shown, SchemaRoom room)
+    {
+        var placement = new ClusterPlacement();
         var bytes = room.Bytes;
         foreach (var cluster in pack.Clusters)
         {
-            var holder = room.Owners.TryGetValue(cluster.Id, out var other) ? other : null;
-            if (holder is not null)
+            if (room.Owners.TryGetValue(cluster.Id, out var holder))
             {
-                dropped.Add(cluster.Id);
-                refusals.Add(new(VendorPackIssueLevel.Cluster, shown,
+                placement.Dropped.Add(cluster.Id);
+                placement.Refusals.Add(new(VendorPackIssueLevel.Cluster, shown,
                     $"{ManifestJson.Show(cluster.Name)} (0x{cluster.Id:X8})",
                     $"cluster 0x{cluster.Id:X8} is already loaded from {holder}; this copy and its bindings are dropped"));
                 continue;
             }
 
             var size = VendorSchemaHash.WireBytes(cluster);
-            var past = room.Owners.Count + kept.Count >= MaxSchemaClusters ? pastCap
-                : bytes + size > MaxSchemaWireBytes ? pastSize
+            var past = room.Owners.Count + placement.Kept.Count >= MaxSchemaClusters ? placement.PastCap
+                : bytes + size > MaxSchemaWireBytes ? placement.PastSize
                 : null;
             if (past is not null)
             {
                 past.Add(cluster);
-                dropped.Add(cluster.Id);
+                placement.Dropped.Add(cluster.Id);
                 continue;
             }
             bytes += size;
-            kept.Add(cluster);
+            placement.Kept.Add(cluster);
         }
 
-        if (pastCap.Count > 0)
-            refusals.Add(PastRoom(shown, ClusterCapLocator, pastCap,
-                $"{pastCap.Count} clusters are past the {MaxSchemaClusters}-cluster schema cap"));
-        if (pastSize.Count > 0)
-            refusals.Add(PastRoom(shown, SchemaSizeLocator, pastSize,
-                $"{pastSize.Count} clusters are past the {MaxSchemaWireBytes / (1024.0 * 1024):0.0} MiB schema size cap"));
+        if (placement.PastCap.Count > 0)
+            placement.Refusals.Add(PastRoom(shown, ClusterCapLocator, placement.PastCap,
+                $"{placement.PastCap.Count} clusters are past the {MaxSchemaClusters}-cluster schema cap"));
+        if (placement.PastSize.Count > 0)
+            placement.Refusals.Add(PastRoom(shown, SchemaSizeLocator, placement.PastSize,
+                $"{placement.PastSize.Count} clusters are past the {MaxSchemaWireBytes / (1024.0 * 1024):0.0} MiB schema size cap"));
+        return placement;
+    }
 
-        if (refusals.Count > 0)
+    private static CompiledPack DropProfilesOfLostSelector(
+        CompiledPack pack, HashSet<uint> dropped, string shown, List<VendorPackIssue> issues)
+    {
+        if (pack.Profiles is not { } profiles || !dropped.Contains(profiles.SelectorClusterId)) return pack;
+
+        var lost = new VendorPackIssue(VendorPackIssueLevel.Profile, shown, "pack.json › profiles.selector",
+            $"the selector cluster 0x{profiles.SelectorClusterId:X8} was dropped, so the profiles and every "
+            + "binding that reads one of their tables are dropped");
+        issues.Add(lost);
+        return pack with
         {
-            pack = pack with
-            {
-                Clusters = kept.ToArray(),
-                SchemaHash = VendorSchemaHash.Of(kept),
-                Bindings = pack.Bindings.Where(b => !dropped.Contains(b.ClusterId)).ToArray(),
-                Issues = pack.Issues.Concat(refusals).ToArray(),
-            };
-            issues.AddRange(refusals);
-        }
-
-        if (pack.Profiles is { } profiles && dropped.Contains(profiles.SelectorClusterId))
-        {
-            var lost = new VendorPackIssue(VendorPackIssueLevel.Profile, shown, "pack.json › profiles.selector",
-                $"the selector cluster 0x{profiles.SelectorClusterId:X8} was dropped, so the profiles and every "
-                + "binding that reads one of their tables are dropped");
-            pack = pack with
-            {
-                Profiles = null,
-                Bindings = pack.Bindings.Where(b => b.Table is null).ToArray(),
-                Issues = pack.Issues.Append(lost).ToArray(),
-            };
-            issues.Add(lost);
-        }
-
-        vendors[pack.VendorId] = shown;
-        foreach (var cluster in pack.Clusters) room.Take(cluster, shown);
-        return pack;
+            Profiles = null,
+            Bindings = pack.Bindings.Where(b => b.Table is null).ToArray(),
+            Issues = pack.Issues.Append(lost).ToArray(),
+        };
     }
 
     private static VendorPackIssue PastRoom(
