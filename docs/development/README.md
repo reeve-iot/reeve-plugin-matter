@@ -116,6 +116,12 @@ commissioning when it fails to encode an attribute, without a report or a status
 `test/chip/tv.chip.test.ts` checks `chip-tv-app`, a Casting Video Player with a Speaker and Content Apps, through media
 playback, channel, target, input and output changes, key input, URL launch and the speaker level. The app runs an
 interactive shell and exits when its standard input closes.
+`test/chip/camera.chip.test.ts` checks `chip-camera-app` with its GStreamer test video and audio sources through the
+adapter's camera handlers: stream allocation from the camera's published capabilities, the offer, the camera's Answer and
+candidates arriving at the controller's WebRTC requestor endpoint, trickled candidates, and the end of a session. Its
+viewer is a WebRTC peer in the test process (`werift`) that receives the H264 and Opus packets, so the suite proves
+media arrives, not only that signalling completes. The viewer uses no STUN server, so only host candidates are
+exchanged. Commissioning and streaming take seconds, under emulation too.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run

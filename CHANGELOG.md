@@ -24,6 +24,11 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 - Internal restructuring of the adapter, with no change in behaviour: the value shaping, the TLV naming, the payload and
   value JSON writers and the Thread dataset reader run in smaller steps.
 
+### Fixed
+
+- Live view starts on a camera that sends its `Answer` before the controller has handled the `ProvideOffer` response. The
+  answer was refused as belonging to an unknown session, and the viewer never got a picture.
+
 ## [2.1.4] - 2026-12-11
 
 No change in behaviour. It needs the same Reeve host as 2.1.0.

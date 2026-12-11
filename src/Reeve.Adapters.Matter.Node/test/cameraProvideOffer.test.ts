@@ -38,12 +38,23 @@ function controllerThat(
 function signallingAt(endpoint: number | undefined): {
   signalling: CameraSignalling;
   tracked: TrackedSession[];
+  inFlight: { peerNodeId: bigint; settled: boolean; trackedBeforeSettling: number }[];
 } {
   const tracked: TrackedSession[] = [];
+  const inFlight: { peerNodeId: bigint; settled: boolean; trackedBeforeSettling: number }[] = [];
   return {
     tracked,
+    inFlight,
     signalling: {
       requestorEndpoint: () => endpoint,
+      offerInFlight: peerNodeId => {
+        const entry = { peerNodeId, settled: false, trackedBeforeSettling: 0 };
+        inFlight.push(entry);
+        return () => {
+          entry.settled = true;
+          entry.trackedBeforeSettling = tracked.length;
+        };
+      },
       trackSession: async session => {
         tracked.push(session);
       },
@@ -183,5 +194,28 @@ describe('camera provide-offer', () => {
     expect(response.success).toBe(false);
     expect(response.errorMessage).toContain('RESOURCE_EXHAUSTED');
     expect(tracked).toEqual([]);
+  });
+
+  it('holds the camera’s signals from the moment it offers until the session is registered, because the Answer can overtake the response', async () => {
+    const { controller } = controllerThat(accepted);
+    const { signalling, inFlight } = signallingAt(4);
+    const handle = invoker(createCameraProvideOfferHandler(() => controller, () => signalling));
+
+    await handle(request());
+
+    expect(inFlight).toEqual([{ peerNodeId: 7n, settled: true, trackedBeforeSettling: 1 }]);
+  });
+
+  it('releases the camera’s signals when the offer fails too', async () => {
+    const { controller } = controllerThat(() => {
+      throw new Error('the camera went away');
+    });
+    const { signalling, inFlight } = signallingAt(4);
+    const handle = invoker(createCameraProvideOfferHandler(() => controller, () => signalling));
+
+    const response = await handle(request());
+
+    expect(response.success).toBe(false);
+    expect(inFlight).toEqual([{ peerNodeId: 7n, settled: true, trackedBeforeSettling: 0 }]);
   });
 });

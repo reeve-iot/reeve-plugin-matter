@@ -94,6 +94,7 @@ export function createCameraProvideOfferHandler(
       );
     }
 
+    const offerSettled = signalling.offerInFlight(nodeId);
     try {
       const outcome = await controller.invokeCommand(
         nodeId,
@@ -145,6 +146,8 @@ export function createCameraProvideOfferHandler(
       };
     } catch (error) {
       return failure(correlationId, safeMessage(error, 'the camera could not be offered a session'), startedAt);
+    } finally {
+      offerSettled();
     }
   };
 }

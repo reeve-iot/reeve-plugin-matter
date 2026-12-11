@@ -3,7 +3,12 @@ import '@matter/node/behaviors/web-rtc-transport-requestor';
 import '@matter/node/devices/camera-controller';
 import { describe, expect, it } from 'vitest';
 
-import { installWebRtcRequestor, relaySignal, type CameraSignalArrival } from '../src/matter/webrtcRequestor.js';
+import {
+  installWebRtcRequestor,
+  offerInFlight,
+  relaySignal,
+  type CameraSignalArrival,
+} from '../src/matter/webrtcRequestor.js';
 
 const THE_CAMERA = '7';
 const A_BULB_ON_THE_SAME_FABRIC = '9';
@@ -93,5 +98,50 @@ describe('a signalling command from a node that does not own the session', () =>
 
     expect(forwarded.map(signal => signal.command)).toEqual(['answer']);
     expect(forwarded[0]?.sdp).toBe('v=0 from the camera');
+  });
+});
+
+describe('a signal from a camera whose offer is still being answered', () => {
+  it('waits for the session the offer registers instead of being refused as unknown', async () => {
+    const { forwarded } = await installedEndpoint();
+    let registered = false;
+    const settle = offerInFlight(BigInt(THE_CAMERA));
+
+    const relayed = relaySignal(
+      'answer',
+      { webRtcSessionId: 5, sdp: 'v=0 the answer' },
+      invokedBy(THE_CAMERA),
+      async () => {
+        if (!registered) throw new Error('WebRTC session 5 not found');
+      },
+    );
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(forwarded, 'nothing is decided while the offer is in flight').toEqual([]);
+
+    registered = true;
+    settle();
+    await relayed;
+
+    expect(forwarded.map(signal => signal.command)).toEqual(['answer']);
+  });
+
+  it('does not hold a node that has no offer in flight', async () => {
+    const { forwarded } = await installedEndpoint();
+    const settle = offerInFlight(BigInt(THE_CAMERA));
+
+    try {
+      await expect(
+        relaySignal(
+          'answer',
+          { webRtcSessionId: 5, sdp: 'v=0 from somebody else' },
+          invokedBy(A_BULB_ON_THE_SAME_FABRIC),
+          matterJsSessionCheck(THE_CAMERA, A_BULB_ON_THE_SAME_FABRIC),
+        ),
+      ).rejects.toThrow(/not found/);
+    } finally {
+      settle();
+    }
+
+    expect(forwarded).toEqual([]);
   });
 });

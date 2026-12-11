@@ -19,6 +19,7 @@ const PORT = 0;
 
 const WEB_RTC_TRANSPORT_REQUESTOR = 0x0554;
 const OFFER = 0x00;
+const ANSWER = 0x01;
 const END = 0x03;
 
 const SDP = 'v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n';
@@ -26,6 +27,21 @@ const SDP = 'v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n';
 const teardown: Closeable[] = [];
 
 const forwarded: CameraSignalArrival[] = [];
+const arrivalWaiters = new Set<() => void>();
+
+let overtakingAttempts = 0;
+
+async function arrived(command: string, sessionId: number): Promise<void> {
+  while (!inboundSignals().some(entry => entry.command === command && entry.sessionId === sessionId)) {
+    await new Promise<void>(resolve => {
+      const wake = (): void => {
+        arrivalWaiters.delete(wake);
+        resolve();
+      };
+      arrivalWaiters.add(wake);
+    });
+  }
+}
 
 afterAll(async () => {
   await closeAll(teardown);
@@ -48,7 +64,9 @@ async function commissionedPair() {
   });
   const requestorEndpoint = await installWebRtcRequestor({
     node: ours,
-    log: () => {},
+    log: () => {
+      for (const wake of arrivalWaiters) wake();
+    },
     onSignal: signal => forwarded.push(signal),
   });
   await ours.start();
@@ -156,6 +174,31 @@ describe('the WebRTC callback endpoint, invoked by a remote fabric member', () =
     expect(await signal(OFFER, { '0': 5, '1': SDP })).toBe(true);
     expect(forwarded.slice(before).map(s => s.sessionId), 'the accepted offer reaches the plugin')
       .toEqual([5]);
+  });
+
+  it('accepts an Answer that overtakes the response to our offer, once that offer registers its session', async () => {
+    const caller = await cameraNodeId();
+    overtakingAttempts += 1;
+    const sessionId = 30 + overtakingAttempts;
+    const before = forwarded.length;
+    const settle = cameraSignalling().offerInFlight(caller);
+
+    const answering = signal(ANSWER, { '0': sessionId, '1': SDP });
+    try {
+      await arrived('answer', sessionId);
+      await cameraSignalling().trackSession({
+        id: sessionId,
+        peerNodeId: caller,
+        peerEndpointId: 1,
+        streamUsage: 3,
+        videoStreams: [1],
+      });
+    } finally {
+      settle();
+    }
+
+    expect(await answering, 'the held Answer is accepted on the wire').toBe(true);
+    expect(forwarded.slice(before).map(s => [s.command, s.sessionId])).toEqual([['answer', sessionId]]);
   });
 
   it('forwards NOTHING for a session the invoking node does not own, though it still records the try', async () => {

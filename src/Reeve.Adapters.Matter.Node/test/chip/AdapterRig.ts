@@ -1,8 +1,13 @@
-import { Environment } from '@matter/main';
+import { Environment, type ServerNode } from '@matter/main';
 import { SessionProtocol } from '@reeve-iot/workload-client';
 
 import { MatterController } from '../../src/matter/MatterController.js';
 import { createControllerNode } from '../../src/matter/controllerNode.js';
+import { cameraSignalling, installWebRtcRequestor, orderedSink } from '../../src/matter/webrtcRequestor.js';
+import { MatterCommandKind, MatterDataKind } from '../../src/protocol/matterSessionFrames.js';
+import { createCameraEndSessionHandler } from '../../src/session/handlers/cameraEndSession.js';
+import { createCameraProvideIceCandidatesHandler } from '../../src/session/handlers/cameraIceCandidates.js';
+import { createCameraProvideOfferHandler } from '../../src/session/handlers/cameraProvideOffer.js';
 import { serializeDataEnvelope } from '../../src/session/dataEnvelopeJson.js';
 import { createClusterInvokeHandler } from '../../src/session/handlers/clusterInvoke.js';
 import { createClusterReadHandler } from '../../src/session/handlers/clusterRead.js';
@@ -55,6 +60,10 @@ function nodeIdOf(payloadJson: string): bigint {
   return BigInt(match[1]!);
 }
 
+export interface RigOptions {
+  readonly acceptsInboundSessions?: boolean;
+}
+
 export interface CommissionableDevice {
   readonly qrPayload: string;
   log(): string;
@@ -66,22 +75,48 @@ export class AdapterRig {
   readonly frames: EmittedFrame[] = [];
   #sequence = 0;
   readonly #frameWaiters = new Set<() => void>();
+  readonly #frameListeners = new Set<(frame: EmittedFrame) => void>();
 
   private constructor(
+    readonly node: ServerNode,
     readonly controller: MatterController,
     readonly registry: SubscriptionRegistry,
   ) {}
 
-  static async start(teardown: Closeable[]): Promise<AdapterRig> {
+  static async start(teardown: Closeable[], options: RigOptions = {}): Promise<AdapterRig> {
+    const acceptsInboundSessions = options.acceptsInboundSessions ?? false;
     const environment = new Environment('chip-rig', Environment.default);
     environment.vars.set('storage.path', `/tmp/reeve-matter-test/${process.pid}-${Date.now()}/controller`);
-    const node = await createControllerNode({ environment, port: 0, log: () => {} });
+    const node = await createControllerNode({ environment, port: 0, acceptsInboundSessions, log: () => {} });
+    const registry = new SubscriptionRegistry();
+    const controller = new MatterController({ node, log: () => {}, attestationMode: 'test' });
+    const rig = new AdapterRig(node, controller, registry);
+    if (acceptsInboundSessions) {
+      await installWebRtcRequestor({
+        node,
+        log: () => {},
+        onSignal: orderedSink(async signal => {
+          rig.#emit(MatterDataKind.CameraSignal, signal as unknown as Record<string, unknown>);
+        }),
+      });
+    }
     await node.start();
     teardown.push({ what: 'the controller node', close: () => node.close() });
-    const registry = new SubscriptionRegistry();
     teardown.push({ what: 'the subscription registry', close: () => registry.closeAll() });
-    const controller = new MatterController({ node, log: () => {}, attestationMode: 'test' });
-    return new AdapterRig(controller, registry);
+    return rig;
+  }
+
+  #emit(dataKind: string, payload: Record<string, unknown>): void {
+    serializeDataEnvelope(SessionProtocol.createData(payload, dataKind));
+    const frame = { dataKind, payload };
+    this.frames.push(frame);
+    for (const listener of this.#frameListeners) listener(frame);
+    for (const wake of this.#frameWaiters) wake();
+  }
+
+  onFrame(listener: (frame: EmittedFrame) => void): () => void {
+    this.#frameListeners.add(listener);
+    return () => this.#frameListeners.delete(listener);
   }
 
   #command(commandKind: string, payload: Readonly<Record<string, unknown>>) {
@@ -177,9 +212,7 @@ export class AdapterRig {
       {
         getController: () => this.controller,
         emitData: async (payload, dataKind) => {
-          serializeDataEnvelope(SessionProtocol.createData(payload, dataKind));
-          this.frames.push({ dataKind, payload: payload as Record<string, unknown> });
-          for (const wake of this.#frameWaiters) wake();
+          this.#emit(dataKind, payload as Record<string, unknown>);
           return true;
         },
         log: () => {},
@@ -194,6 +227,27 @@ export class AdapterRig {
         minIntervalFloorSeconds: 0,
         maxIntervalCeilingSeconds: 10,
       }),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async provideOffer(payload: Readonly<Record<string, unknown>>): Promise<HandlerResult> {
+    return (await createCameraProvideOfferHandler(() => this.controller, cameraSignalling)(
+      this.#command(MatterCommandKind.CameraProvideOffer, payload),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async provideIceCandidates(payload: Readonly<Record<string, unknown>>): Promise<HandlerResult> {
+    return (await createCameraProvideIceCandidatesHandler(() => this.controller)(
+      this.#command(MatterCommandKind.CameraProvideIceCandidates, payload),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async endSession(payload: Readonly<Record<string, unknown>>): Promise<HandlerResult> {
+    return (await createCameraEndSessionHandler(() => this.controller)(
+      this.#command(MatterCommandKind.CameraEndSession, payload),
       new AbortController().signal,
     )) as HandlerResult;
   }

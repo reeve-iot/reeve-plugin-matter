@@ -144,6 +144,29 @@ function logRefusal(signal: CameraSignalArrival, error: unknown): void {
   });
 }
 
+const offersInFlight = new Map<string, Set<Promise<void>>>();
+
+export function offerInFlight(peerNodeId: bigint): () => void {
+  const key = String(peerNodeId);
+  let settle!: () => void;
+  const settled = new Promise<void>(resolve => {
+    settle = resolve;
+  });
+  const pending = offersInFlight.get(key) ?? new Set<Promise<void>>();
+  pending.add(settled);
+  offersInFlight.set(key, pending);
+  return () => {
+    settle();
+    pending.delete(settled);
+    if (pending.size === 0 && offersInFlight.get(key) === pending) offersInFlight.delete(key);
+  };
+}
+
+async function offersFromSettled(peerNodeId: string | undefined): Promise<void> {
+  const pending = peerNodeId === undefined ? undefined : offersInFlight.get(peerNodeId);
+  if (pending !== undefined) await Promise.all(pending);
+}
+
 export async function relaySignal(
   command: InboundSignal['command'],
   request: unknown,
@@ -151,6 +174,7 @@ export async function relaySignal(
   accept: () => unknown,
 ): Promise<void> {
   const signal = note(command, request, behavior);
+  await offersFromSettled(signal.peerNodeId);
   try {
     await accept();
   } catch (error) {
@@ -173,6 +197,7 @@ export interface TrackedSession {
 
 export interface CameraSignalling {
   requestorEndpoint(): number | undefined;
+  offerInFlight(peerNodeId: bigint): () => void;
   trackSession(session: TrackedSession): Promise<void>;
 }
 
@@ -181,6 +206,7 @@ let installed: { node: ServerNode; endpoint: { number: number }; behaviour: unkn
 export function cameraSignalling(): CameraSignalling {
   return {
     requestorEndpoint: () => installed?.endpoint.number,
+    offerInFlight,
     trackSession: async session => {
       const here = installed;
       if (here === undefined) {
@@ -229,6 +255,8 @@ export async function installWebRtcRequestor(options: {
   type Requestor = InstanceType<typeof WebRtcTransportRequestorServer>;
 
   class ObservedRequestor extends WebRtcTransportRequestorServer {
+    static override readonly lockOnInvoke = false;
+
     override async offer(request: Parameters<Requestor['offer']>[0]) {
       await relaySignal('offer', request, this, () => super.offer(request));
     }
