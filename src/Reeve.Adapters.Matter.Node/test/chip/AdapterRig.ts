@@ -109,6 +109,7 @@ export class AdapterRig {
     clusterId: number,
     commandId: number,
     fields: Readonly<Record<string, unknown>> = {},
+    timedInvokeTimeoutMs?: number,
   ): Promise<HandlerResult> {
     return (await createClusterInvokeHandler(() => this.controller)(
       this.#command('matter.cluster.invoke', {
@@ -117,6 +118,7 @@ export class AdapterRig {
         clusterId,
         commandId,
         commandJson: JSON.stringify(fields),
+        ...(timedInvokeTimeoutMs === undefined ? {} : { timedInvokeTimeoutMs }),
       }),
       new AbortController().signal,
     )) as HandlerResult;
