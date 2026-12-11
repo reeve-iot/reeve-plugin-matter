@@ -75,6 +75,15 @@ pinned specification does not define gets the reads only, and the test fails onc
 transitions and LockOperation events, and, through the app pipe, a lock turned by hand, the door position sensor and a
 jammed bolt alarm.
 
+`test/chip/thermostat.chip.test.ts` drives `thermostat-app`, which has no app pipe and no temperature sensor, so its
+LocalTemperature stays null: system mode and heating setpoint writes inside and outside their limits, SetpointRaiseLower, the
+dead band between the heating and cooling setpoints in Auto, presets and schedules, with the Thermostat events that follow.
+The specification leaves a write that would break the dead band either refused or met by moving the cooling setpoint, so the
+test accepts both and checks the band holds. `test/chip/roboticVacuum.chip.test.ts` drives `chip-rvc-app`: run and clean
+mode changes with their ChangeToMode statuses, Pause, Resume and GoHome, and, through the app pipe, a stuck robot, the
+charger and the Service Area progress of a run over two selected areas. The app sends the robot to its charger whenever the
+run mode returns to Idle and refuses a new run until it docks, so each test first settles it on the dock.
+
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
 received for those endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no
