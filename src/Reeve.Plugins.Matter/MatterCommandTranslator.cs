@@ -672,7 +672,7 @@ public static class MatterCommandTranslator
             : Math.Clamp(Math.Max(1, PercentToZclLevel(percent)), minLevel, Math.Max(minLevel, maxLevel));
         return [new ClusterInvoke(
             MatterClusterMapper.ClusterLevelControl, MatterPlugin.LevelControlCommandMoveToLevel,
-            $"{{\"0\":{level},\"1\":0,\"2\":0,\"3\":0}}")];
+            $"{{\"0\":{level},\"1\":0,\"2\":{MatterPlugin.LevelControlOptionExecuteIfOff},\"3\":{MatterPlugin.LevelControlOptionExecuteIfOff}}}")];
     }
 
     private const uint CommandValveOpen = 0x00;

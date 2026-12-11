@@ -130,7 +130,7 @@ Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. 
 
 A speaker is a media player with a volume and a mute, and no playback state. `OnOff` `0x0006` `OnOff` is the mute inverted: on means sound, off means muted, so `IsMuted` is true when it reads false. `LevelControl` `0x0008` `CurrentLevel` `0x0000` is the volume on the same 0–254 to 0–100 percent scale as a light's brightness. Each slot is declared only when its cluster is present, both are controllable, and every other media player slot stays empty.
 
-`mediaplayer.isMuted` true sends `Off 0x00` and false sends `On 0x01`, both with an empty payload. `mediaplayer.volume` sends `MoveToLevel 0x00` with `Level`, `TransitionTime` 0 and both option fields 0, never `MoveToLevelWithOnOff 0x04`, which would unmute. A nonzero volume sends at least level 1, and the level is kept within `MinLevel` `0x0002` and `MaxLevel` `0x0003` when the device reports them. Volume 0 sends `MoveToLevel` with `MinLevel`, or level 1 when the device does not report it; it never sends `Off`, because muting is the separate toggle.
+`mediaplayer.isMuted` true sends `Off 0x00` and false sends `On 0x01`, both with an empty payload. `mediaplayer.volume` sends `MoveToLevel 0x00` with `Level`, `TransitionTime` 0 and ExecuteIfOff in both option fields, so the volume changes while muted, never `MoveToLevelWithOnOff 0x04`, which would unmute. A nonzero volume sends at least level 1, and the level is kept within `MinLevel` `0x0002` and `MaxLevel` `0x0003` when the device reports them. Volume 0 sends `MoveToLevel` with `MinLevel`, or level 1 when the device does not report it; it never sends `Off`, because muting is the separate toggle.
 
 ### Window covering `0x0102`
 

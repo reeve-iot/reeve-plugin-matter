@@ -984,7 +984,7 @@ public static class MatterClusterMapper
             DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
-            DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, unmapped),
+            DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
                 FilterUnmapped(unmapped, ClusterSwitch),
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
@@ -1312,8 +1312,10 @@ public static class MatterClusterMapper
         IReadOnlySet<uint> clusterIds,
         string sourceId,
         string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
         List<DiscoveredUnmappedProperty> unmapped)
     {
+        if (clusterIds.Contains(ClusterPowerSource)) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
         var volume = clusterIds.Contains(ClusterLevelControl)
             ? new DiscoveredNumericFeature(CurrentLevelFeatureId, "Volume", true, 0, 100, 1, "%")
             : null;

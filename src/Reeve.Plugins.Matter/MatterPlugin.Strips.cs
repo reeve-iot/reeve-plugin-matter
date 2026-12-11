@@ -263,7 +263,7 @@ public sealed partial class MatterPlugin
         if (refusals.Length > 0)
             throw new MatterCommandNotTranslatableException(
                 $"Typed command for {deviceSourceId} needs {string.Join("; ", refusals)}. The device does not offer it, "
-                + "so nothing was sent.");
+                + "so the command was not sent.");
 
         foreach (var (endpointId, on) in targets)
             await WriteClusterAttributeAsync(nodeId, endpointId, MatterClusterMapper.ClusterOnOff, 0, on ? "true" : "false", ct);

@@ -54,6 +54,7 @@ public sealed partial class MatterPlugin
     internal const uint ColorControlCommandMoveToColor = 0x07;
     internal const uint ColorControlCommandMoveToColorTemperature = 0x0A;
     internal const uint ColorControlOptionExecuteIfOff = 0x01;
+    internal const uint LevelControlOptionExecuteIfOff = 0x01;
 
     internal const uint AttrDoorLockTargetState = 0x0000;
     internal const uint DoorLockCommandLockDoor = 0x00;

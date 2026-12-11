@@ -139,7 +139,7 @@ public sealed class MatterSpeakerTests
         var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
         invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterLevelControl);
         invoke.CommandId.Should().Be(0x00, "MoveToLevelWithOnOff (0x04) would unmute the speaker");
-        invoke.CommandJson.Should().Be("""{"0":127,"1":0,"2":0,"3":0}""");
+        invoke.CommandJson.Should().Be("""{"0":127,"1":0,"2":1,"3":1}""");
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class MatterSpeakerTests
             Command("mediaplayer.volume", CapabilityKind.Number, number: 0.1), CancellationToken.None);
 
         harness.Adapter.InvokeRequests.Should().ContainSingle()
-            .Which.CommandJson.Should().Be("""{"0":1,"1":0,"2":0,"3":0}""");
+            .Which.CommandJson.Should().Be("""{"0":1,"1":0,"2":1,"3":1}""");
     }
 
     [Fact]
@@ -167,6 +167,6 @@ public sealed class MatterSpeakerTests
         var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
         invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterLevelControl);
         invoke.CommandId.Should().Be(0x00);
-        invoke.CommandJson.Should().Be("""{"0":2,"1":0,"2":0,"3":0}""");
+        invoke.CommandJson.Should().Be("""{"0":2,"1":0,"2":1,"3":1}""");
     }
 }

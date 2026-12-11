@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -12,6 +13,9 @@ public sealed class ChipCaptureMappingTests
     private const ulong NodeId = 77UL;
     private const string AcceptedCommandList = "65529";
     private const string AttributeList = "65531";
+
+    private static readonly Regex RefusedTargets = new(
+        @"(?:endpoint (?<endpoint>\d+): )?(?<kind>command|attribute) 0x(?<id>[0-9A-F]+) (?:on|of) cluster 0x(?<cluster>[0-9A-F]+)");
 
     private static readonly IReadOnlyDictionary<string, (ushort Endpoint, DeviceType Type)[]> Expected =
         new Dictionary<string, (ushort, DeviceType)[]>
@@ -93,38 +97,42 @@ public sealed class ChipCaptureMappingTests
         ["thermostat-app/thermostat"] = [(1, DeviceType.Climate)],
     };
 
+    private static readonly IReadOnlyDictionary<string, string[]> RefusedDeclaredCommands =
+        new Dictionary<string, string[]>
+    {
+        ["all-devices-app/cooktop"] = ["76 switch.channels[76].isOn=True", "76 switch.channels[77].isOn=True"],
+        ["all-devices-app/oven"] = ["82 switch.channels[0].isOn=True"],
+        ["all-devices-app/oven-2"] = ["85 switch.channels[0].isOn=True"],
+        ["chip-electrical-protection-app/electrical-protection"] = ["2 switch.channels[0].isOn=True"],
+        ["matter-water-heater-app/water-heater"] = ["1 climate.targetTemperature=21"],
+    };
+
     private static readonly Command[] Commands =
     [
-        new(DeviceType.Light, d => true, B("light.isOn", true)),
-        new(DeviceType.Light, d => true, B("light.isOn", false)),
-        new(DeviceType.Light, d => ((DiscoveredLightDevice)d).Brightness is not null, N("light.brightness", 50)),
-        new(DeviceType.Light, d => ((DiscoveredLightDevice)d).ColorTemperature is not null, N("light.colorTemperature", 3000)),
-        new(DeviceType.Switch, d => true, B("switch.channels[0].isOn", true)),
-        new(DeviceType.Switch, d => true, B("switch.channels[0].isOn", false)),
-        new(DeviceType.Cover, d => true, N("cover.position", 40)),
-        new(DeviceType.Cover, d => true, T("cover.state", "open")),
-        new(DeviceType.Cover, d => true, T("cover.state", "close")),
-        new(DeviceType.Cover, d => true, T("cover.state", "stop")),
-        new(DeviceType.Cover, d => ((DiscoveredCoverDevice)d).TiltPercent is not null, N("cover.tiltPercent", 30)),
-        new(DeviceType.Fan, d => true, B("fan.isOn", true)),
-        new(DeviceType.Fan, d => true, T("fan.fanMode", "low")),
-        new(DeviceType.Fan, d => ((DiscoveredFanDevice)d).SpeedPercent is not null, N("fan.percent", 40)),
-        new(DeviceType.Lock, d => true, T("lock.lockState", "locked")),
-        new(DeviceType.Lock, d => true, T("lock.lockState", "unlocked")),
-        new(DeviceType.Valve, d => true, B("valve.isOpen", true)),
-        new(DeviceType.Valve, d => true, B("valve.isOpen", false)),
-        new(DeviceType.Valve, d => ((DiscoveredValveDevice)d).Position is not null, N("valve.position", 50)),
-        new(DeviceType.Climate, d => ((DiscoveredClimateDevice)d).TargetTemperature is not null, N("climate.targetTemperature", 21)),
-        new(DeviceType.Climate, d => ((DiscoveredClimateDevice)d).HeatingSetpoint is not null, N("climate.heatingSetpoint", 20)),
-        new(DeviceType.Climate, d => ((DiscoveredClimateDevice)d).CoolingSetpoint is not null, N("climate.coolingSetpoint", 25)),
-        new(DeviceType.Climate, d => ((DiscoveredClimateDevice)d).ChildLock is not null, T("climate.childLock", "locked")),
-        new(DeviceType.Climate, d => true, T("climate.mode", "system_off")),
-        new(DeviceType.Vacuum, d => true, T("vacuum.command", "start")),
-        new(DeviceType.Vacuum, d => true, T("vacuum.command", "pause")),
-        new(DeviceType.Vacuum, d => true, T("vacuum.command", "return_to_base")),
-        new(DeviceType.Camera, d => ((DiscoveredCameraDevice)d).LivestreamPrivacy is not null, B("camera.livestreamPrivacy", true)),
-        new(DeviceType.Camera, d => ((DiscoveredCameraDevice)d).NightVision is not null, T("camera.nightVision", "on")),
-        new(DeviceType.Camera, d => ((DiscoveredCameraDevice)d).Pan is not null, N("camera.pan", 10)),
+        new(DeviceType.Light, d => [B("light.isOn", true), B("light.isOn", false)]),
+        new(DeviceType.Light, d => Light(d).Brightness is null ? [] : [N("light.brightness", 50)]),
+        new(DeviceType.Light, d => Light(d).ColorTemperature is null ? [] : [N("light.colorTemperature", 3000)]),
+        new(DeviceType.Light, d => Light(d).Color is null ? [] : [DeviceCommandValue.Color("light.color", new ColorValue(255, 0, 0))]),
+        new(DeviceType.Switch, d => Channels(d).SelectMany(c => new[]
+            { B($"switch.channels[{c}].isOn", true), B($"switch.channels[{c}].isOn", false) })),
+        new(DeviceType.Cover, d => [N("cover.position", 40), T("cover.state", "open"), T("cover.state", "close"), T("cover.state", "stop")]),
+        new(DeviceType.Cover, d => ((DiscoveredCoverDevice)d).TiltPercent is null ? [] : [N("cover.tiltPercent", 30)]),
+        new(DeviceType.Fan, d => [B("fan.isOn", true), T("fan.fanMode", "low")]),
+        new(DeviceType.Fan, d => ((DiscoveredFanDevice)d).SpeedPercent is null ? [] : [N("fan.percent", 40)]),
+        new(DeviceType.Lock, d => [T("lock.lockState", "locked"), T("lock.lockState", "unlocked")]),
+        new(DeviceType.Valve, d => [B("valve.isOpen", true), B("valve.isOpen", false)]),
+        new(DeviceType.Valve, d => ((DiscoveredValveDevice)d).Position is null ? [] : [N("valve.position", 50)]),
+        new(DeviceType.Climate, d => Climate(d).TargetTemperature is null ? [] : [N("climate.targetTemperature", 21)]),
+        new(DeviceType.Climate, d => Climate(d).HeatingSetpoint is null ? [] : [N("climate.heatingSetpoint", 20)]),
+        new(DeviceType.Climate, d => Climate(d).CoolingSetpoint is null ? [] : [N("climate.coolingSetpoint", 25)]),
+        new(DeviceType.Climate, d => Climate(d).ChildLock is null ? [] : [T("climate.childLock", "locked")]),
+        new(DeviceType.Climate, d => [T("climate.mode", "system_off")]),
+        new(DeviceType.Vacuum, d => [T("vacuum.command", "start"), T("vacuum.command", "pause"), T("vacuum.command", "return_to_base")]),
+        new(DeviceType.Camera, d => Camera(d).LivestreamPrivacy is null ? [] : [B("camera.livestreamPrivacy", true)]),
+        new(DeviceType.Camera, d => Camera(d).NightVision is null ? [] : [T("camera.nightVision", "on")]),
+        new(DeviceType.Camera, d => Camera(d).Pan is null ? [] : [N("camera.pan", 10)]),
+        new(DeviceType.MediaPlayer, d => MediaPlayer(d).IsMuted is null ? [] : [B("mediaplayer.isMuted", true), B("mediaplayer.isMuted", false)]),
+        new(DeviceType.MediaPlayer, d => MediaPlayer(d).Volume is null ? [] : [N("mediaplayer.volume", 30)]),
     ];
 
     public static TheoryData<string, string> Captures()
@@ -160,39 +168,56 @@ public sealed class ChipCaptureMappingTests
         var capture = new ChipCapture(app, role);
         var harness = await DiscoveredAsync(capture);
         var reads = capture.AllReads();
+        var refused = new List<string>();
 
         foreach (var device in harness.Sink.Discovered)
         {
-            foreach (var command in Commands.Where(c => c.Type == TypeOf(device) && c.Declared(device)))
+            foreach (var value in Commands.Where(c => c.Type == TypeOf(device)).SelectMany(c => c.Values(device)))
             {
                 harness.Adapter.InvokeRequests.Clear();
                 harness.Adapter.WriteRequests.Clear();
+                var because = $"{device.SourceId} {value.Key}";
                 try
                 {
                     await harness.Plugin.SendDeviceCommandAsync(
-                        device.SourceId, new DeviceCommand(command.Type, [command.Value]), CancellationToken.None);
+                        device.SourceId, new DeviceCommand(TypeOf(device), [value]), CancellationToken.None);
                 }
-                catch (MatterCommandNotTranslatableException)
+                catch (MatterCommandNotTranslatableException refusal)
                 {
-                    harness.Adapter.InvokeRequests.Should().BeEmpty();
-                    harness.Adapter.WriteRequests.Should().BeEmpty();
+                    refused.Add($"{Endpoint(device)} {value.Key}={value.BoolValue}{value.TokenValue}{value.NumberValue}");
+                    harness.Adapter.InvokeRequests.Should().BeEmpty(because);
+                    harness.Adapter.WriteRequests.Should().BeEmpty(because);
+                    var named = RefusedTargets.Matches(refusal.Message);
+                    named.Should().NotBeEmpty($"{because} may only be refused for a target the device does not list: {refusal.Message}");
+                    foreach (Match target in named)
+                    {
+                        var endpoint = target.Groups["endpoint"].Success
+                            ? ushort.Parse(target.Groups["endpoint"].Value)
+                            : Endpoint(device);
+                        var isCommand = target.Groups["kind"].Value == "command";
+                        Listed(reads, endpoint, Hex(target.Groups["cluster"].Value), isCommand ? AcceptedCommandList : AttributeList)
+                            .Should().NotContain(Hex(target.Groups["id"].Value), $"{because} was refused for a target the device lists");
+                    }
                 }
 
                 foreach (var invoke in harness.Adapter.InvokeRequests)
                 {
                     Listed(reads, invoke.EndpointId, invoke.ClusterId, AcceptedCommandList)
                         .Should().Contain(invoke.CommandId,
-                            $"{device.SourceId} {command.Value.Key} invokes 0x{invoke.CommandId:X2} on cluster 0x{invoke.ClusterId:X4}");
+                            $"{because} invokes 0x{invoke.CommandId:X2} on cluster 0x{invoke.ClusterId:X4}");
                 }
 
                 foreach (var write in harness.Adapter.WriteRequests)
                 {
                     Listed(reads, write.EndpointId, write.ClusterId, AttributeList)
                         .Should().Contain(write.AttributeId,
-                            $"{device.SourceId} {command.Value.Key} writes 0x{write.AttributeId:X4} of cluster 0x{write.ClusterId:X4}");
+                            $"{because} writes 0x{write.AttributeId:X4} of cluster 0x{write.ClusterId:X4}");
                 }
             }
         }
+
+        refused.Should().BeEquivalentTo(RefusedDeclaredCommands.GetValueOrDefault(capture.ToString(), []),
+            "a declared command is refused only where the device leaves its target out of its own lists");
     }
 
     [Fact]
@@ -264,5 +289,21 @@ public sealed class ChipCaptureMappingTests
 
     private static DeviceCommandValue T(string key, string value) => new(key, CapabilityKind.Enum, TokenValue: value);
 
-    private sealed record Command(DeviceType Type, Func<TypedDiscoveredDevice, bool> Declared, DeviceCommandValue Value);
+    private static DiscoveredLightDevice Light(TypedDiscoveredDevice device) => (DiscoveredLightDevice)device;
+
+    private static DiscoveredClimateDevice Climate(TypedDiscoveredDevice device) => (DiscoveredClimateDevice)device;
+
+    private static DiscoveredCameraDevice Camera(TypedDiscoveredDevice device) => (DiscoveredCameraDevice)device;
+
+    private static DiscoveredMediaPlayerDevice MediaPlayer(TypedDiscoveredDevice device) => (DiscoveredMediaPlayerDevice)device;
+
+    private static IEnumerable<int> Channels(TypedDiscoveredDevice device)
+    {
+        var channels = ((DiscoveredSwitchDevice)device).Channels;
+        return channels.Count == 1 ? [0] : channels.Select(channel => channel.Index);
+    }
+
+    private static uint Hex(string digits) => uint.Parse(digits, System.Globalization.NumberStyles.HexNumber);
+
+    private sealed record Command(DeviceType Type, Func<TypedDiscoveredDevice, IEnumerable<DeviceCommandValue>> Values);
 }
