@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned, type EmittedFrame } from './AdapterRig.js';
+import { AdapterRig, type Commissioned, type EmittedFrame, parseExact } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 import {
   NodeCapture,
@@ -104,7 +104,7 @@ const evseValue = (attributeId: number, accept: (value: number) => boolean) => (
   && frame.payload['endpointId'] === EVSE_ENDPOINT
   && frame.payload['clusterId'] === ENERGY_EVSE
   && frame.payload['attributeId'] === attributeId
-  && accept(Number(JSON.parse(frame.payload['valueJson'] as string)));
+  && accept(Number(parseExact(frame.payload['valueJson'] as string)));
 
 const evseEvent = (eventId: number) => isEvent(EVSE_ENDPOINT, ENERGY_EVSE, eventId);
 
@@ -121,8 +121,8 @@ async function trigger(eventTrigger: bigint, state: number, what: string): Promi
 async function timed(commandId: number, fields: Fields = {}) {
   const result = await rig.invoke(commissioned.nodeId, EVSE_ENDPOINT, ENERGY_EVSE, commandId, fields, TIMED_INVOKE_MS);
   expect(result.success, result.errorMessage).toBe(true);
-  const { responseJson } = JSON.parse(result.payloadJson!) as { responseJson?: string };
-  return responseJson === undefined ? {} : (JSON.parse(responseJson) as Fields);
+  const { responseJson } = parseExact(result.payloadJson!) as { responseJson?: string };
+  return responseJson === undefined ? {} : (parseExact(responseJson) as Fields);
 }
 
 async function enableCharging(maximum: number): Promise<void> {
