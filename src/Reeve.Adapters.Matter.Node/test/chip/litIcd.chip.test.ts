@@ -9,6 +9,7 @@ import {
   REPORT,
   ROOT_ENDPOINT,
   type NodeActivity,
+  controllerNodeIds,
   deviceTypesIn,
   required,
   serversIn,
@@ -22,8 +23,6 @@ const SENSOR_ENDPOINT = 1;
 const ROOT_NODE_ENTRY = 'root-node';
 const CONTACT_SENSOR_ENTRY = 'contact-sensor';
 
-const ACCESS_CONTROL = 0x001f;
-const ACL = 0x0000;
 const ICD_MANAGEMENT = 0x0046;
 
 const IDLE_MODE_DURATION = 0x0000;
@@ -50,7 +49,6 @@ const STAY_ACTIVE_PROMISE_CAP_MS = 30_000;
 
 const CHECK_IN_NODE_ID = '1';
 const MONITORED_SUBJECT = '2';
-const ACL_SUBJECTS = '3';
 const RESPONSE_ICD_COUNTER = '0';
 const PROMISED_ACTIVE_DURATION = '0';
 
@@ -85,10 +83,6 @@ const responseOf = (payloadJson: string): Fields => {
 const clientIds = (clients: unknown): bigint[] =>
   (clients as Fields[]).map(client => BigInt(client[CHECK_IN_NODE_ID] as bigint | number));
 
-async function controllerNodeIds(): Promise<bigint[]> {
-  const entries = valueOf(await rig.read(commissioned.nodeId, ROOT_ENDPOINT, ACCESS_CONTROL, [ACL]), ACL) as Fields[];
-  return entries.flatMap(entry => ((entry[ACL_SUBJECTS] as (bigint | number)[] | null) ?? []).map(BigInt));
-}
 
 async function stayActive(durationMs: number): Promise<number> {
   const result = await rig.invoke(
@@ -152,7 +146,7 @@ describe('the SDK LIT ICD app, through the adapter handlers', () => {
     expect(Number(await icdValue(FEATURE_MAP)) & DYNAMIC_SIT_LIT_SUPPORT).toBe(DYNAMIC_SIT_LIT_SUPPORT);
     expect(await icdValue(OPERATING_MODE)).toBe(SIT);
     expect(await icdValue(REGISTERED_CLIENTS)).toEqual([]);
-    const controller = await controllerNodeIds();
+    const controller = await controllerNodeIds(rig, commissioned.nodeId);
 
     const mark = rig.frames.length;
     const registered = await rig.invoke(commissioned.nodeId, ROOT_ENDPOINT, ICD_MANAGEMENT, REGISTER_CLIENT, {

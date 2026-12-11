@@ -108,6 +108,10 @@ stopping, panel targets and steps, and calibration. `test/chip/litIcd.chip.test.
 can run with a long idle time: it runs short idle until a client registers for its Check-Ins, and once it runs long idle
 the controller registers itself. That test comes last: once the node idles in that mode, the controller waits for its next
 Check-In before it reaches the node again.
+`test/chip/bridge.chip.test.ts` checks `chip-bridge-app`, an Aggregator of bridged lights, temperature sensors and a
+composed bridged node, through its instant actions, the bridged On/Off and the bridged node label.
+`test/chip/fabricBridge.chip.test.ts` checks `fabric-bridge-app`, an Aggregator that synchronizes fabrics, through the
+Commissioner Control request, approval and commissioning window. With no second fabric to synchronize it bridges no node.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
