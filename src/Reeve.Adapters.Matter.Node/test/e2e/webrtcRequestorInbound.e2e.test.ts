@@ -29,6 +29,8 @@ const teardown: Closeable[] = [];
 const forwarded: CameraSignalArrival[] = [];
 const arrivalWaiters = new Set<() => void>();
 
+let overtakingAttempts = 0;
+
 async function arrived(command: string, sessionId: number): Promise<void> {
   while (!inboundSignals().some(entry => entry.command === command && entry.sessionId === sessionId)) {
     await new Promise<void>(resolve => {
@@ -176,14 +178,16 @@ describe('the WebRTC callback endpoint, invoked by a remote fabric member', () =
 
   it('accepts an Answer that overtakes the response to our offer, once that offer registers its session', async () => {
     const caller = await cameraNodeId();
-    const settle = cameraSignalling().offerInFlight(caller);
+    overtakingAttempts += 1;
+    const sessionId = 30 + overtakingAttempts;
     const before = forwarded.length;
+    const settle = cameraSignalling().offerInFlight(caller);
 
-    const answering = signal(ANSWER, { '0': 31, '1': SDP });
-    await arrived('answer', 31);
+    const answering = signal(ANSWER, { '0': sessionId, '1': SDP });
     try {
+      await arrived('answer', sessionId);
       await cameraSignalling().trackSession({
-        id: 31,
+        id: sessionId,
         peerNodeId: caller,
         peerEndpointId: 1,
         streamUsage: 3,
@@ -194,7 +198,7 @@ describe('the WebRTC callback endpoint, invoked by a remote fabric member', () =
     }
 
     expect(await answering, 'the held Answer is accepted on the wire').toBe(true);
-    expect(forwarded.slice(before).map(s => [s.command, s.sessionId])).toEqual([['answer', 31]]);
+    expect(forwarded.slice(before).map(s => [s.command, s.sessionId])).toEqual([['answer', sessionId]]);
   });
 
   it('forwards NOTHING for a session the invoking node does not own, though it still records the try', async () => {

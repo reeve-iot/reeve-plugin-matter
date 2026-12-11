@@ -65,7 +65,10 @@ The reference delegate accepts a request only if the camera's own range contains
 
 ## The camera's answer
 
-The camera answers on the controller's WebRTC requestor endpoint, which accepts `Answer`, `ICECandidates` and `End` only for a session it holds. The adapter registers the session from the `ProvideOffer` response, and a camera can send its `Answer` before that response has been handled. So while an offer to a camera is in flight, the camera's signals wait until the offer has either registered its session or failed. Only then is each one checked against the sessions held.
+The camera answers on the controller's WebRTC requestor endpoint, which accepts `Answer`, `ICECandidates` and `End` only for a session it holds. The adapter registers the session from the `ProvideOffer` response, and a camera can send its `Answer` before that response has been handled. So while an offer to a camera is in flight, the camera's signals wait until the offer has either registered its session or failed. Only then is each one checked against the sessions held. Two `End`s held behind the same offer can collide when both
+remove their session at once, and the second is then refused. The camera gets a failure status and the adapter logs the
+refusal at warning, while the session stays registered until the camera ends it again. This case is refused rather than
+queued, because a camera that ends two sessions during a third one's negotiation is not a case worth extra machinery.
 
 ## Sound
 
