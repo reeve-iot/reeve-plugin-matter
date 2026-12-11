@@ -97,9 +97,10 @@ Window covering lift reads `CurrentPositionLiftPercent100ths` (`0x000E`), and fa
 
 Before a command reaches the wire, each invoke is checked against the cluster's `AcceptedCommandList` (`0xFFF9`) and each
 attribute write against its `AttributeList` (`0xFFFB`), as the device last reported them. A command the device does not
-list is refused with the command or attribute named and nothing is sent, so an OnOff with the OffOnly feature is turned
+list is refused with the command or attribute named and none of its standard values is sent, so an OnOff with the OffOnly feature is turned
 off but never sent `On`, and a setpoint the thermostat does not have is never written. A cluster whose lists were not read
-is not checked.
+is not checked. Values a vendor pack carries are sent before this check, so a command that mixes them with a standard
+value the device does not list has its vendor values applied and its standard values refused.
 
 ### Thermostat `0x0201`
 

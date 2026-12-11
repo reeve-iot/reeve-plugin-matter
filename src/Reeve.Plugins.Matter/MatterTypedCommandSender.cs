@@ -144,7 +144,7 @@ internal sealed partial class MatterTypedCommandSender(
             instanceId, target.SourceId, target.DeviceType, described);
         throw new MatterCommandNotTranslatableException(
             $"Typed command for {target.SourceId} ({target.DeviceType}) needs {described}. The device does not offer "
-            + "it, so the command was not sent.");
+            + "it, so none of the command's standard values was sent.");
     }
 
     private void LogWithheldValues(Target target, IReadOnlyList<WithheldValue> withheld)
