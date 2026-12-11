@@ -148,6 +148,10 @@ the repository turns off. SonarQube Cloud raises only rules scoped to test code 
 unit tests write `src/Reeve.Adapters.Matter.Node/coverage/lcov.info` with paths relative to the repository root, and the
 `dotnet` job runs them before the analysis ends.
 
+The adapter's two process entry points, `src/main.ts` and `src/bleProxyMain.ts`, are covered by the e2e and process suites, not
+by unit tests, and the coverage that reaches SonarQube Cloud comes from unit tests only. They are excluded from coverage and
+nothing else: every rule, S3776 included, still applies to them.
+
 The C# rules turned off:
 
 | Rule | Why it is off |
