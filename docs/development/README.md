@@ -103,6 +103,11 @@ triggers that update and clear its price, grid conditions, tariff, meter identif
 `test/chip/electricalProtection.chip.test.ts` reads `chip-electrical-protection-app`, whose device types and clusters the pinned
 specification model does not define yet, and checks that every 64-bit value of those unknown clusters reaches the rig
 exactly.
+`test/chip/closure.chip.test.ts` moves `closure-app`, a Closure with two Closure Panels, through latching, opening,
+stopping, panel targets and steps, and calibration. `test/chip/litIcd.chip.test.ts` checks `lit-icd-app`, an ICD that
+can run with a long idle time: it runs short idle until a client registers for its Check-Ins, and once it runs long idle
+the controller registers itself. That test comes last: once the node idles in that mode, the controller waits for its next
+Check-In before it reaches the node again.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
