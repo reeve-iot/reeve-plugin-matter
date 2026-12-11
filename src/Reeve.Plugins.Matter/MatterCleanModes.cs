@@ -71,12 +71,19 @@ public static class MatterCleanModes
         var meaning = new List<string>();
         foreach (var tag in tags.EnumerateArray())
         {
-            if (tag.ValueKind != JsonValueKind.Object) continue;
-            if (tag.TryGetProperty(TagFieldMfgCode, out var mfg) && mfg.ValueKind != JsonValueKind.Null) continue;
-            if (!tag.TryGetProperty(TagFieldValue, out var value) || value.ValueKind != JsonValueKind.Number) continue;
-            if (!value.TryGetInt32(out var code)) continue;
+            if (!TryStandardTagCode(tag, out var code)) continue;
             if (StandardTagMeaning.TryGetValue(code, out var token) && !meaning.Contains(token)) meaning.Add(token);
         }
         return meaning.Count > 0 ? meaning : null;
+    }
+
+    private static bool TryStandardTagCode(JsonElement tag, out int code)
+    {
+        code = 0;
+        return tag.ValueKind == JsonValueKind.Object
+            && !(tag.TryGetProperty(TagFieldMfgCode, out var mfg) && mfg.ValueKind != JsonValueKind.Null)
+            && tag.TryGetProperty(TagFieldValue, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out code);
     }
 }

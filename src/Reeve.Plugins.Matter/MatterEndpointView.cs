@@ -254,22 +254,7 @@ public static partial class MatterEndpointView
         }
         else
         {
-            sb.AppendLine("| Source | Pack | Last fetch | Problems |");
-            sb.AppendLine("|---|---|---|---|");
-            foreach (var source in packs.Sources)
-            {
-                var pack = source.Pack is { } p ? $"{Shown(p.Name)} {Shown(p.Version)}" : "_none in force_";
-                var fetched = source.Pointer?.FetchedAtUtc is { } at
-                    ? at.ToString("u", CultureInfo.InvariantCulture)
-                    : "_never_";
-                var listed = budget.Take(source.Issues.Count);
-                var told = source.Issues.Take(listed).Select(i => $"{i.Locator}: {i.Message}");
-                if (listed < source.Issues.Count) told = told.Append(Unlisted(source.Issues.Count - listed));
-                var problems = source.Issues.Count == 0 ? "—" : string.Join(" · ", told);
-                sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"| {Cell(Code(source.Url))} | {Cell(pack)} | {fetched} | {Cell(problems)} |");
-            }
-            sb.AppendLine();
+            RenderSourceTable(sb, packs, budget);
         }
 
         sb.AppendLine("A pack's state field stays blank until the device reports it: nothing reads a manufacturer "
@@ -281,6 +266,30 @@ public static partial class MatterEndpointView
                 $"{packs.RuntimeIssues} device value(s) did not map back through a pack table since this replica started.");
             sb.AppendLine();
         }
+    }
+
+    private static void RenderSourceTable(StringBuilder sb, VendorPackView packs, RowBudget budget)
+    {
+        sb.AppendLine("| Source | Pack | Last fetch | Problems |");
+        sb.AppendLine("|---|---|---|---|");
+        foreach (var source in packs.Sources)
+        {
+            var pack = source.Pack is { } p ? $"{Shown(p.Name)} {Shown(p.Version)}" : "_none in force_";
+            var fetched = source.Pointer?.FetchedAtUtc is { } at
+                ? at.ToString("u", CultureInfo.InvariantCulture)
+                : "_never_";
+            sb.AppendLine(CultureInfo.InvariantCulture,
+                $"| {Cell(Code(source.Url))} | {Cell(pack)} | {fetched} | {Cell(SourceProblems(source, budget))} |");
+        }
+        sb.AppendLine();
+    }
+
+    private static string SourceProblems(VendorPackSourceState source, RowBudget budget)
+    {
+        var listed = budget.Take(source.Issues.Count);
+        var told = source.Issues.Take(listed).Select(i => $"{i.Locator}: {i.Message}");
+        if (listed < source.Issues.Count) told = told.Append(Unlisted(source.Issues.Count - listed));
+        return source.Issues.Count == 0 ? "—" : string.Join(" · ", told);
     }
 
     private static void RenderUnmapped(StringBuilder sb, List<StoredManufacturerCluster> clusters)

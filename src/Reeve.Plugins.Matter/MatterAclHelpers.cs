@@ -41,16 +41,7 @@ internal static class MatterAclHelpers
             var list = new List<MatterFabricEntry>();
             foreach (var entry in fabricsEl.EnumerateArray())
             {
-                if (entry.ValueKind != JsonValueKind.Object) continue;
-
-                uint fabricIndex = entry.TryGetProperty("254", out var fiEl) ? fiEl.GetUInt32() : 0;
-                ushort vendorId = entry.TryGetProperty("2", out var vidEl) ? vidEl.GetUInt16() : (ushort)0;
-                ulong fabricId = entry.TryGetProperty("3", out var fidEl) ? fidEl.GetUInt64() : 0;
-                ulong nodeId = entry.TryGetProperty("4", out var nidEl) ? nidEl.GetUInt64() : 0;
-                string label = entry.TryGetProperty("5", out var lblEl) && lblEl.ValueKind == JsonValueKind.String
-                    ? lblEl.GetString() ?? string.Empty : string.Empty;
-
-                list.Add(new MatterFabricEntry(fabricIndex, vendorId, fabricId, nodeId, label));
+                if (entry.ValueKind == JsonValueKind.Object) list.Add(ReadFabricEntry(entry));
             }
             return list;
         }
@@ -60,8 +51,38 @@ internal static class MatterAclHelpers
         }
     }
 
+    private static MatterFabricEntry ReadFabricEntry(JsonElement entry)
+    {
+        uint fabricIndex = entry.TryGetProperty("254", out var fiEl) ? fiEl.GetUInt32() : 0;
+        ushort vendorId = entry.TryGetProperty("2", out var vidEl) ? vidEl.GetUInt16() : (ushort)0;
+        ulong fabricId = entry.TryGetProperty("3", out var fidEl) ? fidEl.GetUInt64() : 0;
+        ulong nodeId = entry.TryGetProperty("4", out var nidEl) ? nidEl.GetUInt64() : 0;
+        string label = entry.TryGetProperty("5", out var lblEl) && lblEl.ValueKind == JsonValueKind.String
+            ? lblEl.GetString() ?? string.Empty : string.Empty;
+
+        return new MatterFabricEntry(fabricIndex, vendorId, fabricId, nodeId, label);
+    }
+
     private static bool TryField(JsonElement entry, string name, string numericTag, out JsonElement value)
         => entry.TryGetProperty(name, out value) || entry.TryGetProperty(numericTag, out value);
+
+    private static MatterAclEntry ReadAclEntry(JsonElement entry)
+    {
+        byte privilege = TryField(entry, "privilege", "1", out var privEl) ? privEl.GetByte() : (byte)0;
+        byte authMode = TryField(entry, "authMode", "2", out var amEl) ? amEl.GetByte() : (byte)0;
+        uint fabricIndex = TryField(entry, "fabricIndex", "254", out var fiEl) ? fiEl.GetUInt32() : 0;
+
+        IReadOnlyList<ulong>? subjects = null;
+        if (TryField(entry, "subjects", "3", out var subjectsEl) && subjectsEl.ValueKind == JsonValueKind.Array)
+        {
+            subjects = subjectsEl.EnumerateArray()
+                .Where(s => s.ValueKind == JsonValueKind.Number)
+                .Select(s => s.GetUInt64())
+                .ToList();
+        }
+
+        return new MatterAclEntry(fabricIndex, privilege, authMode, subjects);
+    }
 
     public static IReadOnlyList<MatterAclEntry> ParseAcl(string? json)
     {
@@ -83,25 +104,7 @@ internal static class MatterAclHelpers
             var list = new List<MatterAclEntry>();
             foreach (var entry in aclEl.EnumerateArray())
             {
-                if (entry.ValueKind != JsonValueKind.Object) continue;
-
-                byte privilege = TryField(entry, "privilege", "1", out var privEl) ? privEl.GetByte() : (byte)0;
-                byte authMode = TryField(entry, "authMode", "2", out var amEl) ? amEl.GetByte() : (byte)0;
-                uint fabricIndex = TryField(entry, "fabricIndex", "254", out var fiEl) ? fiEl.GetUInt32() : 0;
-
-                IReadOnlyList<ulong>? subjects = null;
-                if (TryField(entry, "subjects", "3", out var subjectsEl) && subjectsEl.ValueKind == JsonValueKind.Array)
-                {
-                    var subList = new List<ulong>();
-                    foreach (var s in subjectsEl.EnumerateArray())
-                    {
-                        if (s.ValueKind == JsonValueKind.Number)
-                            subList.Add(s.GetUInt64());
-                    }
-                    subjects = subList;
-                }
-
-                list.Add(new MatterAclEntry(fabricIndex, privilege, authMode, subjects));
+                if (entry.ValueKind == JsonValueKind.Object) list.Add(ReadAclEntry(entry));
             }
             return list;
         }
