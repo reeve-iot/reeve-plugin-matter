@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Matter } from '@matter/model';
 import { expect } from 'vitest';
 
-import type { AdapterRig, EmittedFrame } from './AdapterRig.js';
+import { type AdapterRig, type EmittedFrame, parseExact, wireJson } from './AdapterRig.js';
 
 export const CAPTURE_DIRECTORY_ENV = 'MATTER_CHIP_CAPTURE_DIR';
 
@@ -98,7 +98,7 @@ export const isEvent = (endpointId: number, clusterId: number, eventId: number) 
     && frame.payload['eventId'] === eventId;
 
 export const eventFields = (frame: EmittedFrame): Record<string, unknown> =>
-  JSON.parse(frame.payload['payloadJson'] as string) as Record<string, unknown>;
+  parseExact(frame.payload['payloadJson'] as string) as Record<string, unknown>;
 
 export async function unreadableAttributes(rig: AdapterRig, nodeId: bigint, tree: EndpointTree): Promise<string[]> {
   const unreadable: string[] = [];
@@ -192,7 +192,7 @@ export class NodeCapture {
       captures[name] = { reads: recorded.reads, ...this.#dataOn(recorded.endpoints) };
     }
     mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, `${suite}.json`), `${JSON.stringify(captures, null, 2)}\n`);
+    writeFileSync(join(directory, `${suite}.json`), `${wireJson(captures, 2)}\n`);
   }
 
   async #readEveryCluster(tree: EndpointTree): Promise<Record<string, Record<string, unknown>>> {

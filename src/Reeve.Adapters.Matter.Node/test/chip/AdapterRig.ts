@@ -34,9 +34,19 @@ export interface Commissioned {
   readonly deviceTypeId: number;
 }
 
-export function wireJson(payload: Readonly<Record<string, unknown>>): string {
-  return JSON.stringify(payload, (_key, value: unknown) => (typeof value === 'bigint' ? `bigint:${value}` : value))
-    .replace(/"bigint:(\d+)"/g, '$1');
+const TAGGED_BIGINT = /"bigint:(-?\d+)"/g;
+const INTEGER_SOURCE = /^-?\d+$/;
+
+export function wireJson(payload: unknown, indent?: number): string {
+  return JSON.stringify(payload, (_key, value: unknown) => (typeof value === 'bigint' ? `bigint:${value}` : value), indent)
+    .replace(TAGGED_BIGINT, '$1');
+}
+
+export function parseExact(json: string): unknown {
+  return JSON.parse(json, (_key, value: unknown, context?: { source?: string }) =>
+    typeof value === 'number' && !Number.isSafeInteger(value) && INTEGER_SOURCE.test(context?.source ?? '')
+      ? BigInt(context!.source!)
+      : value);
 }
 
 function nodeIdOf(payloadJson: string): bigint {
@@ -88,7 +98,7 @@ export class AdapterRig {
 
   async read(nodeId: bigint, endpointId: number, clusterId: number, attributeIds?: readonly number[]) {
     const { attributeValuesJson } = await this.#read(nodeId, endpointId, clusterId, attributeIds);
-    return JSON.parse(attributeValuesJson) as Record<string, unknown>;
+    return parseExact(attributeValuesJson) as Record<string, unknown>;
   }
 
   async readFailures(nodeId: bigint, endpointId: number, clusterId: number): Promise<Record<string, string>> {

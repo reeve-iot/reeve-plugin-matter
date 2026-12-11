@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned, type HandlerResult } from './AdapterRig.js';
+import { AdapterRig, type Commissioned, type HandlerResult, parseExact } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 import {
   NodeCapture,
@@ -113,8 +113,8 @@ async function invoke(clusterId: number, commandId: number, fields: Readonly<Rec
 }
 
 function response(result: HandlerResult): Record<string, unknown> {
-  const { responseJson } = JSON.parse(result.payloadJson!) as { responseJson: string };
-  return JSON.parse(responseJson) as Record<string, unknown>;
+  const { responseJson } = parseExact(result.payloadJson!) as { responseJson: string };
+  return parseExact(responseJson) as Record<string, unknown>;
 }
 
 async function modeTagged(clusterId: number, tag: number): Promise<number> {

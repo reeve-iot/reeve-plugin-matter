@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned } from './AdapterRig.js';
+import { AdapterRig, type Commissioned, parseExact } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 
 const ROOT_ENDPOINT = 0;
@@ -143,14 +143,14 @@ describe('an SDK on/off plug-in unit with a doorbell, through the adapter handle
       'the InitialPress event of the doorbell press',
       before,
     );
-    const fields = JSON.parse(String(press.payload['payloadJson'])) as Record<string, unknown>;
+    const fields = parseExact(String(press.payload['payloadJson'])) as Record<string, unknown>;
     expect(fields[INITIAL_PRESS_NEW_POSITION]).toBe(1);
   });
 
   it('decommissions the device: the device removes the fabric and the controller drops the peer (Core 11.18)', async () => {
     const removed = await rig.decommission(commissioned.nodeId);
     expect(removed.success, removed.errorMessage).toBe(true);
-    expect((JSON.parse(removed.payloadJson!) as { confirmed: boolean }).confirmed).toBe(true);
+    expect((parseExact(removed.payloadJson!) as { confirmed: boolean }).confirmed).toBe(true);
     await device.waitForLog(/RemoveFabric successful/, 'the device to remove the fabric', 30_000);
     await expect(rig.read(commissioned.nodeId, PLUG_ENDPOINT, ON_OFF, [ON_OFF_ATTRIBUTE])).rejects.toThrow(
       /is not a commissioned peer of this controller/,

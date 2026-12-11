@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned, type EmittedFrame } from './AdapterRig.js';
+import { AdapterRig, type Commissioned, type EmittedFrame, parseExact } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 import {
   NodeCapture,
@@ -97,13 +97,13 @@ const managementValue = (attributeId: number, accept: (value: number) => boolean
   && frame.payload['endpointId'] === HEATER_ENDPOINT
   && frame.payload['clusterId'] === WATER_HEATER_MANAGEMENT
   && frame.payload['attributeId'] === attributeId
-  && accept(Number(JSON.parse(frame.payload['valueJson'] as string)));
+  && accept(Number(parseExact(frame.payload['valueJson'] as string)));
 
 async function invoke(clusterId: number, commandId: number, fields: Fields = {}): Promise<Fields> {
   const result = await rig.invoke(commissioned.nodeId, HEATER_ENDPOINT, clusterId, commandId, fields);
   expect(result.success, result.errorMessage).toBe(true);
-  const { responseJson } = JSON.parse(result.payloadJson!) as { responseJson?: string };
-  return responseJson === undefined ? {} : (JSON.parse(responseJson) as Fields);
+  const { responseJson } = parseExact(result.payloadJson!) as { responseJson?: string };
+  return responseJson === undefined ? {} : (parseExact(responseJson) as Fields);
 }
 
 async function trigger(eventTrigger: bigint): Promise<void> {

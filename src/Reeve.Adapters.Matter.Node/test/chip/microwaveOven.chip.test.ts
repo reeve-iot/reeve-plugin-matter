@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned } from './AdapterRig.js';
+import { AdapterRig, type Commissioned, parseExact } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 import {
   NodeCapture,
@@ -108,8 +108,8 @@ async function expectRefused(commandId: number, fields: Fields, status: RegExp):
 async function operationalCommand(commandId: number): Promise<number> {
   const result = await invoke(OPERATIONAL_STATE, commandId);
   expect(result.success, result.errorMessage).toBe(true);
-  const { responseJson } = JSON.parse(result.payloadJson!) as { responseJson: string };
-  const response = JSON.parse(responseJson) as Fields;
+  const { responseJson } = parseExact(result.payloadJson!) as { responseJson: string };
+  const response = parseExact(responseJson) as Fields;
   return Number((response[COMMAND_RESPONSE_STATE] as Fields)[ERROR_STATE_ID]);
 }
 

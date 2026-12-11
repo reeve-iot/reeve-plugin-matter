@@ -98,6 +98,11 @@ and outside their limits, and the Operational State commands; the example does n
 only on Stop. `test/chip/evse.chip.test.ts` drives `chip-evse-app` through test event triggers for the installation, the
 vehicle plugging in, asking for charge and leaving, and a ground fault, with the timed Energy EVSE commands between them and
 the session events they raise.
+`test/chip/energyGateway.chip.test.ts` drives `chip-energy-gateway-app`, an Electrical Energy Tariff, through test event
+triggers that update and clear its price, grid conditions, tariff, meter identification and metered quantities.
+`test/chip/electricalProtection.chip.test.ts` reads `chip-electrical-protection-app`, whose device types and clusters the pinned
+specification model does not define yet, and checks that every 64-bit value of those unknown clusters reaches the rig
+exactly.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
@@ -105,7 +110,7 @@ received for those endpoints, in order. Commissioning reads every cluster, so th
 attribute data, only the events the device buffered since boot; the reports are the changes the run caused. A suite that
 failed, or ran only some of its tests, refuses to write its file. `tests/fixtures/chip/` holds these captures for the pinned
 image, for tests that map SDK device data; regenerate them with the image pin. Certificates, unique ids and times differ on
-every run. What describes the host the device shares its network with, its interfaces, network names and traffic counters,
+every run. Integers outside the safe range of a JavaScript number are read and written exactly. What describes the host the device shares its network with, its interfaces, network names and traffic counters,
 is left out.
 
 ## Images

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned } from './AdapterRig.js';
+import { AdapterRig, type Commissioned, parseExact } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 import {
   NodeCapture,
@@ -214,7 +214,7 @@ describe('the SDK air purifier app, through the adapter handlers', () => {
       'a LastChangedTime report',
       mark,
     );
-    expect(JSON.parse(stamped.payload['valueJson'] as string)).not.toEqual(before);
+    expect(parseExact(stamped.payload['valueJson'] as string)).not.toEqual(before);
     expect(await read(HEPA_FILTER_MONITORING, CONDITION)).toBe(FULL_CONDITION);
   });
 });
