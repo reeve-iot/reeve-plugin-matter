@@ -112,6 +112,30 @@ notices test `tools/third-party-notices/test-os-packages.sh`, builds both images
 packs the plugin without a signature. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour, configuration, ports or the
 manifest change.
 
+### Which jobs run
+
+The first CI job, `changes`, uses `dorny/paths-filter` to tell which areas a change touches, and every other job waits for it
+and runs only when its area changed:
+
+| Output | Jobs | Paths that start it |
+|---|---|---|
+| `dotnet` | Build and test the plugin, with its SonarQube Cloud analysis and the OS package notices test | `src/`, `tests/`, `tools/third-party-notices/`, `.github/`, the .NET build files, `reeve-plugin.json` |
+| `adapter` | Test the adapter on both architectures | `src/Reeve.Adapters.Matter.Node/`, the wire fixtures, `reeve-plugin.json`, `Directory.Build.props`, `MatterClusterMapper.cs` and `Resources/` of the plugin |
+| `images` | Build the images and pack the plugin | `src/`, `LICENSE`, `reeve-plugin.json`, `tools/third-party-notices/`, the .NET build files |
+
+The SonarQube Cloud analysis reads the whole of `src/`, the adapter included, so an adapter change also runs the `dotnet` job.
+A change that touches none of the lists, such as documentation, `CHANGELOG.md`, `deploy/` or `renovate.json`, runs no job.
+
+A change to `ci.yml` runs every job. So does a run started by hand and every release: the Release workflow calls `ci.yml` on
+a tag, which the workflow treats as a full run, and its `ci` job grants the `changes` job the read permissions it needs. A push
+to `main` is compared with the last green run on `main`, so an area changed by a run that was replaced or failed is tested by
+the next one; with no usable green run every job runs. No ruleset requires a status check. A job skipped by the filter
+reports success, but a skipped matrix job reports one check under its unexpanded name, so a required check on a single leg
+such as `Test the adapter (amd64)` would never be reported.
+
+A job that starts reading a new place, such as a new folder, a root file or a file of another job's area, needs that place in
+its list in `ci.yml`. When unsure, add the path: an extra run costs minutes, a missed one lets a break through.
+
 Renovate keeps NuGet packages, npm packages, the Dockerfile base images and GitHub Actions up to date. The Reeve SDK packages, `@matter/*`
 and the major versions of .NET and Node are bumped by hand.
 
@@ -122,7 +146,7 @@ built-in **Sonar way comprehensive** quality profile, and everything else about 
 `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the coverage settings and the rules
 the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test projects. The adapter's
 unit tests write `src/Reeve.Adapters.Matter.Node/coverage/lcov.info` with paths relative to the repository root, and the
-`sonar` job runs them before the analysis ends.
+`dotnet` job runs them before the analysis ends.
 
 The C# rules turned off:
 
