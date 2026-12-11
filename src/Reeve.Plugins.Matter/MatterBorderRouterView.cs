@@ -51,6 +51,30 @@ internal static partial class MatterBorderRouterView
         lines.Add($"### {(name is null ? "Thread mesh" : PlainText(name))} ({Code(mesh)})");
         lines.Add("");
 
+        var notes = GroupNotes(routers, mesh, configuredMesh, configuredAgent);
+        if (notes.Count > 0)
+        {
+            lines.AddRange(notes);
+            lines.Add("");
+        }
+
+        lines.Add("| Router | Vendor / model | Role | Active timestamp | Addresses | REST |");
+        lines.Add("| --- | --- | --- | --- | --- | --- |");
+        foreach (var router in routers) lines.Add(RouterRow(router));
+
+        if (routers.Any(r => r.RestUrl is { } url && RestUrlShape().IsMatch(url)))
+        {
+            lines.Add("");
+            lines.Add("_A REST address is shown only when the router answered with its own border agent id. Copy it into the "
+                + "adapter's **threadBorderRouterUrl** to use that router; Reeve never writes it for you._");
+        }
+
+        lines.Add("");
+    }
+
+    private static List<string> GroupNotes(
+        List<MatterBorderRouter> routers, string mesh, string? configuredMesh, string? configuredAgent)
+    {
         var notes = new List<string>();
         if (configuredMesh is not null && Same(mesh, configuredMesh))
             notes.Add("- This is the configured Thread source's mesh.");
@@ -63,33 +87,18 @@ internal static partial class MatterBorderRouterView
         if (configuredAgent is not null && routers.FirstOrDefault(r => r.BorderAgentId is not null && Same(r.BorderAgentId, configuredAgent)) is { } configured)
             notes.Add($"- **Configured border router:** {Named(configured.InstanceName)} ({Code(configured.ExtendedAddress)}), matched by border agent id.");
 
-        if (notes.Count > 0)
-        {
-            lines.AddRange(notes);
-            lines.Add("");
-        }
+        return notes;
+    }
 
-        lines.Add("| Router | Vendor / model | Role | Active timestamp | Addresses | REST |");
-        lines.Add("| --- | --- | --- | --- | --- | --- |");
-        foreach (var router in routers)
-        {
-            var vendor = string.Join(' ', new[] { router.VendorName, router.ModelName }.OfType<string>().Where(v => !string.IsNullOrWhiteSpace(v)).Select(PlainText));
-            var addresses = (router.Addresses ?? []).Where(a => a is not null).Where(a => AddressShape().IsMatch(a)).Take(MaxAddressesShown).Select(Literal);
-            var timestamp = ThreadActiveTimestamp.FromHex(router.ActiveTimestamp) is { } at ? $"`{at}`" : "—";
-            var rest = router.RestUrl is { } url && RestUrlShape().IsMatch(url) ? Literal(url) : "—";
-            lines.Add($"| {Named(router.InstanceName)} ({Code(router.ExtendedAddress)}) | {Blank(vendor)} "
-                + $"| {Blank(router.Role is null ? "" : PlainText(router.Role))} "
-                + $"| {timestamp} | {Blank(string.Join(", ", addresses))} | {rest} |");
-        }
-
-        if (routers.Any(r => r.RestUrl is { } url && RestUrlShape().IsMatch(url)))
-        {
-            lines.Add("");
-            lines.Add("_A REST address is shown only when the router answered with its own border agent id. Copy it into the "
-                + "adapter's **threadBorderRouterUrl** to use that router; Reeve never writes it for you._");
-        }
-
-        lines.Add("");
+    private static string RouterRow(MatterBorderRouter router)
+    {
+        var vendor = string.Join(' ', new[] { router.VendorName, router.ModelName }.OfType<string>().Where(v => !string.IsNullOrWhiteSpace(v)).Select(PlainText));
+        var addresses = (router.Addresses ?? []).Where(a => a is not null).Where(a => AddressShape().IsMatch(a)).Take(MaxAddressesShown).Select(Literal);
+        var timestamp = ThreadActiveTimestamp.FromHex(router.ActiveTimestamp) is { } at ? $"`{at}`" : "—";
+        var rest = router.RestUrl is { } url && RestUrlShape().IsMatch(url) ? Literal(url) : "—";
+        return $"| {Named(router.InstanceName)} ({Code(router.ExtendedAddress)}) | {Blank(vendor)} "
+            + $"| {Blank(router.Role is null ? "" : PlainText(router.Role))} "
+            + $"| {timestamp} | {Blank(string.Join(", ", addresses))} | {rest} |";
     }
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

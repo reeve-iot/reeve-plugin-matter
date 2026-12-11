@@ -10,6 +10,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 - Internal restructuring of the plugin, with no change in behaviour: the state translator reads sensors, lights, smoke and
   CO alarms, mode lists and camera presets in smaller steps.
+- Internal restructuring of the plugin, with no change in behaviour: the Thread status view, the border router view, the
+  Thread dataset reader and the Thread network staleness check run in smaller steps.
 
 ## [2.1.4] - 2026-12-11
 
