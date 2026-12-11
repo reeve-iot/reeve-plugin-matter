@@ -211,6 +211,28 @@ public sealed class MatterCameraStreamAllocatorTests
             "MinBitRate <= MaxBitRate is a constraint on the command itself");
     }
 
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(64, true, false)]
+    [InlineData(128, false, true)]
+    [InlineData(2047, true, true)]
+    public async Task The_watermark_and_on_screen_display_settings_are_sent_exactly_when_the_camera_has_the_feature(
+        long featureMap, bool watermark, bool onScreenDisplay)
+    {
+        var rig = new Rig(ReferenceCamera.Replace("{\"0\":1,", $"{{\"65532\":{featureMap},\"0\":1,", StringComparison.Ordinal));
+
+        await rig.Allocator.EnsureStreamsAsync(Node, Endpoint, CancellationToken.None);
+
+        var request = JsonElement.Parse(rig.Invocations.Should().ContainSingle().Which);
+        Field(request, "9").Should().Be(watermark ? false : null,
+            "WatermarkEnabled is mandatory with the Watermark feature and absent without it");
+        Field(request, "10").Should().Be(onScreenDisplay ? false : null,
+            "OSDEnabled is mandatory with the On-Screen Display feature and absent without it");
+    }
+
+    private static bool? Field(JsonElement request, string field) =>
+        request.TryGetProperty(field, out var value) ? value.GetBoolean() : null;
+
     [Fact]
     public async Task A_refusal_that_narrowing_cannot_help_stops_at_the_first_candidate()
     {
