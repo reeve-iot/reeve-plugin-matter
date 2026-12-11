@@ -518,7 +518,7 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
       });
 
       controllerNode = node;
-      const created = started.createMatterController(
+      controller = started.createMatterController(
         {
           node,
           log,
@@ -530,11 +530,10 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
         },
         subscriptions,
       );
-      controller = created;
 
       const { buildIcdCheckinPayload } = await import('./protocol/icdCheckinPayload.js');
-      stopIcdWatch = created.watchIcdCheckIns(checkIn => forwardIcdCheckIn(buildIcdCheckinPayload, checkIn));
-      return created;
+      stopIcdWatch = controller.watchIcdCheckIns(checkIn => forwardIcdCheckIn(buildIcdCheckinPayload, checkIn));
+      return controller;
     } catch (error) {
       await unwindFailedControllerStart(node);
       throw error;
