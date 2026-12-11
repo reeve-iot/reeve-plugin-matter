@@ -93,7 +93,7 @@ export class ChipDevice {
     const container = `reeve-chip-${runId}-${process.pid}-${allocated}`;
     const hasPipe = spec.pipe ?? false;
     const runArgs = [
-      'run', '--detach', '--name', container,
+      'run', '--detach', '--interactive', '--name', container,
       '--label', `${CHIP_CONTAINER_LABEL}=${runId}`,
       '--platform', CHIP_IMAGE_PLATFORM,
       '--network', 'host',

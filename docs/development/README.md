@@ -112,6 +112,8 @@ Check-In before it reaches the node again.
 composed bridged node, through its instant actions, the bridged On/Off and the bridged node label.
 `test/chip/fabricBridge.chip.test.ts` checks `fabric-bridge-app`, an Aggregator that synchronizes fabrics, through the
 Commissioner Control request, approval and commissioning window. With no second fabric to synchronize it bridges no node.
+Some apps read their standard input: the bridge app polls it for key presses and floods its own event loop once it
+reads end of input. Every device container therefore keeps its standard input open.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
