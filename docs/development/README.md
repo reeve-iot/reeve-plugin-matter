@@ -60,6 +60,26 @@ for linux/arm64 only. `all-devices-app` in it selects device types at start-up (
 runtime commands on the pipe given with `--app-pipe`, which `ChipDevice.pipe` writes to; which commands a device type accepts
 depends on its translators in connectedhomeip `examples/all-devices-app`.
 
+`test/chip/deviceTypes.chip.test.ts` starts every device type of `all-devices-app` on one node, one endpoint per type in table
+order, plus an Aggregator with a bridged On/Off Light, because one node commissions and reads in a few seconds where a
+container per type would take minutes. Per type it checks the Descriptor against the device type in the Matter model in
+`@matter/model`: the server clusters, client clusters and composed device types the type requires. A requirement whose
+conformance is `Active` counts only on a node without ICD Management on endpoint 0, and conditional requirements otherwise
+(a feature, a network technology, provisional) are not checked. It then reads every cluster of the type's endpoints, runs
+Identify where the endpoint has it, and drives the type's command, attribute write or pipe change to the subscription
+report the specification says follows. Where the SDK example itself omits something the specification makes mandatory, the
+table names it as an SDK deviation and the test fails once the SDK adds it, so the entry can go. A type the model of the
+pinned specification does not define gets the reads only, and the test fails once the model defines it.
+
+`MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
+endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
+received for those endpoints, in order. Commissioning reads every cluster, so the subscription's priming report brings no
+attribute data, only the events the device buffered since boot; the reports are the changes the run caused. A suite that
+failed, or ran only some of its tests, refuses to write its file. `tests/fixtures/chip/` holds these captures for the pinned
+image, for tests that map SDK device data; regenerate them with the image pin. Certificates, unique ids and times differ on
+every run. What describes the host the device shares its network with, its interfaces, network names and traffic counters,
+is left out.
+
 ## Images
 
 Both images build from `src/Reeve.Adapters.Matter.Node` on `node:26-slim`; the build commands are in
