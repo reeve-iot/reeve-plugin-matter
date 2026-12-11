@@ -1116,7 +1116,7 @@ public static class MatterStateTranslator
             if (!settings.TryGetProperty(PtzAxes[i], out var axis)
                 || axis.ValueKind != JsonValueKind.Number
                 || !axis.TryGetDouble(out var n)
-                || n != here[i])
+                || !n.Equals(here[i]))
             {
                 return false;
             }
