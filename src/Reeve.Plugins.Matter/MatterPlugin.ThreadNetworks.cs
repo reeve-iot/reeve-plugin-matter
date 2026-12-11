@@ -277,51 +277,62 @@ public sealed partial class MatterPlugin
         try
         {
             var read = await ReadImportedThreadNetworkAsync(ct).ConfigureAwait(false);
-            var imported = read.Network;
             if (read.Status == MatterImportedThreadNetworkReadStatus.StorageUnavailable) return;
-            if (imported is null)
-            {
-                _threadNetworkAbsentSince = null;
-                if (_threadNetworkStaleIssueRaised == true || _threadNetworkStaleIssueClearPending)
-                    await ClearStaleThreadNetworkIssueAsync(ct, force: true).ConfigureAwait(false);
-                else if (_threadNetworkStaleIssueRaised is null)
-                    await ClearStaleThreadNetworkIssueAsync(ct, force: true).ConfigureAwait(false);
-            }
-            else if (status.Source is not (MatterThreadSources.None or MatterThreadSources.Imported))
-            {
-                _threadNetworkAbsentSince = null;
-                await ClearStaleThreadNetworkIssueAsync(ct, force: _threadNetworkStaleIssueRaised is null).ConfigureAwait(false);
-            }
-            else
-            {
-                var decision = MatterThreadStaleness.Decide(_threadNetworkAbsentSince, status, imported,
-                    receivedAt, _threadNetworkStaleIssueRaised);
-                _threadNetworkAbsentSince = decision.AbsentSince;
-                if (decision.Action == MatterThreadStaleness.Action.Clear)
-                    await ClearStaleThreadNetworkIssueAsync(ct, force: true).ConfigureAwait(false);
-                else if (decision.Action == MatterThreadStaleness.Action.Raise)
-                {
-                    _threadNetworkStaleIssueRaised = true;
-                    var message = $"The imported Thread network '{imported.NetworkName}' from {OriginLabel(imported.Origin)} on "
-                        + $"{imported.ImportedAtUtc:yyyy-MM-dd} has not been seen on the LAN for "
-                        + $"{MatterThreadStaleness.Threshold.TotalMinutes:0} minutes. Import it again."
-                        + (decision.HubMayHaveFormedNewNetwork ? " The hub may have formed a new network." : "");
-                    await _host.IssueRegistry.RaiseIssueAsync(ThreadNetworkStaleIssueId, IssueSeverity.Warning,
-                        message, "Import the Thread network again.", ThreadRepairFlowId, null, ct).ConfigureAwait(false);
-                }
-            }
-
-            reconcile = _sessionReady
-                && _lastThreadStatus is not null
-                && await ResolveSessionOwnershipAsync(ct).ConfigureAwait(false) != WorkloadSessionOwnership.Remote
-                && read.Status != MatterImportedThreadNetworkReadStatus.Unreadable
-                && ReconciliationTarget(imported, status) is not null;
+            await ApplyThreadNetworkStalenessAsync(status, read.Network, receivedAt, ct).ConfigureAwait(false);
+            reconcile = await ShouldReconcileThreadNetworkAsync(read, status, ct).ConfigureAwait(false);
         }
         finally { _threadNetworkGate.Release(); }
         if (reconcile)
             Volatile.Write(ref _threadNetworkReconcileTask,
                 Task.Run(() => ReconcileImportedThreadNetworkAsync(CancellationToken.None)));
     }
+
+    private async Task ApplyThreadNetworkStalenessAsync(MatterThreadStatusEvent status,
+        MatterImportedThreadNetwork? imported, DateTimeOffset receivedAt, CancellationToken ct)
+    {
+        if (imported is null)
+        {
+            _threadNetworkAbsentSince = null;
+            if (_threadNetworkStaleIssueRaised != false || _threadNetworkStaleIssueClearPending)
+                await ClearStaleThreadNetworkIssueAsync(ct, force: true).ConfigureAwait(false);
+            return;
+        }
+
+        if (status.Source is not (MatterThreadSources.None or MatterThreadSources.Imported))
+        {
+            _threadNetworkAbsentSince = null;
+            await ClearStaleThreadNetworkIssueAsync(ct, force: _threadNetworkStaleIssueRaised is null).ConfigureAwait(false);
+            return;
+        }
+
+        var decision = MatterThreadStaleness.Decide(_threadNetworkAbsentSince, status, imported,
+            receivedAt, _threadNetworkStaleIssueRaised);
+        _threadNetworkAbsentSince = decision.AbsentSince;
+        if (decision.Action == MatterThreadStaleness.Action.Clear)
+            await ClearStaleThreadNetworkIssueAsync(ct, force: true).ConfigureAwait(false);
+        else if (decision.Action == MatterThreadStaleness.Action.Raise)
+            await RaiseStaleThreadNetworkIssueAsync(imported, decision, ct).ConfigureAwait(false);
+    }
+
+    private async Task RaiseStaleThreadNetworkIssueAsync(MatterImportedThreadNetwork imported,
+        MatterThreadStaleness.Decision decision, CancellationToken ct)
+    {
+        _threadNetworkStaleIssueRaised = true;
+        var message = $"The imported Thread network '{imported.NetworkName}' from {OriginLabel(imported.Origin)} on "
+            + $"{imported.ImportedAtUtc:yyyy-MM-dd} has not been seen on the LAN for "
+            + $"{MatterThreadStaleness.Threshold.TotalMinutes:0} minutes. Import it again."
+            + (decision.HubMayHaveFormedNewNetwork ? " The hub may have formed a new network." : "");
+        await _host.IssueRegistry.RaiseIssueAsync(ThreadNetworkStaleIssueId, IssueSeverity.Warning,
+            message, "Import the Thread network again.", ThreadRepairFlowId, null, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> ShouldReconcileThreadNetworkAsync(MatterImportedThreadNetworkRead read,
+        MatterThreadStatusEvent status, CancellationToken ct)
+        => _sessionReady
+            && _lastThreadStatus is not null
+            && await ResolveSessionOwnershipAsync(ct).ConfigureAwait(false) != WorkloadSessionOwnership.Remote
+            && read.Status != MatterImportedThreadNetworkReadStatus.Unreadable
+            && ReconciliationTarget(read.Network, status) is not null;
 
     private async Task ReconcileImportedThreadNetworkAsync(CancellationToken ct)
     {
@@ -338,36 +349,48 @@ public sealed partial class MatterPlugin
             var target = ReconciliationTarget(read.Network, status);
             if (target is null)
             {
-                _lastThreadNetworkReconcileProcess = null;
-                _lastThreadNetworkReconcileTarget = null;
-                _lastThreadNetworkReconcileOutcome = null;
-                _threadNetworkReconcileRetryAfterUtc = null;
+                ForgetThreadNetworkReconcileState();
                 return;
             }
             var process = AdapterProcessIdSnapshot() ?? "unknown-process";
-            if (_threadNetworkReconcileRetryAfterUtc is { } retryAfter
-                && _timeProvider.GetUtcNow() < retryAfter) return;
-            if (process == _lastThreadNetworkReconcileProcess && target == _lastThreadNetworkReconcileTarget
-                && _lastThreadNetworkReconcileOutcome is not null)
-                return;
+            if (ThreadNetworkReconcileAlreadyHandled(process, target)) return;
 
             var outcome = await SendThreadNetworkAsync(read.Network?.DatasetTlv, ct).ConfigureAwait(false);
-            if (outcome.Outcome is SharingCodeAccepted or SourceConfiguredOutcome or "invalid-dataset")
-            {
-                _lastThreadNetworkReconcileProcess = process;
-                _lastThreadNetworkReconcileTarget = target;
-                _lastThreadNetworkReconcileOutcome = outcome.Outcome;
-                _threadNetworkReconcileRetryAfterUtc = null;
-            }
-            else if (outcome.Outcome == "send-failed"
-                && string.IsNullOrWhiteSpace(outcome.Response?.ErrorCode))
-                _threadNetworkReconcileRetryAfterUtc = _timeProvider.GetUtcNow() + ThreadNetworkReconcileRetryBackoff;
-            else
-                _threadNetworkReconcileRetryAfterUtc = null;
+            RecordThreadNetworkReconcileOutcome(outcome, process, target);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex) { _logger.LogWarning(ex, "Could not reconcile the imported Thread network with the adapter."); }
         finally { _threadNetworkGate.Release(); }
+    }
+
+    private void ForgetThreadNetworkReconcileState()
+    {
+        _lastThreadNetworkReconcileProcess = null;
+        _lastThreadNetworkReconcileTarget = null;
+        _lastThreadNetworkReconcileOutcome = null;
+        _threadNetworkReconcileRetryAfterUtc = null;
+    }
+
+    private bool ThreadNetworkReconcileAlreadyHandled(string process, string target)
+    {
+        if (_threadNetworkReconcileRetryAfterUtc is { } retryAfter && _timeProvider.GetUtcNow() < retryAfter) return true;
+        return process == _lastThreadNetworkReconcileProcess && target == _lastThreadNetworkReconcileTarget
+            && _lastThreadNetworkReconcileOutcome is not null;
+    }
+
+    private void RecordThreadNetworkReconcileOutcome((string Outcome, MatterSetThreadNetworkResponse? Response) outcome, string process, string target)
+    {
+        if (outcome.Outcome is SharingCodeAccepted or SourceConfiguredOutcome or "invalid-dataset")
+        {
+            _lastThreadNetworkReconcileProcess = process;
+            _lastThreadNetworkReconcileTarget = target;
+            _lastThreadNetworkReconcileOutcome = outcome.Outcome;
+            _threadNetworkReconcileRetryAfterUtc = null;
+        }
+        else if (outcome.Outcome == "send-failed" && string.IsNullOrWhiteSpace(outcome.Response?.ErrorCode))
+            _threadNetworkReconcileRetryAfterUtc = _timeProvider.GetUtcNow() + ThreadNetworkReconcileRetryBackoff;
+        else
+            _threadNetworkReconcileRetryAfterUtc = null;
     }
 
     private static string? ReconciliationTarget(MatterImportedThreadNetwork? imported, MatterThreadStatusEvent status)

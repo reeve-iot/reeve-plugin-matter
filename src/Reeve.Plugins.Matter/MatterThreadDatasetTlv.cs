@@ -12,43 +12,56 @@ internal static class MatterThreadDatasetTlv
 
     internal sealed record Identity(string? NetworkName, string ExtendedPanId);
 
+    private readonly record struct Frame(byte Type, int Offset, int Length);
+
     public static Identity? ValidateAndReadIdentity(string? hex)
     {
-        if (string.IsNullOrWhiteSpace(hex) || (hex.Length & 1) != 0) return null;
-        byte[] bytes;
-        try { bytes = Convert.FromHexString(hex); }
-        catch (FormatException) { return null; }
+        var bytes = DecodeHex(hex);
+        if (bytes is null || ReadFrames(bytes) is not { } frames) return null;
 
         string? name = null;
         string? extendedPanId = null;
         var hasKey = false;
         var hasChannel = false;
+        foreach (var frame in frames)
+        {
+            if (!ReadField(frame.Type, bytes.AsSpan(frame.Offset, frame.Length), ref name, ref extendedPanId,
+                ref hasKey, ref hasChannel)) return null;
+        }
+
+        return hasKey && hasChannel && extendedPanId is not null
+            ? new Identity(name, extendedPanId) : null;
+    }
+
+    private static byte[]? DecodeHex(string? hex)
+    {
+        if (string.IsNullOrEmpty(hex) || hex.Length % 2 != 0) return null;
+        try { return Convert.FromHexString(hex); }
+        catch (FormatException) { return null; }
+    }
+
+    private static List<Frame>? ReadFrames(byte[] bytes)
+    {
+        var frames = new List<Frame>();
         var at = 0;
         while (at < bytes.Length)
         {
             if (at + 2 > bytes.Length) return null;
             var type = bytes[at++];
-            var length = bytes[at++];
+            int length = bytes[at++];
             if (length == 0xFF)
             {
                 if (at + 2 > bytes.Length) return null;
-                length = bytes[at++];
-                var low = bytes[at++];
-                var extendedLength = (length << 8) | low;
-                if (extendedLength > bytes.Length - at) return null;
-                if (!ReadField(type, bytes.AsSpan(at, extendedLength), ref name, ref extendedPanId,
-                    ref hasKey, ref hasChannel)) return null;
-                at += extendedLength;
-                continue;
+                length = (bytes[at] << 8) | bytes[at + 1];
+                at += 2;
             }
 
-            if (length > bytes.Length - at || !ReadField(type, bytes.AsSpan(at, length), ref name,
-                ref extendedPanId, ref hasKey, ref hasChannel)) return null;
+            if (length > bytes.Length - at) return null;
+            frames.Add(new Frame(type, at, length));
             at += length;
         }
 
-        return hasKey && hasChannel && extendedPanId is not null
-            ? new Identity(name, extendedPanId) : null;
+        return frames;
     }
 
     private static bool ReadField(byte type, ReadOnlySpan<byte> value, ref string? name,
@@ -80,33 +93,14 @@ internal static class MatterThreadDatasetTlv
 
     public static ThreadActiveTimestamp? ActiveTimestampOf(string? hex)
     {
-        if (string.IsNullOrEmpty(hex) || hex.Length % 2 != 0) return null;
-        byte[] bytes;
-        try { bytes = Convert.FromHexString(hex); }
-        catch (FormatException) { return null; }
+        var bytes = DecodeHex(hex);
+        if (bytes is null || ReadFrames(bytes) is not { } frames) return null;
 
         ThreadActiveTimestamp? found = null;
-        var at = 0;
-        while (at < bytes.Length)
+        foreach (var frame in frames.Where(frame => frame.Type == ActiveTimestampType))
         {
-            if (at + 2 > bytes.Length) return null;
-            var type = bytes[at++];
-            int length = bytes[at++];
-            if (length == 0xFF)
-            {
-                if (at + 2 > bytes.Length) return null;
-                length = (bytes[at] << 8) | bytes[at + 1];
-                at += 2;
-            }
-
-            if (length > bytes.Length - at) return null;
-            if (type == ActiveTimestampType)
-            {
-                if (length != 8) return null;
-                found ??= ThreadActiveTimestamp.FromBytes(bytes.AsSpan(at, 8));
-            }
-
-            at += length;
+            if (frame.Length != 8) return null;
+            found ??= ThreadActiveTimestamp.FromBytes(bytes.AsSpan(frame.Offset, 8));
         }
 
         return found;
@@ -114,16 +108,8 @@ internal static class MatterThreadDatasetTlv
 
     public static string? NetworkNameOf(string? hex)
     {
-        if (string.IsNullOrEmpty(hex) || hex.Length % 2 != 0) return null;
-        byte[] bytes;
-        try
-        {
-            bytes = Convert.FromHexString(hex);
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
+        var bytes = DecodeHex(hex);
+        if (bytes is null) return null;
 
         var at = 0;
         while (at + 2 <= bytes.Length)
