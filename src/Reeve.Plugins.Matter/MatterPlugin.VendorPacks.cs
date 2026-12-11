@@ -523,7 +523,6 @@ public sealed partial class MatterPlugin
                 ShownWarning(rejected.Message ?? "no reason given"));
 
         await PublishVendorSchemaStatusAsync(response, ct).ConfigureAwait(false);
-    
     }
 
     private void PushVendorSchemaInBackground(CancellationToken ct) =>
