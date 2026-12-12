@@ -313,6 +313,16 @@ describe('what the adapter already knows', () => {
     expect(await facade.availability(8n), 'a node with nothing pending is not invented').toEqual([]);
   });
 
+  it('offers no update that comes from a locally placed image, which a QueryImage would not serve', async () => {
+    const manager = managerWithKnownUpdate({ queryUpdates: async () => undefined });
+    const [[address, info]] = [...manager.internal.knownUpdates];
+    manager.internal.knownUpdates = new Map([[address, { ...info, source: 'local' }]] as never);
+    const { facade } = facadeOver(manager, [fakePeer(7n, { softwareVersion: 1 })]);
+
+    expect(await facade.availability(7n)).toEqual([]);
+    expect(await facade.check(7n)).toBeUndefined();
+  });
+
   it('leaves the release notes out rather than carrying an empty link', async () => {
     const manager = managerWithKnownUpdate();
     const [[address, info]] = [...manager.internal.knownUpdates];

@@ -227,6 +227,9 @@ export class OtaFacade {
         if (nodeId !== undefined && peerNodeId !== nodeId) {
           continue;
         }
+        if (info.source === 'local') {
+          continue;
+        }
         const { commissioned, running } = this.#runningVersionOf(peerNodeId);
         if (running === undefined) {
           unreadable.push(peerNodeId);
