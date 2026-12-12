@@ -38,6 +38,6 @@
     "rolldown": "1.5.0",
     "typescript": "^7.0.0",
     "vitest": "^5.0.0",
-    "werift": "0.29.3"
+    "werift": "0.29.4"
   }
 }
