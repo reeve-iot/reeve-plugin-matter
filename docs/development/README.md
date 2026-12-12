@@ -88,6 +88,17 @@ subscription the adapter still holds" kills the container (`docker kill`, which 
 subscribing again, waits for the device's StartUp event to arrive through the adapter's subscription, checks the fabric and the OnOff value survived, and checks that a
 device-side change reaches the subscriber and an operation succeeds. The suite requests a 10 s max interval. The stop scenario proves the sustained subscription: the operation sent while the container is stopped waits for matter.js's 90 s connection timeout, so the outage outlasts the client timeout, the adapter replaces its subscription, and the suite goes red without `sustain`. The kill scenario passes with or without `sustain`; it proves that the adapter accepts the device's resumption of the subscription it still holds, as the kill is short enough that the device resumes the subscription the client still holds.
 
+`test/chip/multiAdmin.chip.test.ts` commissions a second administrator through the adapter. `ChipTool` starts `chip-tool` from the
+same image in its own container on the host network with its own storage directory, and runs `dbus-daemon` and `avahi-daemon`
+(publishing disabled) in that container, because `chip-tool` resolves devices through Avahi. The adapter opens an enhanced
+commissioning window on an `all-devices-app` plug-in unit; the suite waits for the AdministratorCommissioning WindowStatus
+report, pairs `chip-tool` with the manual code, and waits for the report that the window closed again. A toggle from `chip-tool`
+reaches the adapter as an OnOff report. An unfiltered read of OperationalCredentials lists both fabrics in full (no field of the
+fabric descriptor is fabric-sensitive in the specification), while a fabric-filtered read by `chip-tool` lists one. The adapter then
+sends RemoveFabric for the second fabric: CommissionedFabrics drops to one, `chip-tool` is refused with `No shared trusted root`,
+and the adapter still receives reports. The adapter has no defined behaviour for the reverse case, another administrator removing
+the adapter's own fabric, so no scenario covers it.
+
 `test/chip/thermostat.chip.test.ts` drives `thermostat-app`, which has no app pipe and no temperature sensor, so its
 LocalTemperature stays null: system mode and heating setpoint writes inside and outside their limits, SetpointRaiseLower, the
 dead band between the heating and cooling setpoints in Auto, presets and schedules, with the Thermostat events that follow.
