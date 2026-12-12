@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MatterController } from '../src/matter/MatterController.js';
 import { MatterDataKind } from '../src/protocol/matterSessionFrames.js';
@@ -14,7 +14,7 @@ interface SubscribeRequest {
   readonly keepSubscriptions?: boolean;
 }
 
-function harness(options: { live?: boolean; budgetMs?: number } = {}) {
+function harness(options: { live?: boolean | ((attempt: number) => boolean); budgetMs?: number } = {}) {
   const requests: SubscribeRequest[] = [];
   const subscriptions: FakeSustainedSubscription[] = [];
   const peer = {
@@ -23,7 +23,9 @@ function harness(options: { live?: boolean; budgetMs?: number } = {}) {
     interaction: {
       subscribe: async (request: SubscribeRequest) => {
         requests.push(request);
-        const subscription = fakeSustainedSubscription(subscriptions.length + 1, 60, { live: options.live ?? true });
+        const attempt = subscriptions.length + 1;
+        const live = typeof options.live === 'function' ? options.live(attempt) : (options.live ?? true);
+        const subscription = fakeSustainedSubscription(attempt, 60, { live });
         subscriptions.push(subscription);
         return subscription;
       },
@@ -51,7 +53,8 @@ async function handlerOver(controller: MatterController) {
     },
     registry,
   );
-  const response = (await handler(
+  const send = async () =>
+    (await handler(
     {
       commandKind: 'matter.cluster.subscribe',
       correlationId: CORRELATION,
@@ -66,11 +69,16 @@ async function handlerOver(controller: MatterController) {
     } as never,
     new AbortController().signal,
   )) as { success: boolean; errorCode?: string };
-  return { emitted, registry, response };
+  const response = await send();
+  return { emitted, registry, response, send };
 }
 
 const established = (emitted: { dataKind: string; payload: Record<string, unknown> }[]) =>
   emitted.filter(frame => frame.dataKind === MatterDataKind.SubscriptionEstablished);
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('a cluster subscription that outlives the loss of its peer', () => {
   it('asks matter.js for a sustained subscription', async () => {
@@ -82,18 +90,24 @@ describe('a cluster subscription that outlives the loss of its peer', () => {
   });
 
   it('refuses a subscribe whose subscription is not live within the budget and ends the attempt', async () => {
-    const { controller, subscriptions } = harness({ live: false, budgetMs: 1 });
+    vi.useFakeTimers();
+    const { controller, subscriptions } = harness({ live: false, budgetMs: 30_000 });
 
     const subscribed = controller.subscribeCluster(NODE_ID, 1, 6, undefined, 1, 60, { onReport: () => undefined });
+    const refusal = expect(subscribed).rejects.toMatchObject({ name: 'MatterSubscriptionNotLiveError' });
+    await vi.advanceTimersByTimeAsync(30_000);
 
-    await expect(subscribed).rejects.toMatchObject({ name: 'MatterSubscriptionNotLiveError' });
+    await refusal;
     expect(subscriptions[0]?.closed()).toBe(true);
   });
 
   it('answers a subscribe that never went live as peer_unreachable', async () => {
-    const { controller } = harness({ live: false, budgetMs: 1 });
+    vi.useFakeTimers();
+    const { controller } = harness({ live: false, budgetMs: 30_000 });
 
-    const { response } = await handlerOver(controller);
+    const pending = handlerOver(controller);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const { response } = await pending;
 
     expect(response.success).toBe(false);
     expect(response.errorCode).toBe('peer_unreachable');
@@ -142,5 +156,26 @@ describe('a cluster subscription that outlives the loss of its peer', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
 
     expect(established(first.emitted)).toHaveLength(1);
+  });
+
+  it('keeps telling the gateway about the old subscription when a later subscribe is refused', async () => {
+    vi.useFakeTimers();
+    const { controller, subscriptions } = harness({ live: attempt => attempt === 1, budgetMs: 30_000 });
+    const { emitted, send } = await handlerOver(controller);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(established(emitted)).toHaveLength(1);
+
+    const refused = send();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await refused).success).toBe(false);
+    expect(subscriptions[0]?.closed()).toBe(false);
+
+    subscriptions[0]!.goLost();
+    subscriptions[0]!.goLive(77);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const frames = established(emitted);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]!.payload['subscriptionId']).toBe(77);
   });
 });

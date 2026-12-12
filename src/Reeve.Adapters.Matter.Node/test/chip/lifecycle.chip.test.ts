@@ -81,7 +81,7 @@ afterAll(async () => {
   await closeAll(teardown);
 }, 120_000);
 
-describe('reachability across a container stop and restart', () => {
+describe('reachability across a container stop and restart, where only a sustained subscription reports itself live again', () => {
   it('lists the node as unreachable and refuses a command while the container is stopped, then serves the first operation once the adapter reports the subscription live again', async () => {
     expect(reachability().isReachable).toBe(true);
 
@@ -103,7 +103,7 @@ describe('reachability across a container stop and restart', () => {
   }, SCENARIO_TIMEOUT_MS);
 });
 
-describe('restart with persisted KVS, where the adapter resumes its subscription', () => {
+describe('restart with persisted KVS, where the device resumes the subscription the adapter still holds', () => {
   it('keeps the fabric and the OnOff value, delivers a device-side change without a new subscribe, and serves an operation', async () => {
     const persisted = !(await onOff());
     await deviceSetsOnOff(persisted);
