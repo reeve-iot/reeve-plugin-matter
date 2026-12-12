@@ -39,6 +39,7 @@ function gatedController(options: { failWith?: Error } = {}) {
       return {
         subscriptionId,
         maxIntervalSeconds: 300,
+        live: () => true,
         close: async () => {
           closed.push(subscriptionId);
         },

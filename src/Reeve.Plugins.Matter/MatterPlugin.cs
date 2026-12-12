@@ -441,7 +441,6 @@ public sealed partial class MatterPlugin
     private const int UnprovenResubscribeWarnThreshold = 3;
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _nodePushFreshness = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _lastResubscribeAt = new();
-    private static readonly TimeSpan CheckinRunWindow = TimeSpan.FromMinutes(30);
     private readonly ConcurrentDictionary<ulong, int> _checkinResubscribesWithoutProof = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _lastCheckinResubscribeAt = new();
 
@@ -2417,7 +2416,7 @@ public sealed partial class MatterPlugin
 
         var proven = _nodePushFreshness.TryGetValue(nodeId, out var lastPush) && lastPush > previous;
         int attempts;
-        if (proven || now - previous >= CheckinRunWindow)
+        if (proven)
         {
             _checkinResubscribesWithoutProof[nodeId] = 1;
             attempts = 1;

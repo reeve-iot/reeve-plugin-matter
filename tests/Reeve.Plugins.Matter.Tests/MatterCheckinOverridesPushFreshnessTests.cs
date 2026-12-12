@@ -151,6 +151,24 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
     }
 
     [Fact]
+    public async Task RunOfCheckins_HoursApart_WithNoProofBetween_IsEscalatedToWarning()
+    {
+        var log = new LevelRecordingLogger();
+        var harness = MatterStateHarness.CreateWithTime(log);
+        var time = harness.Time!;
+
+        for (var i = 0; i < 3; i++)
+        {
+            await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+            time.Advance(TimeSpan.FromHours(2));
+        }
+
+        log.Warnings().Should().Contain(m => m.Contains(BalconyButton.ToString()),
+            "a device with a long idle mode checks in rarely, and three wakes without a subscription "
+            + "are as much a loss of its push events as three wakes minutes apart");
+    }
+
+    [Fact]
     public async Task RunOfFlaggedCheckins_EachFollowedByProof_NeverRaisesTheAlarm()
     {
         var log = new LevelRecordingLogger();

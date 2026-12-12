@@ -129,6 +129,18 @@ describe('a cluster subscription that outlives the loss of its peer', () => {
     expect(frames[1]!.payload['correlationId']).toBe(frames[0]!.payload['correlationId']);
   });
 
+  it('reports the node as re-establishing exactly while its sustained subscription is not live', async () => {
+    const { controller, subscriptions } = harness();
+    const { registry } = await handlerOver(controller);
+    expect(registry.isReestablishing(NODE_ID)).toBe(false);
+
+    subscriptions[0]!.goLost();
+    expect(registry.isReestablishing(NODE_ID)).toBe(true);
+
+    subscriptions[0]!.goLive(41);
+    expect(registry.isReestablishing(NODE_ID)).toBe(false);
+  });
+
   it('ends the sustained subscription when the node is forgotten', async () => {
     const { controller, subscriptions } = harness();
     const { registry } = await handlerOver(controller);
