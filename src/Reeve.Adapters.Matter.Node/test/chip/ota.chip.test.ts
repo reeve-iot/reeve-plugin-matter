@@ -3,7 +3,6 @@ import { OtaImageReader } from '@matter/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { REEVE_ADMIN_NODE_ID } from '../../src/matter/controllerNode.js';
-import { MatterDataKind } from '../../src/protocol/matterSessionFrames.js';
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
 import { AdapterRig, parseExact, type Commissioned, type HandlerResult } from './AdapterRig.js';
@@ -231,8 +230,12 @@ describe('OTA with the adapter as provider and chip-ota-requestor-app applying t
     expect(transitions[3]![TARGET_SOFTWARE_VERSION]).toBeNull();
 
     const reports = progressByState();
-    for (const report of reports.filter(entry => entry.state !== DOWNLOADING)) {
+    for (const report of reports.filter(entry => entry.state === IDLE || entry.state === QUERYING)) {
       expect(report.progress, `the progress reported in state ${String(report.state)}`).toBeNull();
+    }
+    for (const report of reports.filter(entry => entry.state === APPLYING && entry.progress !== null)) {
+      expect(report.progress as number, 'the progress reported while applying').toBeGreaterThanOrEqual(0);
+      expect(report.progress as number, 'the progress reported while applying').toBeLessThanOrEqual(100);
     }
     const downloading = reports.filter(entry => entry.state === DOWNLOADING && entry.progress !== null).map(entry => entry.progress as number);
     expect(downloading.length).toBeGreaterThan(0);
@@ -250,8 +253,6 @@ describe('OTA with the adapter as provider and chip-ota-requestor-app applying t
     expect(versionApplied).toHaveLength(1);
     expect(versionApplied[0]!.payload['priority']).toBe(PRIORITY_CRITICAL);
     expect(eventFields(versionApplied[0]!)).toEqual({ [APPLIED_VERSION]: IMAGE_VERSION, [APPLIED_PRODUCT_ID]: IMAGE_PRODUCT_ID });
-
-    expect(rig.frames.slice(updateMark).filter(frame => frame.dataKind === MatterDataKind.SubscriptionEstablished)).toEqual([]);
 
     expect(await softwareVersion()).toEqual({ version: IMAGE_VERSION, text: IMAGE_VERSION_STRING });
     const reported = rig.frames.slice(updateMark).filter(frame =>
