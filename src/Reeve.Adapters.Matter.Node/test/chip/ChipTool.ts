@@ -11,6 +11,7 @@ const CHIP_TOOL = '/root/apps/chip-tool';
 const STORAGE_DIRECTORY = '/root/reeve-chip-tool';
 const ANSI = /\x1b\[[0-9;]*m/g;
 const COMMAND_TIMEOUT_MS = 180_000;
+const CLIENT_GRACE_MS = 10_000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const OUTPUT_TAIL_CHARS = 4_000;
 
@@ -60,8 +61,8 @@ export class ChipTool {
     try {
       const { stdout, stderr } = await run(
         'docker',
-        ['exec', this.container, CHIP_TOOL, ...full],
-        { timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES },
+        ['exec', this.container, 'timeout', '--foreground', '--signal=KILL', String(Math.ceil(timeoutMs / 1000)), CHIP_TOOL, ...full],
+        { timeout: timeoutMs + CLIENT_GRACE_MS, maxBuffer: MAX_OUTPUT_BYTES },
       );
       return `${stdout}${stderr}`.replace(ANSI, '');
     } catch (error) {
