@@ -14,6 +14,7 @@ import { createClusterReadHandler } from '../../src/session/handlers/clusterRead
 import { createClusterWriteHandler } from '../../src/session/handlers/clusterWrite.js';
 import { SubscriptionRegistry, createClusterSubscribeHandler } from '../../src/session/handlers/clusterSubscribe.js';
 import { createCommissionHandler, createDecommissionHandler } from '../../src/session/handlers/commissioning.js';
+import { createOpenCommissioningWindowHandler } from '../../src/session/handlers/openCommissioningWindow.js';
 import type { Closeable } from '../e2e/teardown.js';
 
 const WILDCARD_ENDPOINT = 0xffff;
@@ -256,6 +257,13 @@ export class AdapterRig {
   async decommission(nodeId: bigint): Promise<HandlerResult> {
     return (await createDecommissionHandler(() => this.controller)(
       this.#command('matter.decommission', { nodeId }),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async openCommissioningWindow(nodeId: bigint, timeoutSeconds: number): Promise<HandlerResult> {
+    return (await createOpenCommissioningWindowHandler(() => this.controller)(
+      this.#command(MatterCommandKind.OpenCommissioningWindow, { nodeId, timeoutSeconds }),
       new AbortController().signal,
     )) as HandlerResult;
   }
