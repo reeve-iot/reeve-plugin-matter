@@ -1,6 +1,9 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createSocket } from 'node:dgram';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { inject } from 'vitest';
@@ -13,6 +16,7 @@ const DISCRIMINATOR_SPACE = 4096;
 const DEFAULT_PASSCODE = 20202021;
 const PIPE_PATH = '/root/reeve-chip-pipe';
 const KVS_PATH = '/root/reeve-chip-kvs';
+const SUBSCRIPTION_KEY = /^g\/su(m|\/)/;
 const READY_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 30_000;
 const LOG_TAIL_CHARS = 4_000;
@@ -173,6 +177,24 @@ export class ChipDevice {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error(`the log of ${this.container} did not end after the container stopped`);
       await this.#nextOutput(remaining);
+    }
+  }
+
+  async storage(): Promise<string> {
+    const { stdout } = await run('docker', ['exec', this.container, 'cat', KVS_PATH]);
+    return stdout;
+  }
+
+  async forgetSubscriptions(): Promise<void> {
+    const directory = await mkdtemp(join(tmpdir(), 'reeve-chip-kvs-'));
+    const file = join(directory, 'kvs');
+    try {
+      await run('docker', ['cp', `${this.container}:${KVS_PATH}`, file]);
+      const kept = (await readFile(file, 'utf8')).split('\n').filter(line => !SUBSCRIPTION_KEY.test(line));
+      await writeFile(file, kept.join('\n'));
+      await run('docker', ['cp', file, `${this.container}:${KVS_PATH}`]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
     }
   }
 

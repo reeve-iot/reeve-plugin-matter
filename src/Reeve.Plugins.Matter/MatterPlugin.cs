@@ -441,7 +441,6 @@ public sealed partial class MatterPlugin
     private const int UnprovenResubscribeWarnThreshold = 3;
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _nodePushFreshness = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _lastResubscribeAt = new();
-    private static readonly TimeSpan CheckinRunWindow = TimeSpan.FromMinutes(30);
     private readonly ConcurrentDictionary<ulong, int> _checkinResubscribesWithoutProof = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _lastCheckinResubscribeAt = new();
 
@@ -2405,36 +2404,39 @@ public sealed partial class MatterPlugin
         _lastResubscribeAt[nodeId] = now;
         LogWildcardSubscriptionReestablished(_logger, _instanceId, nodeId, reason);
 
-        if (trigger == ResubscribeTrigger.IcdCheckin)
-        {
-            var previous = _lastCheckinResubscribeAt.TryGetValue(nodeId, out var lc) ? lc : DateTimeOffset.MinValue;
-            _lastCheckinResubscribeAt[nodeId] = now;
-            int attempts;
-            if (now - previous < CheckinRunWindow)
-            {
-                attempts = _checkinResubscribesWithoutProof.AddOrUpdate(nodeId, 1, static (_, n) => n + 1);
-            }
-            else
-            {
-                _checkinResubscribesWithoutProof[nodeId] = 1;
-                attempts = 1;
-            }
-
-            if (attempts >= UnprovenResubscribeWarnThreshold
-                && attempts % UnprovenResubscribeWarnThreshold == 0)
-            {
-                _logger.LogWarning(
-                    "[MatterPlugin:{InstanceId}] Node {NodeId}: {Attempts} ICD check-ins in a row, each one "
-                    + "meaning the device still has no subscription with us — its subscription is not "
-                    + "establishing, so ALL of its push events (button presses, lock operations, sensor "
-                    + "triggers) are being lost. Check the adapter log for "
-                    + "'Subscription error (node=0x{NodeIdHex:X})'.",
-                    _instanceId, nodeId, attempts, nodeId);
-            }
-        }
-
         await SubscribeNodeAsync(nodeId, ct);
         return true;
+    }
+
+    private void CountCheckinWithoutProof(ulong nodeId, DateTimeOffset now)
+    {
+        var previous = _lastCheckinResubscribeAt.TryGetValue(nodeId, out var lc) ? lc : DateTimeOffset.MinValue;
+        if (now - previous < CheckinResubscribeThrottle) return;
+        _lastCheckinResubscribeAt[nodeId] = now;
+
+        var proven = _nodePushFreshness.TryGetValue(nodeId, out var lastPush) && lastPush > previous;
+        int attempts;
+        if (proven)
+        {
+            _checkinResubscribesWithoutProof[nodeId] = 1;
+            attempts = 1;
+        }
+        else
+        {
+            attempts = _checkinResubscribesWithoutProof.AddOrUpdate(nodeId, 1, static (_, n) => n + 1);
+        }
+
+        if (attempts >= UnprovenResubscribeWarnThreshold
+            && attempts % UnprovenResubscribeWarnThreshold == 0)
+        {
+            _logger.LogWarning(
+                "[MatterPlugin:{InstanceId}] Node {NodeId}: {Attempts} ICD check-ins in a row, each one "
+                + "meaning the device still has no subscription with us — its subscription is not "
+                + "establishing, so ALL of its push events (button presses, lock operations, sensor "
+                + "triggers) are being lost. Check the adapter log for "
+                + "'Subscription error (node=0x{NodeIdHex:X})'.",
+                _instanceId, nodeId, attempts, nodeId);
+        }
     }
 
     internal async Task SubscribeNodeAsync(ulong nodeId, CancellationToken ct)
@@ -3992,6 +3994,10 @@ public sealed partial class MatterPlugin
     async Task IMatterAdapterFrameHandlers.OnIcdCheckinAsync(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
     {
         ApplyIcdCheckin(checkin, receivedAt);
+        if (!_removedNodeIds.ContainsKey(checkin.NodeId))
+            CountCheckinWithoutProof(checkin.NodeId, _timeProvider.GetUtcNow());
+
+        if (checkin.SubscriptionReestablishing) return;
 
         try
         {

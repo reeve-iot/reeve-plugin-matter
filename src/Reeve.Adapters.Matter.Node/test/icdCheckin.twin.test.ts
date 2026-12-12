@@ -7,11 +7,11 @@ const AT = '2026-08-12T09:00:00.000Z';
 
 describe('the matterIcdCheckin payload the C# record is tested against', () => {
   pinCases('icd-checkin', {
-    checkin: () => buildIcdCheckinPayload({ nodeId: 0x1122334455667788n, icdCounter: 7 }, AT),
+    checkin: () => buildIcdCheckinPayload({ nodeId: 0x1122334455667788n, icdCounter: 7, subscriptionReestablishing: true }, AT),
   });
 
   it('keeps the node id a bigint, which is what reaches the wire intact', () => {
-    const payload = buildIcdCheckinPayload({ nodeId: 0x1122334455667788n, icdCounter: 9 }, AT);
+    const payload = buildIcdCheckinPayload({ nodeId: 0x1122334455667788n, icdCounter: 9, subscriptionReestablishing: false }, AT);
 
     expect(typeof payload['nodeId']).toBe('bigint');
     expect(typeof payload['icdCounter']).toBe('number');

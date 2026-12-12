@@ -38,6 +38,24 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
     }
 
     [Fact]
+    public async Task Checkin_DuringTheAdaptersOwnResubscribe_LeavesTheSubscribeToTheAdapter()
+    {
+        var harness = MatterStateHarness.CreateWithTime();
+
+        await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+
+        harness.Adapter.SubscribeRequests.Should().BeEmpty(
+            "the adapter's sustained subscription subscribes again on the wake by itself, so a second "
+            + "subscribe would replace the one it is establishing");
+
+        await DispatchCheckinAsync(harness, BalconyButton);
+
+        harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == BalconyButton,
+            "a check-in while the adapter holds a live subscription means the device lost it, and nothing "
+            + "else will ask for a new one");
+    }
+
+    [Fact]
     public async Task PollTrigger_StillDefersToPushFreshness()
     {
         var harness = MatterStateHarness.CreateWithTime();
@@ -113,6 +131,79 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
     }
 
     [Fact]
+    public async Task RunOfFlaggedCheckins_WithNoProofBetween_IsEscalatedToWarning()
+    {
+        var log = new LevelRecordingLogger();
+        var harness = MatterStateHarness.CreateWithTime(log);
+        var time = harness.Time!;
+
+        for (var i = 0; i < 3; i++)
+        {
+            await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+            time.Advance(TimeSpan.FromMinutes(4.5));
+        }
+
+        harness.Adapter.SubscribeRequests.Should().BeEmpty(
+            "the adapter owns the subscribe while its sustained subscription is not live");
+        log.Warnings().Should().Contain(m => m.Contains(BalconyButton.ToString()),
+            "an adapter that never re-establishes after a check-in leaves the node without a subscription, "
+            + "and a flagged check-in is the only signal the plugin gets");
+    }
+
+    [Fact]
+    public async Task RunOfCheckins_HoursApart_WithNoProofBetween_IsEscalatedToWarning()
+    {
+        var log = new LevelRecordingLogger();
+        var harness = MatterStateHarness.CreateWithTime(log);
+        var time = harness.Time!;
+
+        for (var i = 0; i < 3; i++)
+        {
+            await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+            time.Advance(TimeSpan.FromHours(2));
+        }
+
+        log.Warnings().Should().Contain(m => m.Contains(BalconyButton.ToString()),
+            "a device with a long idle mode checks in rarely, and three wakes without a subscription "
+            + "are as much a loss of its push events as three wakes minutes apart");
+    }
+
+    [Fact]
+    public async Task RunOfFlaggedCheckins_EachFollowedByProof_NeverRaisesTheAlarm()
+    {
+        var log = new LevelRecordingLogger();
+        var harness = MatterStateHarness.CreateWithTime(log);
+        var time = harness.Time!;
+
+        for (var i = 0; i < 6; i++)
+        {
+            await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+            time.Advance(TimeSpan.FromSeconds(10));
+            await harness.DeliverSubscribeEventAsync(BalconyButton, 1, MatterClusterMapper.ClusterOnOff, 0, "true");
+            time.Advance(TimeSpan.FromMinutes(4.5));
+        }
+
+        log.Warnings().Should().NotContain(m => m.Contains(BalconyButton.ToString()),
+            "a sleepy device checks in on every wake and the adapter re-subscribes each time; that is the "
+            + "healthy case and must stay quiet");
+    }
+
+    [Fact]
+    public async Task CheckinFrameFromAnOlderAdapter_WithoutTheFlag_LeavesTheSubscribeToThePlugin()
+    {
+        var harness = MatterStateHarness.CreateWithTime();
+        var payload = $$"""
+            {"correlationId":"00000000-0000-0000-0000-000000000000","nodeId":{{BalconyButton}},"icdCounter":1,"timestamp":"2026-08-12T09:00:00.000Z"}
+            """;
+
+        await MatterPluginTestSeam.DispatchAsync(
+            harness.Plugin, AdapterLinkAddresses.MatterIcdCheckin(AdapterType, LinkInstance), payload);
+
+        harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == BalconyButton,
+            "an adapter that predates the flag subscribes nothing itself on a check-in, so the plugin must");
+    }
+
+    [Fact]
     public async Task HealthyNode_PolledRepeatedly_NeverRaisesTheAlarm()
     {
         var log = new LevelRecordingLogger();
@@ -135,13 +226,15 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
             + "poll-driven resubscribe churn that every node on the fabric shows all day long");
     }
 
-    private static Task DispatchCheckinAsync(MatterStateHarness harness, ulong nodeId)
+    private static Task DispatchCheckinAsync(
+        MatterStateHarness harness, ulong nodeId, bool subscriptionReestablishing = false)
     {
         var evt = new MatterIcdCheckinEvent(
             CorrelationId: Guid.Empty,
             NodeId: nodeId,
             IcdCounter: 1u,
-            Timestamp: harness.Time?.GetUtcNow() ?? DateTimeOffset.UtcNow);
+            Timestamp: harness.Time?.GetUtcNow() ?? DateTimeOffset.UtcNow,
+            SubscriptionReestablishing: subscriptionReestablishing);
         var address = AdapterLinkAddresses.MatterIcdCheckin(AdapterType, LinkInstance);
         var payload = System.Text.Json.JsonSerializer.Serialize(evt, CheckinJsonOptions);
         return MatterPluginTestSeam.DispatchAsync(harness.Plugin, address, payload);

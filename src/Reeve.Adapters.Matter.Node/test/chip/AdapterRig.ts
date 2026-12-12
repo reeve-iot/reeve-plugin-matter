@@ -8,6 +8,7 @@ import { MatterController } from '../../src/matter/MatterController.js';
 import { ReeveSoftwareUpdateManager, installOtaProvider, type OtaFacade } from '../../src/matter/softwareUpdate.js';
 import { createControllerNode } from '../../src/matter/controllerNode.js';
 import { cameraSignalling, installWebRtcRequestor, orderedSink } from '../../src/matter/webrtcRequestor.js';
+import { forwardIcdCheckIn } from '../../src/protocol/forwardIcdCheckIn.js';
 import { MatterCommandKind, MatterDataKind } from '../../src/protocol/matterSessionFrames.js';
 import { createCameraEndSessionHandler } from '../../src/session/handlers/cameraEndSession.js';
 import { createCameraProvideIceCandidatesHandler } from '../../src/session/handlers/cameraIceCandidates.js';
@@ -137,6 +138,22 @@ export class AdapterRig {
     this.frames.push(frame);
     for (const listener of this.#frameListeners) listener(frame);
     for (const wake of this.#frameWaiters) wake();
+  }
+
+  forwardCheckIns(): () => void {
+    return this.controller.watchIcdCheckIns(checkIn =>
+      forwardIcdCheckIn(
+        {
+          subscriptions: this.registry,
+          send: async (payload, dataKind) => {
+            this.#emit(dataKind, payload);
+            return true;
+          },
+          log: () => undefined,
+        },
+        checkIn,
+      ),
+    );
   }
 
   onFrame(listener: (frame: EmittedFrame) => void): () => void {

@@ -3,6 +3,7 @@
     "correlationId": "00000000-0000-0000-0000-000000000000",
     "nodeId": 1234605616436508552,
     "icdCounter": 7,
+    "subscriptionReestablishing": true,
     "timestamp": "2026-08-12T09:00:00.000Z"
   }
 }

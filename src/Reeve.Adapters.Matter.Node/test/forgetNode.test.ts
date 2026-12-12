@@ -85,7 +85,7 @@ function harness() {
     const nodeId = peer.peerAddress.nodeId;
     const key = SubscriptionRegistry.keyFor(nodeId, 1, 6);
     let closed = false;
-    await registry.replace(nodeId, key, { close: async () => { closed = peer.ballast.length > 0; closedNodes.add(nodeId); } }, registry.reserve(nodeId, key));
+    await registry.replace(nodeId, key, { close: async () => { closed = peer.ballast.length > 0; closedNodes.add(nodeId); }, live: () => true }, registry.reserve(nodeId, key));
     return { closed: () => closed };
   };
 

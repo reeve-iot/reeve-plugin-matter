@@ -31,7 +31,7 @@ function controllerGranting(
       sinks: { onReport: (r: { endpointId: number; clusterId: number; attributeId: number; value: unknown }) => void },
     ) => {
       if (primeWith !== undefined) sinks.onReport(primeWith);
-      return { subscriptionId: 77, maxIntervalSeconds: grantedSeconds, close: async () => undefined };
+      return { subscriptionId: 77, maxIntervalSeconds: grantedSeconds, live: () => true, close: async () => undefined };
     },
   } as unknown as MatterController;
 }
