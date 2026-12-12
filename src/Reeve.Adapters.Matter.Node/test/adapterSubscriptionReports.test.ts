@@ -3,12 +3,14 @@ import type { ServerNode } from '@matter/main';
 
 import { MatterController } from '../src/matter/MatterController.js';
 
+import { fakeSustainedSubscription } from './support/fakeSustainedSubscription.js';
+
 describe('adapter peer subscriptions', () => {
   it('delivers repeated reports through one adapter subscription', async () => {
     const updates: Array<(data: AsyncIterable<unknown>) => Promise<void>> = [];
     const subscribe = vi.fn(async (options: { updated: (data: AsyncIterable<unknown>) => Promise<void> }) => {
       updates.push(options.updated);
-      return { id: updates.length, maxInterval: 30, close: vi.fn(async () => undefined) };
+      return fakeSustainedSubscription(updates.length, 30);
     });
     const peer = {
       peerAddress: { nodeId: 42n },

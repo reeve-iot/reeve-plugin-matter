@@ -100,6 +100,7 @@ The plugin awaits an adapter command that the adapter bounds with its own deadli
 | Storage RPC (adapter to plugin) | `Matter__KvRequestTimeoutMs`, 15 s | | A reply must always go out, because silence costs the adapter a full timeout |
 | Decommission | 10 s to reach the device, then a local delete | 15 s when a device's last source is removed, 20 s in the Remove device action, 30 s for the bare command | The adapter gives up on an unreachable peer first and answers `remove_pending`, so the plugin reads that and not a timeout |
 | Shutdown | 22 s of bounded steps | | Bootstrap 5, subscriptions 3, controller 5, BLE 1, final flush 5 and the Offline frame 3. Releasing peers and stopping the session client have no bound, so the orchestrator's stop grace has to exceed 22 s. The standalone compose file allows 45 s |
+| Subscribe (first establish) | 30 s until the subscription is live | | A peer that does not go live is refused as `peer_unreachable`; after that the subscription is sustained and has no deadline |
 | Subscription `maxInterval` | requested ceiling 300 s | freshness window `max(600 s, 2 x granted)` | The requested ceiling stays below the plugin's freshness floor, so a publisher that honours it always heartbeats in time |
 | BLE link liveness | ping every 10 s, dead when the previous ping is still unanswered at the next one | | A silent link is dropped within 10 to 20 s |
 

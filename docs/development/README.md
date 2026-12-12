@@ -80,11 +80,13 @@ through the app pipe a latching switch, a long press and a double press of a mom
 switch, with the Switch events and CurrentPosition reports in the order the specification gives, and, through TestEventTrigger,
 the Smoke CO Alarm smoke and CO alarms with their events, expressed state and AllClear. `all-devices-app` registers no
 test event trigger for its smoke and CO alarm and offers no switch command but the doorbell press, so those scenarios need
-this app. `test/chip/lifecycle.chip.test.ts` stops an `all-devices-app` container and starts it again with its stored fabric
-(`ChipDevice.stop` and `ChipDevice.start`): the adapter answers `peer_unreachable` and lists the node as not reachable, reads
-work again without recommissioning, and a subscription made again reports a change the device makes. The adapter does not
-re-establish a subscription on its own; the plugin subscribes again, so the suite does too. The first operation after the
-device returns can still fail as unreachable while matter.js reconnects, and the suite waits for the new session.
+this app. `test/chip/lifecycle.chip.test.ts` has two scenarios on an `all-devices-app` on/off plug-in unit. "Reachability across a container
+stop and restart, where only a sustained subscription reports itself live again" stops the container (`ChipDevice.stop`) and starts it again with its stored fabric: the adapter answers
+`peer_unreachable` and lists the node as not reachable, and once the adapter reports its subscription live again
+(`matterSubscriptionEstablished`) the first operation succeeds. "Restart with persisted KVS, where the device resumes the
+subscription the adapter still holds" kills the container (`docker kill`, which models a power loss and keeps the KVS), starts it again and, without
+subscribing again, waits for the device's StartUp event to arrive through the adapter's subscription, checks the fabric and the OnOff value survived, and checks that a
+device-side change reaches the subscriber and an operation succeeds. The suite requests a 10 s max interval. The stop scenario proves the sustained subscription: the operation sent while the container is stopped waits for matter.js's 90 s connection timeout, so the outage outlasts the client timeout, the adapter replaces its subscription, and the suite goes red without `sustain`. The kill scenario passes with or without `sustain`; it proves that the adapter accepts the device's resumption of the subscription it still holds, as the kill is short enough that the device resumes the subscription the client still holds.
 
 `test/chip/thermostat.chip.test.ts` drives `thermostat-app`, which has no app pipe and no temperature sensor, so its
 LocalTemperature stays null: system mode and heating setpoint writes inside and outside their limits, SetpointRaiseLower, the

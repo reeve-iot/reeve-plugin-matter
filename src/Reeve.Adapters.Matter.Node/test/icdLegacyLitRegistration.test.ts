@@ -4,6 +4,7 @@ import { IcdManagementClient } from '@matter/main/behaviors/icd-management';
 import { BasicInformationClient } from '@matter/main/behaviors/basic-information';
 
 import { MatterController } from '../src/matter/MatterController.js';
+import { fakeSustainedSubscription } from './support/fakeSustainedSubscription.js';
 
 const SPEC_1_3_0 = 0x01030000;
 const SPEC_1_4_0 = 0x01040000;
@@ -48,7 +49,7 @@ function harness(options: PeerOptions = {}) {
     act: async (_purpose: string, fn: (agent: { get: () => { register: typeof register } }) => Promise<void>) =>
       fn({ get: () => ({ register }) }),
     interaction: {
-      subscribe: async () => ({ subscriptionId: 11, maxInterval: 900, close: () => undefined }),
+      subscribe: async () => fakeSustainedSubscription(11, 900),
     },
   };
 

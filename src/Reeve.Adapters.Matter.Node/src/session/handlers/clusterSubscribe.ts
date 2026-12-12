@@ -98,7 +98,7 @@ export interface ClusterSubscribeDeps {
 }
 
 export class SubscriptionRegistry {
-  private readonly open = new Map<string, { close: () => Promise<void> }>();
+  private readonly open = new Map<string, { handle: { close: () => Promise<void> }; ticket: { revision: number } }>();
   private readonly revisions = new Map<string, number>();
   private revisionSequence = 0;
   private reportSeq = 0n;
@@ -132,7 +132,10 @@ export class SubscriptionRegistry {
   }
 
   release(nodeId: bigint, key: string, ticket: { revision: number }): void {
-    if (this.isCurrent(nodeId, key, ticket) && !this.open.has(key)) this.revisions.delete(key);
+    if (!this.isCurrent(nodeId, key, ticket)) return;
+    const owner = this.open.get(key);
+    if (owner === undefined) this.revisions.delete(key);
+    else this.revisions.set(key, owner.ticket.revision);
   }
 
   async replace(
@@ -146,9 +149,9 @@ export class SubscriptionRegistry {
       return;
     }
     const previous = this.open.get(key);
-    this.open.set(key, handle);
+    this.open.set(key, { handle, ticket });
     if (previous !== undefined) {
-      await previous.close().catch(() => undefined);
+      await previous.handle.close().catch(() => undefined);
     }
   }
 
@@ -165,14 +168,14 @@ export class SubscriptionRegistry {
     for (const [key, handle] of this.open) {
       if (key.startsWith(prefix)) {
         this.open.delete(key);
-        handles.push(handle);
+        handles.push(handle.handle);
       }
     }
     await Promise.all(handles.map(handle => handle.close().catch(() => undefined)));
   }
 
   async closeAll(): Promise<void> {
-    const handles = [...this.open.values()];
+    const handles = [...this.open.values()].map(owner => owner.handle);
     this.open.clear();
     this.revisions.clear();
     await Promise.all(handles.map(handle => handle.close().catch(() => undefined)));
@@ -430,7 +433,11 @@ function emitEventFrame(
     });
 }
 
-function subscriptionSinks(ctx: SubscribeContext, state: EstablishState): ClusterSubscriptionSinks {
+function subscriptionSinks(
+  ctx: SubscribeContext,
+  state: EstablishState,
+  ticket: { revision: number },
+): ClusterSubscriptionSinks {
   const onReport: ClusterSubscriptionSinks['onReport'] = report => {
     if (state.established === undefined) {
       state.queued.push(() => emitReportFrame(ctx, state, report));
@@ -451,6 +458,11 @@ function subscriptionSinks(ctx: SubscribeContext, state: EstablishState): Cluste
     onReport,
     ...(ctx.request.includeEvents ? { onEvent } : {}),
     onKeepAlive: () => emitKeepAliveFrame(ctx, state),
+    onReestablished: established => {
+      if (state.established === undefined || !ctx.registry.isCurrent(ctx.request.nodeId, ctx.scopeKey, ticket)) return;
+      state.established = { subscriptionId: established.subscriptionId };
+      emitFreshEstablished(ctx, established);
+    },
   };
 }
 
@@ -537,7 +549,7 @@ async function establishSubscribe(
     request.attributeIds,
     request.minIntervalFloorSeconds,
     request.maxIntervalCeilingSeconds,
-    subscriptionSinks(ctx, state),
+    subscriptionSinks(ctx, state, registryTicket),
   );
 
   state.established = subscription;

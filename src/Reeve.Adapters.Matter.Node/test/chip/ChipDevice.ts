@@ -166,8 +166,8 @@ export class ChipDevice {
     ]);
   }
 
-  async stop(): Promise<void> {
-    await run('docker', ['stop', this.container]);
+  async stop(how: 'stop' | 'kill' = 'stop'): Promise<void> {
+    await run('docker', [how, this.container]);
     const deadline = Date.now() + STOP_TIMEOUT_MS;
     while (!this.#exited) {
       const remaining = deadline - Date.now();

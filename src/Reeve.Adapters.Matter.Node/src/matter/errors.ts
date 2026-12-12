@@ -5,6 +5,16 @@ export class MatterPeerUnknownError extends Error {
   }
 }
 
+export class MatterSubscriptionNotLiveError extends Error {
+  constructor(
+    readonly nodeId: bigint,
+    readonly budgetMs: number,
+  ) {
+    super(`no subscription to node ${nodeId} became live within ${budgetMs} ms`);
+    this.name = 'MatterSubscriptionNotLiveError';
+  }
+}
+
 export class MatterCommandRefusedError extends Error {
   constructor(
     message: string,

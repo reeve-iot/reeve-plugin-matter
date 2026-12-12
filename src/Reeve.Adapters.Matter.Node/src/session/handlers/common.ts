@@ -1,6 +1,6 @@
 import type { AdapterCommand, AdapterCommandResponse } from '@reeve-iot/workload-client';
 
-import { MatterPeerUnknownError, findPeerUnreachable } from '../../matter/errors.js';
+import { MatterPeerUnknownError, MatterSubscriptionNotLiveError, findPeerUnreachable } from '../../matter/errors.js';
 import { MatterPayloadError } from '../../protocol/matterPayloadJson.js';
 import { encodeResponsePayload, type ResponseField } from '../../protocol/matterResponseJson.js';
 
@@ -64,7 +64,9 @@ export function safeMessage(error: unknown, fallback: string): string {
 
 export function peerFailureCode(error: unknown, otherwise: string): string {
   if (error instanceof MatterPeerUnknownError) return HandlerErrorCode.UnknownNode;
-  if (findPeerUnreachable(error) !== undefined) return HandlerErrorCode.PeerUnreachable;
+  if (findPeerUnreachable(error) !== undefined || error instanceof MatterSubscriptionNotLiveError) {
+    return HandlerErrorCode.PeerUnreachable;
+  }
   return otherwise;
 }
 

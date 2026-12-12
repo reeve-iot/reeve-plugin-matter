@@ -19,7 +19,7 @@ import type { LogSink } from './environment.js';
 import { inMemoryEventMarkStore, type EventMarkStore } from './eventMarks.js';
 import { REEVE_ADMIN_VENDOR_ID, narrowPeerSubscription } from './controllerNode.js';
 import { describeRefusal } from './clusterRefusal.js';
-import { MatterCommandRefusedError, MatterPeerUnknownError } from './errors.js';
+import { MatterCommandRefusedError, MatterPeerUnknownError, MatterSubscriptionNotLiveError } from './errors.js';
 import { attributeElement, eventElement } from './modelElement.js';
 import { holdsNoRoute, toNodeReachabilityPayload, type NodeReachabilityPayload } from './nodeReachability.js';
 import { createReadPayloadCapture, type ReadPayloadCapture } from './readPayloadCapture.js';
@@ -33,6 +33,7 @@ const INTERACTION_MODEL_REVISION = Specification.INTERACTION_MODEL_REVISION;
 const TIMED_INVOKE_BUDGET_MS = 10_000;
 
 const DECOMMISSION_REACH_BUDGET_MS = 10_000;
+const SUBSCRIBE_ESTABLISH_BUDGET_MS = 30_000;
 
 const ADMINISTRATOR_COMMISSIONING = 0x3c;
 const OPEN_COMMISSIONING_WINDOW = 0x00;
@@ -86,6 +87,7 @@ export interface ClusterSubscriptionSinks {
   }) => void;
   readonly onEvent?: (event: ClusterEventReport) => EventDelivery;
   readonly onKeepAlive?: () => void;
+  readonly onReestablished?: (established: { subscriptionId: number; maxIntervalSeconds: number }) => void;
 }
 
 export interface ClusterEventReport {
@@ -187,6 +189,23 @@ export interface MatterControllerOptions {
   readonly onFabricChanged?: () => void | Promise<void>;
   readonly onPeerReleased?: (nodeId: bigint) => void | Promise<void>;
   readonly decommissionReachBudgetMs?: number;
+  readonly subscribeEstablishBudgetMs?: number;
+}
+
+interface LiveSubscription {
+  readonly subscriptionId: number;
+  readonly maxIntervalSeconds: number;
+}
+
+interface SustainedHandle {
+  readonly subscriptionId: number;
+  readonly maxInterval: number;
+  readonly active: {
+    readonly value: boolean;
+    on(observer: (active: boolean) => void): void;
+  };
+  readonly done?: Promise<void>;
+  close(): void;
 }
 
 export class MatterController {
@@ -198,6 +217,7 @@ export class MatterController {
   private readonly onFabricChanged: (() => void | Promise<void>) | undefined;
   private readonly onPeerReleased: ((nodeId: bigint) => void | Promise<void>) | undefined;
   private readonly decommissionReachBudgetMs: number;
+  private readonly subscribeEstablishBudgetMs: number;
   private readonly legacyLitRegistrationAttempted = new Set<bigint>();
   private readonly forwardedEventMark = new Map<bigint, bigint>();
   private readonly withheldEvents = new Map<bigint, Set<bigint>>();
@@ -244,6 +264,7 @@ export class MatterController {
     this.onFabricChanged = options.onFabricChanged;
     this.onPeerReleased = options.onPeerReleased;
     this.decommissionReachBudgetMs = options.decommissionReachBudgetMs ?? DECOMMISSION_REACH_BUDGET_MS;
+    this.subscribeEstablishBudgetMs = options.subscribeEstablishBudgetMs ?? SUBSCRIBE_ESTABLISH_BUDGET_MS;
     this.node.peers.deleted?.on(node => {
       const nodeId = this.#nodeIdOf(node as ClientNode);
       if (nodeId !== undefined) void this.releasePeer(nodeId);
@@ -948,6 +969,7 @@ export class MatterController {
     const attributeRequests = attributePathsFor(endpointId, clusterId, attributeIds);
 
     const subscription = await peer.interaction.subscribe({
+      sustain: true,
       attributeRequests,
       ...(onEvent === undefined
         ? {}
@@ -957,6 +979,9 @@ export class MatterController {
           }),
       isFabricFiltered: true,
       keepSubscriptions: true,
+      ...(onEvent === undefined
+        ? {}
+        : { refreshRequest: (previous: object) => ({ ...previous, eventFilters: [{ eventMin: this.eventFloorFor(nodeId) }] }) }),
       minIntervalFloor: Seconds(minIntervalFloorSeconds),
       maxIntervalCeiling: Seconds(maxIntervalCeilingSeconds),
       ...(onKeepAlive === undefined ? {} : { keepaliveReceived: onKeepAlive }),
@@ -1001,11 +1026,8 @@ export class MatterController {
       },
     } as never);
 
-    const handle = subscription as unknown as {
-      subscriptionId: number;
-      maxInterval: number;
-      close: () => unknown;
-    };
+    const sustained = subscription as unknown as SustainedHandle;
+    const established = await this.#untilLive(sustained, nodeId, sinks.onReestablished);
 
     void this.registerLegacyLitCheckIns(nodeId, peer);
 
@@ -1013,19 +1035,64 @@ export class MatterController {
       nodeId: String(nodeId),
       endpointId,
       clusterId,
-      subscriptionId: handle.subscriptionId,
+      subscriptionId: established.subscriptionId,
       minIntervalFloorSeconds,
       maxIntervalCeilingSeconds,
-      grantedMaxIntervalSeconds: handle.maxInterval,
+      grantedMaxIntervalSeconds: established.maxIntervalSeconds,
     });
 
     return {
-      subscriptionId: handle.subscriptionId,
-      maxIntervalSeconds: Number.isInteger(handle.maxInterval) && handle.maxInterval > 0 ? handle.maxInterval : 0,
+      subscriptionId: established.subscriptionId,
+      maxIntervalSeconds: established.maxIntervalSeconds,
       close: async () => {
-        await handle.close();
+        sustained.close();
+        await sustained.done?.catch(() => undefined);
       },
     };
+  }
+
+  async #untilLive(
+    sustained: SustainedHandle,
+    nodeId: bigint,
+    onReestablished: ClusterSubscriptionSinks['onReestablished'],
+  ): Promise<LiveSubscription> {
+    const liveNow = (): LiveSubscription => ({
+      subscriptionId: sustained.subscriptionId,
+      maxIntervalSeconds:
+        Number.isInteger(sustained.maxInterval) && sustained.maxInterval > 0 ? sustained.maxInterval : 0,
+    });
+    let first = true;
+    let timer: NodeJS.Timeout | undefined;
+    const established = new Promise<LiveSubscription>((resolve, reject) => {
+      const observer = (active: boolean): void => {
+        if (!active) return;
+        const live = liveNow();
+        if (first) {
+          first = false;
+          resolve(live);
+          return;
+        }
+        this.log('info', 'cluster subscription established again after the peer was lost', {
+          nodeId: String(nodeId),
+          subscriptionId: live.subscriptionId,
+          grantedMaxIntervalSeconds: live.maxIntervalSeconds,
+        });
+        onReestablished?.(live);
+      };
+      sustained.active.on(observer);
+      if (sustained.active.value) observer(true);
+      timer = setTimeout(() => reject(new MatterSubscriptionNotLiveError(nodeId, this.subscribeEstablishBudgetMs)), this.subscribeEstablishBudgetMs);
+      timer.unref();
+    });
+    try {
+      return await established;
+    } catch (error) {
+      sustained.close();
+      await sustained.done?.catch(() => undefined);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async invokeCommand(

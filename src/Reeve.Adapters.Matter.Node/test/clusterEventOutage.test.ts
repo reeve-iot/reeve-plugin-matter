@@ -6,6 +6,7 @@ import {
   SubscriptionRegistry,
   createClusterSubscribeHandler,
 } from '../src/session/handlers/clusterSubscribe.js';
+import { fakeSustainedSubscription } from './support/fakeSustainedSubscription.js';
 
 const NODE_ID = 0x1122334455667790n;
 const BOOLEAN_STATE = 0x0045;
@@ -53,7 +54,7 @@ function harness() {
           failNextSubscribe = false;
           throw new Error('injected: the subscribe was refused after the log was replayed');
         }
-        return { subscriptionId: requests.length, maxInterval: 60, close: () => undefined };
+        return fakeSustainedSubscription(requests.length, 60);
       },
     },
   };
