@@ -29,6 +29,7 @@ export interface HandlerResult {
   readonly success: boolean;
   readonly correlationId: string;
   readonly payloadJson?: string;
+  readonly errorCode?: string;
   readonly errorMessage?: string;
 }
 

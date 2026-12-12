@@ -14,8 +14,10 @@ const DEFAULT_PASSCODE = 20202021;
 const PIPE_PATH = '/root/reeve-chip-pipe';
 const KVS_PATH = '/root/reeve-chip-kvs';
 const READY_TIMEOUT_MS = 60_000;
+const STOP_TIMEOUT_MS = 30_000;
 const LOG_TAIL_CHARS = 4_000;
 const ANSI = /\x1b\[[0-9;]*m/g;
+const EVENT_LOOP_LINE = /APP STATUS: Starting event loop/;
 const QR_LINE = /SetupQRCode: \[(MT:[^\]]+)\]/;
 
 export interface ChipDeviceSpec {
@@ -56,7 +58,7 @@ async function freeTcpAndUdpPort(): Promise<number> {
 }
 
 export class ChipDevice {
-  readonly #follower: ChildProcess;
+  #follower: ChildProcess;
   #output = '';
   #exited = false;
   readonly #waiters = new Set<() => void>();
@@ -68,22 +70,31 @@ export class ChipDevice {
     readonly port: number,
     readonly hasPipe: boolean,
   ) {
-    this.#follower = spawn('docker', ['logs', '--follow', container], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.#follower = this.#follow();
+  }
+
+  #follow(since?: string): ChildProcess {
+    const follower = spawn(
+      'docker',
+      ['logs', '--follow', ...(since === undefined ? [] : ['--since', since]), this.container],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
     const append = (chunk: Buffer): void => {
       this.#output += chunk.toString('utf8').replace(ANSI, '');
       this.#notify();
     };
-    this.#follower.stdout!.on('data', append);
-    this.#follower.stderr!.on('data', append);
-    this.#follower.once('error', error => {
+    follower.stdout!.on('data', append);
+    follower.stderr!.on('data', append);
+    follower.once('error', error => {
       this.#output += `\n[harness] could not follow the container log: ${String(error)}\n`;
       this.#exited = true;
       this.#notify();
     });
-    this.#follower.once('close', () => {
+    follower.once('close', () => {
       this.#exited = true;
       this.#notify();
     });
+    return follower;
   }
 
   static async start(spec: ChipDeviceSpec): Promise<ChipDevice> {
@@ -132,10 +143,10 @@ export class ChipDevice {
     return this.#output;
   }
 
-  async waitForLog(pattern: RegExp, what: string, timeoutMs: number): Promise<RegExpExecArray> {
+  async waitForLog(pattern: RegExp, what: string, timeoutMs: number, after = 0): Promise<RegExpExecArray> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const match = pattern.exec(this.#output);
+      const match = pattern.exec(this.#output.slice(after));
       if (match !== null) return match;
       if (this.#exited) {
         throw new Error(`${this.container} stopped before ${what}. Log tail:\n${this.#tail()}`);
@@ -153,6 +164,25 @@ export class ChipDevice {
     await run('docker', [
       'exec', this.container, 'sh', '-c', String.raw`printf '%s\n' "$1" > ${PIPE_PATH}`, 'sh', JSON.stringify(command),
     ]);
+  }
+
+  async stop(): Promise<void> {
+    await run('docker', ['stop', this.container]);
+    const deadline = Date.now() + STOP_TIMEOUT_MS;
+    while (!this.#exited) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error(`the log of ${this.container} did not end after the container stopped`);
+      await this.#nextOutput(remaining);
+    }
+  }
+
+  async start(): Promise<void> {
+    const since = new Date().toISOString();
+    const after = this.#output.length;
+    this.#exited = false;
+    await run('docker', ['start', this.container]);
+    this.#follower = this.#follow(since);
+    await this.waitForLog(EVENT_LOOP_LINE, 'the restarted device to start its event loop', READY_TIMEOUT_MS, after);
   }
 
   async remove(): Promise<void> {
