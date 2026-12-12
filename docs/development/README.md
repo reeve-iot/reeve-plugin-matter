@@ -75,6 +75,17 @@ pinned specification does not define gets the reads only, and the test fails onc
 transitions and LockOperation events, and, through the app pipe, a lock turned by hand, the door position sensor and a
 jammed bolt alarm.
 
+`test/chip/switchAndSmokeEvents.chip.test.ts` drives `chip-all-clusters-app`, started with a General Diagnostics enable key:
+through the app pipe a latching switch, a long press and a double press of a momentary switch and a multi-press of an action
+switch, with the Switch events and CurrentPosition reports in the order the specification gives, and, through TestEventTrigger,
+the Smoke CO Alarm smoke and CO alarms with their events, expressed state and AllClear. `all-devices-app` registers no
+test event trigger for its smoke and CO alarm and offers no switch command but the doorbell press, so those scenarios need
+this app. `test/chip/lifecycle.chip.test.ts` stops an `all-devices-app` container and starts it again with its stored fabric
+(`ChipDevice.stop` and `ChipDevice.start`): the adapter answers `peer_unreachable` and lists the node as not reachable, reads
+work again without recommissioning, and a subscription made again reports a change the device makes. The adapter does not
+re-establish a subscription on its own; the plugin subscribes again, so the suite does too. The first operation after the
+device returns can still fail as unreachable while matter.js reconnects, and the suite waits for the new session.
+
 `test/chip/thermostat.chip.test.ts` drives `thermostat-app`, which has no app pipe and no temperature sensor, so its
 LocalTemperature stays null: system mode and heating setpoint writes inside and outside their limits, SetpointRaiseLower, the
 dead band between the heating and cooling setpoints in Auto, presets and schedules, with the Thermostat events that follow.
