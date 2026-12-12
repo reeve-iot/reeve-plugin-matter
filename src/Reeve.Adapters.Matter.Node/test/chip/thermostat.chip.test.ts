@@ -66,6 +66,7 @@ const SYSTEM_MODE_CHANGE_PREVIOUS = '0';
 const SYSTEM_MODE_CHANGE_CURRENT = '1';
 const SETPOINT_CHANGE_PREVIOUS = '2';
 const SETPOINT_CHANGE_CURRENT = '3';
+const HANDLE_CHANGE_PREVIOUS = '0';
 const HANDLE_CHANGE_CURRENT = '1';
 const PRESET_HANDLE = '0';
 const SCHEDULE_HANDLE = '0';
@@ -253,6 +254,35 @@ describe('the SDK thermostat app, through the adapter handlers', () => {
     const manual = await write(OCCUPIED_HEATING_SETPOINT, await anotherHeatingSetpoint());
     expect(manual.success, manual.errorMessage).toBe(true);
     await rig.waitForFrame(report(ACTIVE_PRESET_HANDLE, null), 'ActivePresetHandle cleared', mark);
+  });
+
+  it('raises an ActivePresetChange event for a setpoint write that leaves the null ActivePresetHandle as it was, an SDK deviation (Thermostat: ActivePresetChange)', async () => {
+    await expectFeatures(FEATURE_PRESETS | FEATURE_EVENTS);
+    if ((await read(ACTIVE_PRESET_HANDLE)) !== null) {
+      const mark = rig.frames.length;
+      const cleared = await write(OCCUPIED_HEATING_SETPOINT, await anotherHeatingSetpoint());
+      expect(cleared.success, cleared.errorMessage).toBe(true);
+      await rig.waitForFrame(report(ACTIVE_PRESET_HANDLE, null), 'ActivePresetHandle cleared', mark);
+    }
+
+    const mark = rig.frames.length;
+    const target = await anotherHeatingSetpoint();
+    const result = await write(OCCUPIED_HEATING_SETPOINT, target);
+    expect(result.success, result.errorMessage).toBe(true);
+    await rig.waitForFrame(report(OCCUPIED_HEATING_SETPOINT, target), `OccupiedHeatingSetpoint ${target}`, mark);
+    const change = eventFields(
+      await rig.waitForFrame(
+        frame =>
+          thermostatEvent(ACTIVE_PRESET_CHANGE)(frame) &&
+          eventFields(frame)[HANDLE_CHANGE_PREVIOUS] === null &&
+          eventFields(frame)[HANDLE_CHANGE_CURRENT] === null,
+        'an ActivePresetChange event from null to null; once the SDK stops raising it, replace this wait with a SystemMode write and an awaited SystemModeChange event, which the device raises after any earlier event, and assert that no such frame precedes it since the mark',
+        mark,
+      ),
+    );
+    expect(change[HANDLE_CHANGE_PREVIOUS]).toBeNull();
+    expect(change[HANDLE_CHANGE_CURRENT]).toBeNull();
+    expect(await read(ACTIVE_PRESET_HANDLE)).toBeNull();
   });
 
   it('refuses a preset handle it does not hold, keeping the active preset (Thermostat: SetActivePresetRequest)', async () => {

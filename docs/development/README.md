@@ -103,7 +103,8 @@ the adapter's own fabric, so no scenario covers it.
 LocalTemperature stays null: system mode and heating setpoint writes inside and outside their limits, SetpointRaiseLower, the
 dead band between the heating and cooling setpoints in Auto, presets and schedules, with the Thermostat events that follow.
 The specification leaves a write that would break the dead band either refused or met by moving the cooling setpoint, so the
-test accepts both and checks the band holds. `test/chip/roboticVacuum.chip.test.ts` drives `chip-rvc-app`: run and clean
+test accepts both and checks the band holds. A setpoint write that leaves the null ActivePresetHandle as it was still raises an ActivePresetChange event from null to null in the pinned SDK, which the
+test records as a deviation; the specification raises the event only when the handle changes. `test/chip/roboticVacuum.chip.test.ts` drives `chip-rvc-app`: run and clean
 mode changes with their ChangeToMode statuses, Pause, Resume and GoHome, and, through the app pipe, a stuck robot, the
 charger and the Service Area progress of a run over two selected areas. The app sends the robot to its charger whenever the
 run mode returns to Idle and refuses a new run until it docks, so each test first settles it on the dock.
