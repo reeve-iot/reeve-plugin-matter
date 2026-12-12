@@ -137,10 +137,10 @@ public sealed class MatterValueDecoderTests
     }
 
     [Fact]
-    public void ATimestampCountsFromTheMatterEpoch()
+    public void ATimestampCountsFromTheUnixEpochTheAdapterDelivers()
     {
-        Shown(Thermostat, 50, "86400").Value.Should().Be("2000-01-02 00:00:00 UTC");
-        Shown(0x0038, 0, "1000000").Value.Should().Be("2000-01-01 00:00:01 UTC");
+        Shown(Thermostat, 50, "946771200").Value.Should().Be("2000-01-02 00:00:00 UTC");
+        Shown(0x0038, 0, "946684801000000").Value.Should().Be("2000-01-01 00:00:01 UTC");
     }
 
     [Fact]

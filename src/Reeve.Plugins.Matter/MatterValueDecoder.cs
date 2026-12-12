@@ -11,7 +11,7 @@ internal static class MatterValueDecoder
 
     public const int MaxTextLength = 200;
 
-    private static readonly DateTime MatterEpoch = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime UnixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public static MatterDisplayRow? Decode(uint clusterId, uint attributeId, string valueJson) =>
         Decode(MatterModelTable.Shared, clusterId, attributeId, valueJson);
@@ -170,7 +170,7 @@ internal static class MatterValueDecoder
         try
         {
             var ticks = checked((long)count * ticksPer);
-            return MatterEpoch.AddTicks(ticks).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
+            return UnixEpoch.AddTicks(ticks).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC";
         }
         catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
         {

@@ -50,6 +50,8 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 ### Fixed
 
+- A timestamp attribute in the node view (an EVSE's ChargingEnabledUntil, a tariff's StartDate) reads as the time it
+  holds, where it was shown thirty years late.
 - A Matter speaker appears as a media player with volume and mute instead of a dimmable light.
 - A command the device does not list in its accepted commands or attributes is refused before it is sent, with the
   command named. An off-only switch, such as a cook surface, was sent `On` and refused it, and a thermostat without a
