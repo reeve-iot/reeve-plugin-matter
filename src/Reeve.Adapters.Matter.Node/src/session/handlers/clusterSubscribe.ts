@@ -430,7 +430,11 @@ function emitEventFrame(
     });
 }
 
-function subscriptionSinks(ctx: SubscribeContext, state: EstablishState): ClusterSubscriptionSinks {
+function subscriptionSinks(
+  ctx: SubscribeContext,
+  state: EstablishState,
+  ticket: { revision: number },
+): ClusterSubscriptionSinks {
   const onReport: ClusterSubscriptionSinks['onReport'] = report => {
     if (state.established === undefined) {
       state.queued.push(() => emitReportFrame(ctx, state, report));
@@ -451,6 +455,11 @@ function subscriptionSinks(ctx: SubscribeContext, state: EstablishState): Cluste
     onReport,
     ...(ctx.request.includeEvents ? { onEvent } : {}),
     onKeepAlive: () => emitKeepAliveFrame(ctx, state),
+    onReestablished: established => {
+      if (state.established === undefined || !ctx.registry.isCurrent(ctx.request.nodeId, ctx.scopeKey, ticket)) return;
+      state.established = { subscriptionId: established.subscriptionId };
+      emitFreshEstablished(ctx, established);
+    },
   };
 }
 
@@ -537,7 +546,7 @@ async function establishSubscribe(
     request.attributeIds,
     request.minIntervalFloorSeconds,
     request.maxIntervalCeilingSeconds,
-    subscriptionSinks(ctx, state),
+    subscriptionSinks(ctx, state, registryTicket),
   );
 
   state.established = subscription;

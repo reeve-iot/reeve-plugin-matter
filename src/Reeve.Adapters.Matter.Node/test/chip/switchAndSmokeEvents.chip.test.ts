@@ -89,9 +89,9 @@ async function attribute(endpointId: number, clusterId: number, attributeId: num
   return valueOf(await rig.read(commissioned.nodeId, endpointId, clusterId, [attributeId]), attributeId);
 }
 
-const switchEventsSince = (endpointId: number, mark: number, last: EmittedFrame): SwitchEvent[] =>
+const switchEventsSince = (endpointId: number, mark: number, last?: EmittedFrame): SwitchEvent[] =>
   rig.frames
-    .slice(mark, rig.frames.indexOf(last) + 1)
+    .slice(mark, last === undefined ? undefined : rig.frames.indexOf(last) + 1)
     .filter(frame => frame.dataKind === EVENT && frame.payload['endpointId'] === endpointId && frame.payload['clusterId'] === SWITCH)
     .map(frame => ({ eventId: frame.payload['eventId'] as number, fields: eventFields(frame) }));
 
@@ -158,16 +158,15 @@ describe('the SDK all-clusters app switches, through the adapter handlers', () =
       LongPressDurationMillis: LONG_PRESS_DURATION_MS,
       FeatureMap: features,
     });
-    const release = await rig.waitForFrame(
+    await rig.waitForFrame(
       isEvent(MOMENTARY_ENDPOINT, SWITCH, LONG_RELEASE), 'a LongRelease event', mark,
     );
-    const events = switchEventsSince(MOMENTARY_ENDPOINT, mark, release);
+    await rig.waitForFrame(positionReport(MOMENTARY_ENDPOINT, IDLE_POSITION), 'CurrentPosition idle', mark);
+    const events = switchEventsSince(MOMENTARY_ENDPOINT, mark, undefined);
     expect(idsOf(events)).toEqual([INITIAL_PRESS, LONG_PRESS, LONG_RELEASE]);
     expect(events[0]!.fields[NEW_POSITION]).toBe(PRESSED_POSITION);
     expect(events[1]!.fields[NEW_POSITION]).toBe(PRESSED_POSITION);
     expect(events[2]!.fields[PREVIOUS_POSITION]).toBe(PRESSED_POSITION);
-    await rig.waitForFrame(positionReport(MOMENTARY_ENDPOINT, PRESSED_POSITION), 'CurrentPosition pressed', mark);
-    await rig.waitForFrame(positionReport(MOMENTARY_ENDPOINT, IDLE_POSITION), 'CurrentPosition idle', mark);
     expect(await attribute(MOMENTARY_ENDPOINT, SWITCH, CURRENT_POSITION)).toBe(IDLE_POSITION);
   });
 

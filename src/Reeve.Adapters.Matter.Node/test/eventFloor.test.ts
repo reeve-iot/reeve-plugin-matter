@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MatterController } from '../src/matter/MatterController.js';
 import type { ClusterEventReport, EventDelivery } from '../src/matter/MatterController.js';
 import type { EventMarkStore } from '../src/matter/eventMarks.js';
+import { fakeSustainedSubscription } from './support/fakeSustainedSubscription.js';
 
 const NODE_ID = 0x1122334455667790n;
 const BOOLEAN_STATE = 0x0045;
@@ -44,7 +45,7 @@ function harness(eventMarks?: EventMarkStore) {
     interaction: {
       subscribe: async (request: SubscribeRequest) => {
         requests.push(request);
-        return { subscriptionId: requests.length, maxInterval: 60, close: () => undefined };
+        return fakeSustainedSubscription(requests.length, 60);
       },
     },
   };

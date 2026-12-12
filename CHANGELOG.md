@@ -19,6 +19,10 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 ### Changed
 
+- The adapter keeps each cluster subscription alive across a device restart or a network loss (a sustained matter.js
+  subscription) and reports a `matterSubscriptionEstablished` frame each time it is live again, so a restarted device
+  delivers alarms and button events again without waiting for the plugin's stale-subscription check. A subscribe to a
+  node that does not answer within 30 s is refused as `peer_unreachable`.
 - The plugin, the adapter's `@reeve-iot/workload-client` and the `Reeve.PluginDev` tool move to Reeve SDK 1.6.0, and
   `minSdkVersion` is 1.6.0.
 - Internal restructuring of the plugin, with no change in behaviour: the state translator reads sensors, lights, smoke and
