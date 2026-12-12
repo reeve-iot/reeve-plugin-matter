@@ -22,6 +22,7 @@ public sealed class MatterClassificationAgreementTests
         MatterClusterMapper.ClusterSwitch,
         MatterClusterMapper.ClusterCameraAvStreamManagement,
         MatterClusterMapper.ClusterRvcRunMode,
+        MatterClusterMapper.ClusterChime,
         MatterClusterMapper.ClusterTemperatureMeasurement,
         MatterClusterMapper.ClusterBooleanState,
     ];
@@ -53,6 +54,9 @@ public sealed class MatterClassificationAgreementTests
         MatterClusterMapper.DeviceTypeWaterValve,
         MatterClusterMapper.DeviceTypeContactSensor,
         MatterClusterMapper.DeviceTypeWaterLeakDetector,
+        MatterClusterMapper.DeviceTypeWaterFreezeDetector,
+        MatterClusterMapper.DeviceTypeRainSensor,
+        MatterClusterMapper.DeviceTypeChime,
     ];
 
     [Fact]

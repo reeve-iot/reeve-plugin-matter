@@ -6,8 +6,21 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a later 1.x.
+
+### Added
+
+- A Rain Sensor (`0x0044`) reports `sensor.rainDetected` and a Water Freeze Detector (`0x0041`) reports
+  `sensor.freezeDetected`, both straight from BooleanState, where they were unknown devices carrying the raw
+  `matter_boolean_state` property.
+- A Chime (`0x0146`, or a Chime cluster `0x0556` on an endpoint without a camera) is a Reeve chime: `play` invokes
+  `PlayChimeSound`, the sound is chosen from its installed sounds and it can be enabled or disabled. It was an empty
+  unknown device.
+
 ### Changed
 
+- The plugin, the adapter's `@reeve-iot/workload-client` and the `Reeve.PluginDev` tool move to Reeve SDK 1.6.0, and
+  `minSdkVersion` is 1.6.0.
 - Internal restructuring of the plugin, with no change in behaviour: the state translator reads sensors, lights, smoke and
   CO alarms, mode lists and camera presets in smaller steps.
 - Internal restructuring of the plugin, with no change in behaviour: the Thread status view, the border router view, the

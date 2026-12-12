@@ -23,8 +23,9 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
 | Camera / FloodlightCamera / SnapshotCamera | `0x0142`,`0x0144`,`0x0145` | Camera, even beside light clusters |
+| Chime | `0x0146` | Chime |
 
-Device types that do not select a class but are read for other reasons: ContactSensor `0x0015` and WaterLeakDetector `0x0043` disambiguate BooleanState, and Aggregator `0x000E` marks a bridge hub, so its children are bridged endpoints.
+Device types that do not select a class but are read for other reasons: ContactSensor `0x0015`, WaterLeakDetector `0x0043`, WaterFreezeDetector `0x0041` and RainSensor `0x0044` disambiguate BooleanState, and Aggregator `0x000E` marks a bridge hub, so its children are bridged endpoints.
 
 A measurement cluster never decides the class of an endpoint that has an alarm or actuator. The device types for smoke/CO alarms, pumps, valves, relays and fans allow temperature, humidity, pressure, flow, power or air-quality measurement on the same endpoint, so the measurement clusters sit at the bottom of the ladder. The alarm and actuator shapes carry no measurement slots, so such a reading is not published, except the humidity beside a Thermostat (`climate.currentHumidity`) and the CO concentration beside a SmokeCoAlarm (`CoPpm`).
 
@@ -36,6 +37,7 @@ Used when no device type matched. A node implementing several mapped clusters re
 |---|---|---|---|
 | CameraAvStreamManagement | `0x0551` | Camera | an endpoint streaming video whose device type is not a camera one, such as a video doorbell |
 | RvcRunMode | `0x0054` | Vacuum | a robot whose device type was not read |
+| Chime | `0x0556` | Chime | a chime whose device type was not read. A chime cluster on a camera endpoint stays part of the Camera. See "Chime `0x0556`" |
 | OnOff + LevelControl + ColorControl | `0x0006`,`0x0008`,`0x0300` | Light (RGB or CT) | XY/HS → RGB, CT → colour temperature. Discovery declares colour and colour temperature from the FeatureMap (HS bit 0, XY bit 3, CT bit 4), or from `ColorMode` `0x0008` when the FeatureMap is absent. Live state publishes by `ColorMode`: 0 hue/saturation, 2 colour temperature, and XY for 1, an absent value or any other |
 | Thermostat | `0x0201` | Climate | current temp, target temp, system mode and, from `ThermostatUserInterfaceConfiguration` `0x0204` on the same endpoint, child lock; `0x0204` alone does not select a class. See "Thermostat `0x0201`" |
 | SmokeCoAlarm | `0x005C` | Smoke/CO detector | see "SmokeCoAlarm" below |
@@ -57,7 +59,7 @@ Used when no device type matched. A node implementing several mapped clusters re
 | SoilMeasurement | `0x0430` | Sensor (soil moisture) | `SoilMoistureMeasuredValue` `0x0001`, percent, nullable |
 | Concentration measurement | `0x040C`,`0x040D`,`0x0413`,`0x0415`,`0x042A`–`0x042F` | Sensor (air quality) | see units below. CO `0x040C` beside a SmokeCoAlarm fills the detector's `CoPpm` instead |
 | AirQuality | `0x005B` | (raw property only) | categorical enum — see "not mapped" below |
-| BooleanState | `0x0045` | Sensor (contact or leak) | ambiguous — resolved by the endpoint's device type; shares one Sensor with any measurement beside it |
+| BooleanState | `0x0045` | Sensor (contact, leak, freeze or rain) | ambiguous — resolved by the endpoint's device type; shares one Sensor with any measurement beside it |
 | PowerSource | `0x002F` | (battery enrichment) | half-percents: `BatPercentRemaining / 2`. See "Battery" below |
 | BridgedDeviceBasicInformation | `0x0039` | (name + reachability enrichment) | present on endpoints behind an Aggregator (`0x000E`); see "Bridged device names". `NodeLabel` `0x0005`, `ProductName` `0x0003` and `Reachable` `0x0011` are read; vendor, model and serial are not |
 
@@ -159,20 +161,32 @@ An endpoint resolves to Camera by device type or by `CameraAvStreamManagement` `
 
 OccupancySensing bit 0 on a camera endpoint reads as `camera.motion`. Volume percent is `(level − min) / (max − min) × 100`. Zoom percent is `(step − 1) / (ZoomMax − 1) × 100`. `NightVision` reads `0` off, `1` on, `2` auto. `TwoWayTalkSupport` reads `0` none, `1` half_duplex, `2` full_duplex. Pan, tilt and zoom are commanded with `MPTZSetPosition` (zoom is field 2) and presets with `MPTZMoveToPreset`.
 
+### Chime `0x0556`
+
+An endpoint resolves to Chime by the Chime device type `0x0146` or, without a camera cluster, by the Chime cluster.
+
+| Canonical | Matter |
+|---|---|
+| `chime.command` `play` | invokes `PlayChimeSound` `0x00` with no fields, so the chime plays its `SelectedChime` |
+| `chime.sound` | the name of the `InstalledChimeSounds` 0 entry whose id is `SelectedChime` 1; writing a name writes that entry's id to `SelectedChime`; a name the chime has not installed refuses the whole command, so nothing is sent |
+| `chime.enabled` | `Enabled` 2, read and written |
+
 ## Bridged device names
 
 A device behind an Aggregator is named from its own BridgedDeviceBasicInformation: `NodeLabel` `0x0005`, else `ProductName` `0x0003`, else the node's name. The cluster numbers its attributes like BasicInformation, so `0x0001` is `VendorName`, which a bridge reports identically for every device it exposes and which is never used as a name. Only `NodeLabel`, `ProductName` and `Reachable` are read from a bridged device. Its vendor, serial number and unique id are ignored: bridged devices are keyed by node and endpoint, and identity comes from the root node. A bridged device whose endpoint number changes is a new device.
 
 The walk records the name in the endpoint's stored interview, and a path with no read of its own (a reconnect re-publishing from the stored interview, or a re-walk whose read timed out) publishes the recorded one. A bridged endpoint with no recorded name makes a reconnect walk the node again so the name is read. The backend takes the name when it first creates the device and never overwrites it, so a user's rename in Reeve sticks, and so does the device's first name.
 
-## Contact versus leak
+## Contact, leak, freeze and rain
 
-BooleanState backs both contact and leak sensors, so it is routed by the endpoint's device type, and the polarity differs:
+BooleanState backs contact, leak, water freeze and rain sensors, so it is routed by the endpoint's device type, and the polarity differs:
 
 | Device type | Canonical field | Polarity |
 |---|---|---|
 | Contact `0x0015` | `ContactOpen` | inverted: `!StateValue` |
 | WaterLeakDetector `0x0043` | `LeakDetected` | pass-through: `StateValue` |
+| WaterFreezeDetector `0x0041` | `FreezeDetected` | pass-through: `StateValue` |
+| RainSensor `0x0044` | `RainDetected` | pass-through: `StateValue` |
 | anything else or unknown | | not mapped, carried as the `matter_boolean_state` named property |
 
 Discovery reads the device type from the node, and the state path cannot see the node, so the plugin caches it per source id at discovery time. A missing entry degrades to the raw property. When BooleanState is the only cluster an endpoint exposes there is no shape to carry the property, so discovery reports an unknown device holding that one property.

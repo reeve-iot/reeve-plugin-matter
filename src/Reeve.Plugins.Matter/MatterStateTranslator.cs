@@ -179,6 +179,8 @@ public static class MatterStateTranslator
                 BuildCamera(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
             MatterClusterMapper.DeviceClass.Vacuum =>
                 BuildVacuum(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel),
+            MatterClusterMapper.DeviceClass.Chime =>
+                BuildChime(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
             MatterClusterMapper.DeviceClass.Light => clusters.Contains(MatterClusterMapper.ClusterOnOff)
                 ? BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
                 : null,
@@ -211,8 +213,7 @@ public static class MatterStateTranslator
         IReadOnlyDictionary<uint, string> snapshot, HashSet<uint> clusters, uint deviceTypeId)
     {
         if (!clusters.Contains(MatterClusterMapper.ClusterBooleanState) ||
-            deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor ||
-            deviceTypeId == MatterClusterMapper.DeviceTypeWaterLeakDetector)
+            MatterClusterMapper.NamesBooleanState(deviceTypeId))
         {
             return null;
         }
@@ -232,6 +233,18 @@ public static class MatterStateTranslator
             percentRaw is { } percent ? percent / 2.0 : null,
             chargeLevelRaw is { } chargeLevel ? (int)chargeLevel >= 1 : null);
     }
+
+    private static ChimeDevice BuildChime(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+        => new(id, sourceId, friendlyName, online, lastUpdateUtc,
+            Command: null,
+            Sound: ReadStructListName(
+                snapshot, MatterClusterMapper.ClusterChime, MatterClusterMapper.ChimeAttrInstalledSounds,
+                ReadNumber(snapshot, MatterClusterMapper.ClusterChime, MatterClusterMapper.ChimeAttrSelectedChime)),
+            Enabled: ReadBool(snapshot, MatterClusterMapper.ClusterChime, MatterClusterMapper.ChimeAttrEnabled),
+            UnmappedProperties: unmapped);
 
     private static VacuumDevice BuildVacuum(
         Guid id, string sourceId, string friendlyName,
@@ -255,6 +268,9 @@ public static class MatterStateTranslator
             CurrentArea = currentAreaId is null ? null : areas.TokenFor(currentAreaId.Value),
         };
     }
+
+    private readonly record struct BooleanStateReading(
+        bool? ContactOpen = null, bool? LeakDetected = null, bool? FreezeDetected = null, bool? RainDetected = null);
 
     private sealed class SensorReader(IReadOnlyDictionary<uint, string> snapshot)
     {
@@ -310,19 +326,22 @@ public static class MatterStateTranslator
             return raw is { } ordinal && (int)ordinal is >= 1 and <= 6 ? (int)ordinal : null;
         }
 
-        public (bool? ContactOpen, bool? LeakDetected) BooleanState(uint deviceTypeId)
+        public BooleanStateReading BooleanState(uint deviceTypeId)
         {
-            if (deviceTypeId is not (MatterClusterMapper.DeviceTypeContactSensor
-                    or MatterClusterMapper.DeviceTypeWaterLeakDetector)
+            if (!MatterClusterMapper.NamesBooleanState(deviceTypeId)
                 || !Has(MatterClusterMapper.ClusterBooleanState))
             {
-                return (null, null);
+                return default;
             }
 
             var raw = ReadBool(snapshot, MatterClusterMapper.ClusterBooleanState, AttrBooleanStateValue);
-            return deviceTypeId == MatterClusterMapper.DeviceTypeContactSensor
-                ? (raw is { } open ? !open : null, null)
-                : (null, raw);
+            return deviceTypeId switch
+            {
+                MatterClusterMapper.DeviceTypeContactSensor => new BooleanStateReading(ContactOpen: raw is { } closed ? !closed : null),
+                MatterClusterMapper.DeviceTypeWaterLeakDetector => new BooleanStateReading(LeakDetected: raw),
+                MatterClusterMapper.DeviceTypeWaterFreezeDetector => new BooleanStateReading(FreezeDetected: raw),
+                _ => new BooleanStateReading(RainDetected: raw),
+            };
         }
 
         private (double? Value, int? Unit) ReadConcentrationRaw(uint clusterId)
@@ -365,7 +384,7 @@ public static class MatterStateTranslator
         var soilMoisture = reader.Number(MatterClusterMapper.ClusterSoilMeasurement, AttrSoilMoistureMeasuredValue);
         var energy = reader.CumulativeEnergy();
         var airQualityEnumOrdinal = reader.AirQualityOrdinal();
-        var (contactOpen, leakDetected) = reader.BooleanState(deviceTypeId);
+        var booleanState = reader.BooleanState(deviceTypeId);
 
         if (!reader.AnyCluster) return null;
 
@@ -374,8 +393,8 @@ public static class MatterStateTranslator
             : unmapped;
 
         return new SensorDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
-            ContactOpen:      contactOpen,
-            LeakDetected:     leakDetected,
+            ContactOpen:      booleanState.ContactOpen,
+            LeakDetected:     booleanState.LeakDetected,
             Temperature:      temperature,
             Humidity:         humidity,
             OccupancyDetected: occupancy,
@@ -402,6 +421,8 @@ public static class MatterStateTranslator
             NitrogenDioxide = nitrogenDioxide,
             Ozone           = ozone,
             Radon           = radon,
+            FreezeDetected  = booleanState.FreezeDetected,
+            RainDetected    = booleanState.RainDetected,
         };
     }
 
