@@ -1,4 +1,7 @@
+import { rm } from 'node:fs/promises';
+
 import { Environment, type ServerNode } from '@matter/main';
+import { DclBehavior } from '@matter/node/behaviors/system/dcl';
 import { SessionProtocol } from '@reeve-iot/workload-client';
 
 import { MatterController } from '../../src/matter/MatterController.js';
@@ -100,10 +103,15 @@ export class AdapterRig {
   static async start(teardown: Closeable[], options: RigOptions = {}): Promise<AdapterRig> {
     const acceptsInboundSessions = options.acceptsInboundSessions ?? false;
     const environment = new Environment('chip-rig', Environment.default);
-    environment.vars.set('storage.path', `/tmp/reeve-matter-test/${process.pid}-${Date.now()}/controller`);
+    const storageRoot = `/tmp/reeve-matter-test/${process.pid}-${Date.now()}`;
+    environment.vars.set('storage.path', `${storageRoot}/controller`);
+    teardown.push({ what: 'the controller storage', close: () => rm(storageRoot, { recursive: true, force: true }) });
     const node = await createControllerNode({ environment, port: 0, acceptsInboundSessions, log: () => {} });
     const registry = new SubscriptionRegistry();
     const controller = new MatterController({ node, log: () => {}, attestationMode: 'test' });
+    if (options.otaProvider === true) {
+      node.behaviors.require(DclBehavior, { offline: true });
+    }
     const ota = options.otaProvider === true
       ? await installOtaProvider({ node, checkPolicy: 'automatic', log: () => {} })
       : undefined;

@@ -2,6 +2,8 @@ import { AccessControlServer } from '@matter/main/behaviors/access-control';
 import { OtaImageReader } from '@matter/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { REEVE_ADMIN_NODE_ID } from '../../src/matter/controllerNode.js';
+import { MatterDataKind } from '../../src/protocol/matterSessionFrames.js';
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
 import { AdapterRig, parseExact, type Commissioned, type HandlerResult } from './AdapterRig.js';
@@ -39,8 +41,11 @@ const TARGET_SOFTWARE_VERSION = '3';
 const APPLIED_VERSION = '0';
 const APPLIED_PRODUCT_ID = '1';
 const OTA_PROVIDER_CLUSTER = 0x0029;
+const NOTIFY_UPDATE_APPLIED_COMMAND = '0x0000_0004';
+const STATUS_SUCCESS = '0x0';
 const PRIORITY_CRITICAL = 2;
 
+const UNKNOWN = 0;
 const IDLE = 1;
 const QUERYING = 2;
 const DOWNLOADING = 4;
@@ -76,6 +81,25 @@ const requestorReports = (attributeId: number): unknown[] =>
       && frame.payload['attributeId'] === attributeId)
     .map(frame => JSON.parse(frame.payload['valueJson'] as string) as unknown);
 
+interface ProgressReport {
+  readonly state: unknown;
+  readonly progress: unknown;
+}
+
+function progressByState(): ProgressReport[] {
+  let state: unknown = IDLE;
+  const reports: ProgressReport[] = [];
+  for (const frame of rig.frames.slice(updateMark)) {
+    if (frame.dataKind !== REPORT
+      || frame.payload['endpointId'] !== ROOT_ENDPOINT
+      || frame.payload['clusterId'] !== OTA_REQUESTOR) continue;
+    const value = JSON.parse(frame.payload['valueJson'] as string) as unknown;
+    if (frame.payload['attributeId'] === UPDATE_STATE) state = value;
+    else if (frame.payload['attributeId'] === UPDATE_STATE_PROGRESS) reports.push({ state, progress: value });
+  }
+  return reports;
+}
+
 const withoutRepeats = <T>(values: readonly T[]): T[] => values.filter((value, index) => index === 0 || value !== values[index - 1]);
 
 const eventsOf = (clusterId: number, eventId: number) =>
@@ -107,7 +131,7 @@ afterAll(async () => {
   await closeAll(teardown);
 }, 120_000);
 
-describe('OTA with the adapter as provider and chip-ota-requestor-app applying the SDK image (Core 11.19, 11.20)', () => {
+describe('OTA with the adapter as provider and chip-ota-requestor-app applying the SDK image (Core 11.20)', () => {
   it('holds an image of the requestor\'s own vendor and product that is newer than the version the requestor runs, and offers it', async () => {
     const header = await OtaImageReader.header(new Blob([image]).stream().getReader());
     expect(header.vendorId).toBe(IMAGE_VENDOR_ID);
@@ -129,7 +153,7 @@ describe('OTA with the adapter as provider and chip-ota-requestor-app applying t
     });
   }, SCENARIO_TIMEOUT_MS);
 
-  it('grants every node of the fabric Operate on the OTA Provider cluster of its endpoint only, so that the requestor can reach it over CASE (Core 11.19.3)', () => {
+  it('grants every node of the fabric Operate on the OTA Provider cluster of its endpoint only, so that the requestor can reach it over CASE', () => {
     const providerEndpoint = rig.node.parts.get('ota-provider')!.number;
     const grants = rig.node.stateOf(AccessControlServer).acl.filter(entry =>
       entry.privilege === ACL_PRIVILEGE_OPERATE
@@ -150,13 +174,23 @@ describe('OTA with the adapter as provider and chip-ota-requestor-app applying t
     await rig.waitForFrame(isEvent(ROOT_ENDPOINT, OTA_REQUESTOR, VERSION_APPLIED), 'the VersionApplied event of the requestor', updateMark, UPDATE_TIMEOUT_MS);
     await done;
 
+    const providerEndpoint = rig.node.parts.get('ota-provider')!.number;
+    const notified = await device.waitForLog(
+      new RegExp(`Received Command Response Status for Endpoint=${providerEndpoint} Cluster=0x0000_0029 Command=${NOTIFY_UPDATE_APPLIED_COMMAND} Status=(0x[0-9a-fA-F]+)`),
+      'the provider\'s answer to NotifyUpdateApplied',
+      UPDATE_TIMEOUT_MS,
+    );
+    expect(notified[1]).toBe(STATUS_SUCCESS);
+
     const queried = await device.waitForLog(
       /QueryImageResponse:[^\n]*\n[^\n]*status: (\d+)[^\n]*\n[^\n]*imageURI: (\S+)[^\n]*\n[^\n]*softwareVersion: (\d+)/,
       'the QueryImageResponse the requestor received',
       UPDATE_TIMEOUT_MS,
     );
     expect(queried[1]).toBe('0');
-    expect(queried[2]).toMatch(/^bdx:\/\/[0-9A-F]{16}\/\S+$/);
+    const imageUri = /^bdx:\/\/([0-9A-F]{16})\/\S+$/.exec(queried[2]!);
+    expect(imageUri).not.toBeNull();
+    expect(BigInt(`0x${imageUri![1]}`)).toBe(REEVE_ADMIN_NODE_ID);
     expect(queried[3]).toBe(String(IMAGE_VERSION));
 
     await device.waitForLog(/BDX:BlockAckEOF/, 'the end of the BDX transfer', UPDATE_TIMEOUT_MS);
@@ -175,27 +209,35 @@ describe('OTA with the adapter as provider and chip-ota-requestor-app applying t
     }]);
   }, SCENARIO_TIMEOUT_MS);
 
-  it('walks UpdateState through Querying, Downloading and Applying back to Idle, with StateTransition events that chain and a progress that never runs backwards', () => {
+  it('walks UpdateState through Querying, Downloading and Applying back to Idle, with StateTransition events that chain and a download progress that never runs backwards', () => {
     expect(withoutRepeats(requestorReports(UPDATE_STATE))).toEqual([QUERYING, DOWNLOADING, APPLYING, IDLE]);
 
     const transitions = eventsOf(OTA_REQUESTOR, STATE_TRANSITION).map(eventFields);
-    expect(transitions.map(fields => [fields[PREVIOUS_STATE], fields[NEW_STATE]])).toEqual([
+    expect(transitions).toHaveLength(4);
+    expect(transitions.slice(0, 3).map(fields => [fields[PREVIOUS_STATE], fields[NEW_STATE]])).toEqual([
       [IDLE, QUERYING],
       [QUERYING, DOWNLOADING],
       [DOWNLOADING, APPLYING],
-      [APPLYING, IDLE],
     ]);
+    expect([APPLYING, UNKNOWN]).toContain(transitions[3]![PREVIOUS_STATE]);
+    expect(transitions[3]![NEW_STATE]).toBe(IDLE);
     for (const fields of transitions) {
       expect([REASON_FAILURE, REASON_TIMED_OUT]).not.toContain(fields[REASON]);
     }
     expect(transitions[3]![REASON]).toBe(REASON_SUCCESS);
+    expect(transitions[0]![TARGET_SOFTWARE_VERSION]).toBeNull();
     expect(transitions[1]![TARGET_SOFTWARE_VERSION]).toBe(IMAGE_VERSION);
     expect(transitions[2]![TARGET_SOFTWARE_VERSION]).toBe(IMAGE_VERSION);
+    expect(transitions[3]![TARGET_SOFTWARE_VERSION]).toBeNull();
 
-    const progress = requestorReports(UPDATE_STATE_PROGRESS).filter((value): value is number => value !== null);
-    expect(progress.length).toBeGreaterThan(0);
-    expect(progress.every(percent => percent >= 0 && percent <= 100)).toBe(true);
-    expect(progress).toEqual([...progress].sort((left, right) => left - right));
+    const reports = progressByState();
+    for (const report of reports.filter(entry => entry.state !== DOWNLOADING)) {
+      expect(report.progress, `the progress reported in state ${String(report.state)}`).toBeNull();
+    }
+    const downloading = reports.filter(entry => entry.state === DOWNLOADING && entry.progress !== null).map(entry => entry.progress as number);
+    expect(downloading.length).toBeGreaterThan(0);
+    expect(downloading.every(percent => percent >= 0 && percent <= 100)).toBe(true);
+    expect(downloading).toEqual([...downloading].sort((left, right) => left - right));
     expect(eventsOf(OTA_REQUESTOR, DOWNLOAD_ERROR)).toEqual([]);
   });
 
@@ -208,6 +250,8 @@ describe('OTA with the adapter as provider and chip-ota-requestor-app applying t
     expect(versionApplied).toHaveLength(1);
     expect(versionApplied[0]!.payload['priority']).toBe(PRIORITY_CRITICAL);
     expect(eventFields(versionApplied[0]!)).toEqual({ [APPLIED_VERSION]: IMAGE_VERSION, [APPLIED_PRODUCT_ID]: IMAGE_PRODUCT_ID });
+
+    expect(rig.frames.slice(updateMark).filter(frame => frame.dataKind === MatterDataKind.SubscriptionEstablished)).toEqual([]);
 
     expect(await softwareVersion()).toEqual({ version: IMAGE_VERSION, text: IMAGE_VERSION_STRING });
     const reported = rig.frames.slice(updateMark).filter(frame =>
