@@ -146,6 +146,17 @@ candidates arriving at the controller's WebRTC requestor endpoint, trickled cand
 viewer is a WebRTC peer in the test process (`werift`) that receives the H264 and Opus packets, so the suite proves
 media arrives, not only that signalling completes. The viewer uses no STUN server, so only host candidates are
 exchanged. Commissioning and streaming take seconds, under emulation too.
+`test/chip/ota.chip.test.ts` runs the adapter as OTA Provider against `chip-ota-requestor-app`, started with the vendor and product
+id of the image the container ships (`/root/apps/ota-requestor-app.ota`, software version 2, which is the requestor binary itself)
+and `--autoApplyImage`. The rig installs the production provider (`installOtaProvider`) and puts the image in its store as a
+ledger download would (mode `prod`); a `local` image is listed by `matter.ota.check` but never answered by QueryImage unless test
+images are allowed, and nothing in the adapter writes one. The suite then goes through the plugin's own commands: `matter.ota.check`,
+`matter.ota.start` (which announces the provider to the requestor), `matter.ota.status`. It checks the ACL entry that lets the
+requestor reach the provider, QueryImageResponse with a `bdx://` URI, the whole image over BDX, ApplyUpdateResponse Proceed,
+the requestor's UpdateState, UpdateStateProgress, StateTransition and VersionApplied reports through the adapter's subscription,
+the restart into the new image (the app `exec`s the downloaded binary inside the same container and keeps its KVS, so the node
+stays commissioned and resumes its subscription), NotifyUpdateApplied reaching the provider and SoftwareVersion 2. The download
+takes about ten seconds under emulation.
 
 `MATTER_CHIP_CAPTURE_DIR=<directory> npm run test:chip` writes one file per suite into `<directory>`. Each entry is the root
 endpoint or a device (an endpoint and its descendants): every cluster read, and every subscription report and event the run
