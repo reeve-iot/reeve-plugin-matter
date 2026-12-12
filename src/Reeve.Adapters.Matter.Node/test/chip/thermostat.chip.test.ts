@@ -272,8 +272,11 @@ describe('the SDK thermostat app, through the adapter handlers', () => {
     await rig.waitForFrame(report(OCCUPIED_HEATING_SETPOINT, target), `OccupiedHeatingSetpoint ${target}`, mark);
     const change = eventFields(
       await rig.waitForFrame(
-        thermostatEvent(ACTIVE_PRESET_CHANGE),
-        'an ActivePresetChange event without a change of ActivePresetHandle; the SDK no longer raises it, so assert that none follows the setpoint report',
+        frame =>
+          thermostatEvent(ACTIVE_PRESET_CHANGE)(frame) &&
+          eventFields(frame)[HANDLE_CHANGE_PREVIOUS] === null &&
+          eventFields(frame)[HANDLE_CHANGE_CURRENT] === null,
+        'an ActivePresetChange event from null to null; once the SDK stops raising it, replace this wait with a SystemMode write and an awaited SystemModeChange event, which the device raises after any earlier event, and assert that no such frame precedes it since the mark',
         mark,
       ),
     );

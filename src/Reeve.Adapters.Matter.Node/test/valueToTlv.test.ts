@@ -216,3 +216,23 @@ describe('error identity, which is what the handlers classify on', () => {
     expect(thrown?.name).toBe('MatterUnmodelledBitsError');
   });
 });
+
+describe('epoch values, which the adapter delivers as Unix time', () => {
+  const THERMOSTAT = 0x0201;
+  const SETPOINT_HOLD_EXPIRY_TIMESTAMP = 0x0052;
+  const TIME_SYNCHRONIZATION = 0x38;
+  const UTC_TIME = 0x0000;
+  const UNIX_AT_MATTER_EPOCH = 946684800;
+
+  it('reads epoch-s wire value 0 as the Matter epoch in Unix seconds', () => {
+    const { schema } = schemaForAttribute(THERMOSTAT, SETPOINT_HOLD_EXPIRY_TIMESTAMP);
+    const wireZero = Uint8Array.of(0x04, 0x00);
+    expect(schema.decode(wireZero)).toBe(UNIX_AT_MATTER_EPOCH);
+  });
+
+  it('reads epoch-us wire value 0 as the Matter epoch in Unix microseconds', () => {
+    const { schema } = schemaForAttribute(TIME_SYNCHRONIZATION, UTC_TIME);
+    const wireZero = Uint8Array.of(0x07, 0, 0, 0, 0, 0, 0, 0, 0);
+    expect(Number(schema.decode(wireZero))).toBe(UNIX_AT_MATTER_EPOCH * 1_000_000);
+  });
+});
