@@ -93,9 +93,9 @@ same image in its own container on the host network with its own storage directo
 (publishing disabled) in that container, because `chip-tool` resolves devices through Avahi. The adapter opens an enhanced
 commissioning window on an `all-devices-app` plug-in unit; the suite waits for the AdministratorCommissioning WindowStatus
 report, pairs `chip-tool` with the manual code, and waits for the report that the window closed again. A toggle from `chip-tool`
-reaches the adapter as an OnOff report. An unfiltered read of OperationalCredentials lists both fabrics in full (no field of the
+reaches the adapter as an OnOff report. The scenario is one ordered test, as each step needs the one before. `ChipTool` bounds every command with `timeout` inside the container, so a timed-out `chip-tool` does not keep running. An unfiltered read of OperationalCredentials lists both fabrics in full (no field of the
 fabric descriptor is fabric-sensitive in the specification), while a fabric-filtered read by `chip-tool` lists one. The adapter then
-sends RemoveFabric for the second fabric: CommissionedFabrics drops to one, `chip-tool` is refused with `No shared trusted root`,
+sends RemoveFabric for the second fabric, whose NOCResponse carries StatusCode OK and the removed FabricIndex: CommissionedFabrics drops to one, `chip-tool` is refused with `No shared trusted root`,
 and the adapter still receives reports. The adapter has no defined behaviour for the reverse case, another administrator removing
 the adapter's own fabric, so no scenario covers it.
 

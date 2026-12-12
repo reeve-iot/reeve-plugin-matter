@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeAll, type Closeable } from '../e2e/teardown.js';
 
-import { AdapterRig, type Commissioned } from './AdapterRig.js';
+import { AdapterRig, parseExact, type Commissioned } from './AdapterRig.js';
 import { ChipDevice } from './ChipDevice.js';
 import { ChipTool, ChipToolFailure } from './ChipTool.js';
 import { valueOf } from './nodeModel.js';
@@ -24,6 +24,9 @@ const COMMISSIONED_FABRICS = 0x0003;
 const CURRENT_FABRIC_INDEX = 0x0005;
 const REMOVE_FABRIC = 0x0a;
 const FABRIC_INDEX_FIELD = '0';
+const NOC_STATUS_CODE = '0';
+const NOC_FABRIC_INDEX = '1';
+const NOC_STATUS_OK = 0;
 const FABRIC_DESCRIPTOR_VENDOR_ID = '2';
 const FABRIC_DESCRIPTOR_FABRIC_INDEX = '254';
 const FABRIC_DESCRIPTOR_NODE_ID = '4';
@@ -40,7 +43,6 @@ let rig: AdapterRig;
 let chipTool: ChipTool;
 let commissioned: Commissioned;
 let adapterFabricIndex: number;
-let secondFabricIndex: number;
 
 type Frame = { dataKind: string; payload: Readonly<Record<string, unknown>> };
 
@@ -97,93 +99,101 @@ afterAll(async () => {
   await closeAll(teardown);
 }, 120_000);
 
+async function openWindowAndPairSecondAdministrator(): Promise<void> {
+  expect(await windowStatus()).toBe(WINDOW_NOT_OPEN);
+
+  const mark = rig.frames.length;
+  const opened = await rig.openCommissioningWindow(commissioned.nodeId, WINDOW_SECONDS);
+  expect(opened.success, opened.errorMessage).toBe(true);
+  await rig.waitForFrame(
+    report(ADMINISTRATOR_COMMISSIONING, WINDOW_STATUS, ENHANCED_WINDOW_OPEN),
+    'the report of the commissioning window opening',
+    mark,
+  );
+  const admin = await rootRead(ADMINISTRATOR_COMMISSIONING, [WINDOW_STATUS, ADMIN_FABRIC_INDEX, ADMIN_VENDOR_ID]);
+  expect(valueOf(admin, WINDOW_STATUS)).toBe(ENHANCED_WINDOW_OPEN);
+  expect(valueOf(admin, ADMIN_FABRIC_INDEX)).toBe(adapterFabricIndex);
+  const own = (await fabricDescriptors()).find(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX] === adapterFabricIndex);
+  expect(valueOf(admin, ADMIN_VENDOR_ID)).toBe(own![FABRIC_DESCRIPTOR_VENDOR_ID]);
+
+  const { manualCode } = JSON.parse(opened.payloadJson!) as { manualCode: string };
+  const closed = rig.frames.length;
+  await chipTool.pairCode(SECOND_ADMIN_NODE_ID, manualCode);
+
+  await rig.waitForFrame(
+    report(ADMINISTRATOR_COMMISSIONING, WINDOW_STATUS, WINDOW_NOT_OPEN),
+    'the report of the commissioning window closing after the commissioning',
+    closed,
+  );
+  const after = await rootRead(ADMINISTRATOR_COMMISSIONING, [WINDOW_STATUS, ADMIN_FABRIC_INDEX, ADMIN_VENDOR_ID]);
+  expect(valueOf(after, WINDOW_STATUS)).toBe(WINDOW_NOT_OPEN);
+  expect(valueOf(after, ADMIN_FABRIC_INDEX)).toBeNull();
+  expect(valueOf(after, ADMIN_VENDOR_ID)).toBeNull();
+}
+
+async function expectToggleFromSecondAdministratorReported(): Promise<void> {
+  const before = await onOff();
+  const mark = rig.frames.length;
+  await chipTool.run(['onoff', 'toggle', String(SECOND_ADMIN_NODE_ID), String(PLUG_ENDPOINT)]);
+  await rig.waitForFrame(report(ON_OFF, ON_OFF_ATTRIBUTE, !before), `the report of OnOff ${!before}`, mark, ADMIN_TIMEOUT_MS);
+  expect(await onOff()).toBe(!before);
+}
+
+async function expectBothFabricsListedInFull(): Promise<number> {
+  const counters = await rootRead(OPERATIONAL_CREDENTIALS, [SUPPORTED_FABRICS, COMMISSIONED_FABRICS]);
+  expect(valueOf(counters, COMMISSIONED_FABRICS)).toBe(2);
+  expect(valueOf(counters, SUPPORTED_FABRICS) as number).toBeGreaterThanOrEqual(2);
+
+  const secondFabricIndex = chipToolValue(
+    await chipTool.run(['operationalcredentials', 'read', 'current-fabric-index', String(SECOND_ADMIN_NODE_ID), String(ROOT_ENDPOINT)]),
+    'CurrentFabricIndex',
+  );
+  expect(secondFabricIndex).not.toBe(adapterFabricIndex);
+
+  const descriptors = await fabricDescriptors();
+  expect(descriptors.map(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX]).sort()).toEqual([adapterFabricIndex, secondFabricIndex].sort());
+  const other = descriptors.find(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX] === secondFabricIndex)!;
+  expect(Object.keys(other)).toEqual(expect.arrayContaining(FABRIC_DESCRIPTOR_FIELDS));
+  expect(BigInt(other[FABRIC_DESCRIPTOR_NODE_ID] as bigint | number)).toBe(BigInt(SECOND_ADMIN_NODE_ID));
+  const own = descriptors.find(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX] === adapterFabricIndex)!;
+  expect(BigInt(own[FABRIC_DESCRIPTOR_NODE_ID] as bigint | number)).toBe(commissioned.nodeId);
+
+  const filtered = await chipTool.run(['operationalcredentials', 'read', 'fabrics', String(SECOND_ADMIN_NODE_ID), String(ROOT_ENDPOINT)]);
+  expect(chipToolValue(filtered, 'Fabrics', ' entries')).toBe(1);
+  return secondFabricIndex;
+}
+
+async function removeSecondAdministratorFabric(secondFabricIndex: number): Promise<void> {
+  const removed = await rig.invoke(commissioned.nodeId, ROOT_ENDPOINT, OPERATIONAL_CREDENTIALS, REMOVE_FABRIC, {
+    [FABRIC_INDEX_FIELD]: secondFabricIndex,
+  });
+  expect(removed.success, removed.errorMessage).toBe(true);
+  const { responseJson } = parseExact(removed.payloadJson!) as { responseJson: string };
+  const response = parseExact(responseJson) as Record<string, unknown>;
+  expect(response[NOC_STATUS_CODE]).toBe(NOC_STATUS_OK);
+  expect(response[NOC_FABRIC_INDEX]).toBe(secondFabricIndex);
+
+  expect(await commissionedFabrics()).toBe(1);
+  expect((await fabricDescriptors()).map(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX])).toEqual([adapterFabricIndex]);
+
+  const refused = await chipTool
+    .run(['onoff', 'toggle', String(SECOND_ADMIN_NODE_ID), String(PLUG_ENDPOINT), '--timeout', '20'], REFUSED_COMMAND_TIMEOUT_MS)
+    .then(() => undefined, (error: unknown) => error);
+  expect(refused).toBeInstanceOf(ChipToolFailure);
+  expect((refused as ChipToolFailure).output).toContain('No shared trusted root');
+
+  const before = await onOff();
+  const mark = rig.frames.length;
+  await device.pipe({ Name: 'SetOnOff', EndpointId: PLUG_ENDPOINT, OnOff: !before });
+  await rig.waitForFrame(report(ON_OFF, ON_OFF_ATTRIBUTE, !before), `the report of OnOff ${!before}`, mark);
+  expect(await onOff()).toBe(!before);
+}
+
 describe('a second administrator commissioned through the adapter\'s enhanced commissioning window', () => {
-  it('opens an enhanced window for the adapter\'s fabric, which closes once the second administrator has commissioned', async () => {
-    expect(await windowStatus()).toBe(WINDOW_NOT_OPEN);
-
-    const mark = rig.frames.length;
-    const opened = await rig.openCommissioningWindow(commissioned.nodeId, WINDOW_SECONDS);
-    expect(opened.success, opened.errorMessage).toBe(true);
-    await rig.waitForFrame(
-      report(ADMINISTRATOR_COMMISSIONING, WINDOW_STATUS, ENHANCED_WINDOW_OPEN),
-      'the report of the commissioning window opening',
-      mark,
-    );
-    const admin = await rootRead(ADMINISTRATOR_COMMISSIONING, [WINDOW_STATUS, ADMIN_FABRIC_INDEX, ADMIN_VENDOR_ID]);
-    expect(valueOf(admin, WINDOW_STATUS)).toBe(ENHANCED_WINDOW_OPEN);
-    expect(valueOf(admin, ADMIN_FABRIC_INDEX)).toBe(adapterFabricIndex);
-    const own = (await fabricDescriptors()).find(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX] === adapterFabricIndex);
-    expect(valueOf(admin, ADMIN_VENDOR_ID)).toBe(own![FABRIC_DESCRIPTOR_VENDOR_ID]);
-
-    const { manualCode } = JSON.parse(opened.payloadJson!) as { manualCode: string };
-    const closed = rig.frames.length;
-    await chipTool.pairCode(SECOND_ADMIN_NODE_ID, manualCode);
-
-    await rig.waitForFrame(
-      report(ADMINISTRATOR_COMMISSIONING, WINDOW_STATUS, WINDOW_NOT_OPEN),
-      'the report of the commissioning window closing after the commissioning',
-      closed,
-    );
-    const after = await rootRead(ADMINISTRATOR_COMMISSIONING, [WINDOW_STATUS, ADMIN_FABRIC_INDEX]);
-    expect(valueOf(after, WINDOW_STATUS)).toBe(WINDOW_NOT_OPEN);
-    expect(valueOf(after, ADMIN_FABRIC_INDEX)).toBeNull();
-  }, SCENARIO_TIMEOUT_MS);
-
-  it('shows the adapter a toggle sent by the second administrator as a report', async () => {
-    const before = await onOff();
-    const mark = rig.frames.length;
-    await chipTool.run(['onoff', 'toggle', String(SECOND_ADMIN_NODE_ID), String(PLUG_ENDPOINT)]);
-    await rig.waitForFrame(report(ON_OFF, ON_OFF_ATTRIBUTE, !before), `the report of OnOff ${!before}`, mark, ADMIN_TIMEOUT_MS);
-    expect(await onOff()).toBe(!before);
-  }, SCENARIO_TIMEOUT_MS);
-});
-
-describe('the fabric list of the device, read without fabric filtering', () => {
-  it('lists both fabrics with every field of the second administrator\'s fabric, while a fabric-filtered read lists only one', async () => {
-    const counters = await rootRead(OPERATIONAL_CREDENTIALS, [SUPPORTED_FABRICS, COMMISSIONED_FABRICS]);
-    expect(valueOf(counters, COMMISSIONED_FABRICS)).toBe(2);
-    expect(valueOf(counters, SUPPORTED_FABRICS) as number).toBeGreaterThanOrEqual(2);
-
-    const second = chipToolValue(
-      await chipTool.run(['operationalcredentials', 'read', 'current-fabric-index', String(SECOND_ADMIN_NODE_ID), String(ROOT_ENDPOINT)]),
-      'CurrentFabricIndex',
-    );
-    secondFabricIndex = second;
-    expect(secondFabricIndex).not.toBe(adapterFabricIndex);
-
-    const descriptors = await fabricDescriptors();
-    expect(descriptors.map(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX]).sort()).toEqual([adapterFabricIndex, secondFabricIndex].sort());
-    const other = descriptors.find(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX] === secondFabricIndex)!;
-    expect(Object.keys(other)).toEqual(expect.arrayContaining(FABRIC_DESCRIPTOR_FIELDS));
-    expect(Number(other[FABRIC_DESCRIPTOR_NODE_ID])).toBe(SECOND_ADMIN_NODE_ID);
-    const own = descriptors.find(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX] === adapterFabricIndex)!;
-    expect(own[FABRIC_DESCRIPTOR_NODE_ID]).not.toEqual(other[FABRIC_DESCRIPTOR_NODE_ID]);
-
-    const filtered = await chipTool.run(['operationalcredentials', 'read', 'fabrics', String(SECOND_ADMIN_NODE_ID), String(ROOT_ENDPOINT)]);
-    expect(chipToolValue(filtered, 'Fabrics', ' entries')).toBe(1);
-  }, SCENARIO_TIMEOUT_MS);
-});
-
-describe('the adapter removing the second administrator\'s fabric', () => {
-  it('drops CommissionedFabrics to one, keeps the adapter working and leaves chip-tool unable to operate the device', async () => {
-    const removed = await rig.invoke(commissioned.nodeId, ROOT_ENDPOINT, OPERATIONAL_CREDENTIALS, REMOVE_FABRIC, {
-      [FABRIC_INDEX_FIELD]: secondFabricIndex,
-    });
-    expect(removed.success, removed.errorMessage).toBe(true);
-
-    expect(await commissionedFabrics()).toBe(1);
-    expect((await fabricDescriptors()).map(entry => entry[FABRIC_DESCRIPTOR_FABRIC_INDEX])).toEqual([adapterFabricIndex]);
-
-    const refused = await chipTool
-      .run(['onoff', 'toggle', String(SECOND_ADMIN_NODE_ID), String(PLUG_ENDPOINT), '--timeout', '20'], REFUSED_COMMAND_TIMEOUT_MS)
-      .then(() => undefined, (error: unknown) => error);
-    expect(refused).toBeInstanceOf(ChipToolFailure);
-    expect((refused as ChipToolFailure).output).toContain('No shared trusted root');
-
-    const before = await onOff();
-    const mark = rig.frames.length;
-    await device.pipe({ Name: 'SetOnOff', EndpointId: PLUG_ENDPOINT, OnOff: !before });
-    await rig.waitForFrame(report(ON_OFF, ON_OFF_ATTRIBUTE, !before), `the report of OnOff ${!before}`, mark);
-    expect(await onOff()).toBe(!before);
+  it('walks the second administrator from commissioning to removal, each step relying on the one before', async () => {
+    await openWindowAndPairSecondAdministrator();
+    await expectToggleFromSecondAdministratorReported();
+    const secondFabricIndex = await expectBothFabricsListedInFull();
+    await removeSecondAdministratorFabric(secondFabricIndex);
   }, SCENARIO_TIMEOUT_MS);
 });
