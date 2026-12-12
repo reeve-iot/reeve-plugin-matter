@@ -97,8 +97,13 @@ export interface ClusterSubscribeDeps {
   readonly log: (level: 'info' | 'warn' | 'error', message: string, fields?: Record<string, unknown>) => void;
 }
 
+interface OpenHandle {
+  readonly close: () => Promise<void>;
+  readonly live?: () => boolean;
+}
+
 export class SubscriptionRegistry {
-  private readonly open = new Map<string, { handle: { close: () => Promise<void> }; ticket: { revision: number } }>();
+  private readonly open = new Map<string, { handle: OpenHandle; ticket: { revision: number } }>();
   private readonly revisions = new Map<string, number>();
   private revisionSequence = 0;
   private reportSeq = 0n;
@@ -141,7 +146,7 @@ export class SubscriptionRegistry {
   async replace(
     nodeId: bigint,
     key: string,
-    handle: { close: () => Promise<void> },
+    handle: OpenHandle,
     ticket: { revision: number },
   ): Promise<void> {
     if (!this.isCurrent(nodeId, key, ticket)) {
@@ -157,6 +162,14 @@ export class SubscriptionRegistry {
 
   get size(): number {
     return this.open.size;
+  }
+
+  isReestablishing(nodeId: bigint): boolean {
+    const prefix = `${nodeId}:`;
+    for (const [key, owner] of this.open) {
+      if (key.startsWith(prefix) && owner.handle.live?.() === false) return true;
+    }
+    return false;
   }
 
   async forgetNode(nodeId: bigint): Promise<void> {

@@ -19,6 +19,8 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 ### Changed
 
+- The plugin no longer subscribes a second time on an ICD Check-In when the adapter's own sustained subscription is already
+  re-establishing on that wake; the `matterIcdCheckin` frame reports this as `subscriptionReestablishing`.
 - The adapter keeps each cluster subscription alive across a device restart or a network loss (a sustained matter.js
   subscription) and reports a `matterSubscriptionEstablished` frame each time it is live again, so a restarted device
   delivers alarms and button events again without waiting for the plugin's stale-subscription check. A subscribe to a

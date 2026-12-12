@@ -619,7 +619,8 @@ public record MatterIcdCheckinEvent(
     Guid CorrelationId,
     ulong NodeId,
     uint IcdCounter,
-    DateTimeOffset Timestamp
+    DateTimeOffset Timestamp,
+    bool SubscriptionReestablishing = false
 );
 
 public record MatterAdapterStartedEvent(

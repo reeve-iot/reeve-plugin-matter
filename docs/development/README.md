@@ -132,7 +132,9 @@ exactly.
 stopping, panel targets and steps, and calibration. `test/chip/litIcd.chip.test.ts` checks `lit-icd-app`, an ICD that
 can run with a long idle time: it runs short idle until a client registers for its Check-Ins, and once it runs long idle
 the controller registers itself. That test comes last: once the node idles in that mode, the controller waits for its next
-Check-In before it reaches the node again.
+Check-In before it reaches the node again. `test/chip/litIcdCheckIn.chip.test.ts` starts the app with a 20 s idle mode, makes it forget its persisted subscriptions
+across a restart, and follows the Check-Ins, the one subscription the controller establishes on the wake and the registrations
+the device drops with the fabric.
 `test/chip/fabricBridge.chip.test.ts` checks `fabric-bridge-app`, an Aggregator that synchronizes fabrics, through the
 Commissioner Control request, approval and commissioning window. With no second fabric to synchronize it bridges no node.
 Some apps read their standard input and stop or flood their own event loop once it ends, so every device container keeps

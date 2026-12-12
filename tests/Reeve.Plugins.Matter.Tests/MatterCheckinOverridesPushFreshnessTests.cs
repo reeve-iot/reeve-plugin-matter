@@ -38,6 +38,24 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
     }
 
     [Fact]
+    public async Task Checkin_DuringTheAdaptersOwnResubscribe_LeavesTheSubscribeToTheAdapter()
+    {
+        var harness = MatterStateHarness.CreateWithTime();
+
+        await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+
+        harness.Adapter.SubscribeRequests.Should().BeEmpty(
+            "the adapter's sustained subscription subscribes again on the wake by itself, so a second "
+            + "subscribe would replace the one it is establishing");
+
+        await DispatchCheckinAsync(harness, BalconyButton);
+
+        harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == BalconyButton,
+            "a check-in while the adapter holds a live subscription means the device lost it, and nothing "
+            + "else will ask for a new one");
+    }
+
+    [Fact]
     public async Task PollTrigger_StillDefersToPushFreshness()
     {
         var harness = MatterStateHarness.CreateWithTime();
@@ -135,13 +153,15 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
             + "poll-driven resubscribe churn that every node on the fabric shows all day long");
     }
 
-    private static Task DispatchCheckinAsync(MatterStateHarness harness, ulong nodeId)
+    private static Task DispatchCheckinAsync(
+        MatterStateHarness harness, ulong nodeId, bool subscriptionReestablishing = false)
     {
         var evt = new MatterIcdCheckinEvent(
             CorrelationId: Guid.Empty,
             NodeId: nodeId,
             IcdCounter: 1u,
-            Timestamp: harness.Time?.GetUtcNow() ?? DateTimeOffset.UtcNow);
+            Timestamp: harness.Time?.GetUtcNow() ?? DateTimeOffset.UtcNow,
+            SubscriptionReestablishing: subscriptionReestablishing);
         var address = AdapterLinkAddresses.MatterIcdCheckin(AdapterType, LinkInstance);
         var payload = System.Text.Json.JsonSerializer.Serialize(evt, CheckinJsonOptions);
         return MatterPluginTestSeam.DispatchAsync(harness.Plugin, address, payload);

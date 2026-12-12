@@ -4,6 +4,7 @@ import { SessionProtocol } from '@reeve-iot/workload-client';
 import { MatterController } from '../../src/matter/MatterController.js';
 import { createControllerNode } from '../../src/matter/controllerNode.js';
 import { cameraSignalling, installWebRtcRequestor, orderedSink } from '../../src/matter/webrtcRequestor.js';
+import { buildIcdCheckinPayload } from '../../src/protocol/icdCheckinPayload.js';
 import { MatterCommandKind, MatterDataKind } from '../../src/protocol/matterSessionFrames.js';
 import { createCameraEndSessionHandler } from '../../src/session/handlers/cameraEndSession.js';
 import { createCameraProvideIceCandidatesHandler } from '../../src/session/handlers/cameraIceCandidates.js';
@@ -114,6 +115,18 @@ export class AdapterRig {
     this.frames.push(frame);
     for (const listener of this.#frameListeners) listener(frame);
     for (const wake of this.#frameWaiters) wake();
+  }
+
+  forwardCheckIns(): () => void {
+    return this.controller.watchIcdCheckIns(checkIn => {
+      this.#emit(
+        MatterDataKind.IcdCheckin,
+        buildIcdCheckinPayload(
+          { ...checkIn, subscriptionReestablishing: this.registry.isReestablishing(checkIn.nodeId) },
+          new Date().toISOString(),
+        ),
+      );
+    });
   }
 
   onFrame(listener: (frame: EmittedFrame) => void): () => void {

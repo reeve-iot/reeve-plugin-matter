@@ -461,11 +461,14 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
 
   function forwardIcdCheckIn(
     buildIcdCheckinPayload: typeof import('./protocol/icdCheckinPayload.js').buildIcdCheckinPayload,
-    checkIn: Parameters<typeof buildIcdCheckinPayload>[0],
+    checkIn: Omit<Parameters<typeof buildIcdCheckinPayload>[0], 'subscriptionReestablishing'>,
   ): void {
     void transportFactory
       .sendData(
-        buildIcdCheckinPayload(checkIn, new Date().toISOString()),
+        buildIcdCheckinPayload(
+          { ...checkIn, subscriptionReestablishing: subscriptions.isReestablishing(checkIn.nodeId) },
+          new Date().toISOString(),
+        ),
         MatterDataKind.IcdCheckin,
       )
       .then(delivered => {

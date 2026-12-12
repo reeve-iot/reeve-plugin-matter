@@ -113,7 +113,7 @@ describe('ICD check-ins, over a real commissioning', () => {
     const json = new TextDecoder().decode(
       serializeDataEnvelope(
         SessionProtocol.createData(
-          buildIcdCheckinPayload(seen[0]!, new Date().toISOString()),
+          buildIcdCheckinPayload({ ...seen[0]!, subscriptionReestablishing: false }, new Date().toISOString()),
           'matterIcdCheckin',
         ),
       ),

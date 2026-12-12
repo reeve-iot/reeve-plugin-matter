@@ -960,6 +960,7 @@ export class MatterController {
     subscriptionId: number;
     maxIntervalSeconds: number;
     close: () => Promise<void>;
+    live: () => boolean;
   }> {
     const { onReport, onEvent, onKeepAlive } = sinks;
     const peer = this.peerFor(nodeId);
@@ -1048,6 +1049,7 @@ export class MatterController {
         sustained.close();
         await sustained.done?.catch(() => undefined);
       },
+      live: () => sustained.active.value,
     };
   }
 

@@ -3993,6 +3993,8 @@ public sealed partial class MatterPlugin
     {
         ApplyIcdCheckin(checkin, receivedAt);
 
+        if (checkin.SubscriptionReestablishing) return;
+
         try
         {
             await ResubscribeIfSubscriptionUnprovenAsync(
