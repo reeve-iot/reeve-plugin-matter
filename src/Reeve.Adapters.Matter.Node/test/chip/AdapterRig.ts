@@ -1,10 +1,14 @@
+import { rm } from 'node:fs/promises';
+
 import { Environment, type ServerNode } from '@matter/main';
+import { DclBehavior } from '@matter/node/behaviors/system/dcl';
 import { SessionProtocol } from '@reeve-iot/workload-client';
 
 import { MatterController } from '../../src/matter/MatterController.js';
+import { ReeveSoftwareUpdateManager, installOtaProvider, type OtaFacade } from '../../src/matter/softwareUpdate.js';
 import { createControllerNode } from '../../src/matter/controllerNode.js';
 import { cameraSignalling, installWebRtcRequestor, orderedSink } from '../../src/matter/webrtcRequestor.js';
-import { buildIcdCheckinPayload } from '../../src/protocol/icdCheckinPayload.js';
+import { forwardIcdCheckIn } from '../../src/protocol/forwardIcdCheckIn.js';
 import { MatterCommandKind, MatterDataKind } from '../../src/protocol/matterSessionFrames.js';
 import { createCameraEndSessionHandler } from '../../src/session/handlers/cameraEndSession.js';
 import { createCameraProvideIceCandidatesHandler } from '../../src/session/handlers/cameraIceCandidates.js';
@@ -16,6 +20,7 @@ import { createClusterWriteHandler } from '../../src/session/handlers/clusterWri
 import { SubscriptionRegistry, createClusterSubscribeHandler } from '../../src/session/handlers/clusterSubscribe.js';
 import { createCommissionHandler, createDecommissionHandler } from '../../src/session/handlers/commissioning.js';
 import { createOpenCommissioningWindowHandler } from '../../src/session/handlers/openCommissioningWindow.js';
+import { createOtaCheckHandler, createOtaStartHandler, createOtaStatusHandler } from '../../src/session/handlers/ota.js';
 import type { Closeable } from '../e2e/teardown.js';
 
 const WILDCARD_ENDPOINT = 0xffff;
@@ -65,6 +70,15 @@ function nodeIdOf(payloadJson: string): bigint {
 
 export interface RigOptions {
   readonly acceptsInboundSessions?: boolean;
+  readonly otaProvider?: boolean;
+}
+
+const OTA_PROVIDER_ENDPOINT_ID = 'ota-provider';
+const OTA_CHECK_TIMEOUT_SECONDS = 120;
+
+export interface OtaImageSource {
+  readonly stream: () => ReadableStream<Uint8Array>;
+  readonly url: string;
 }
 
 export interface CommissionableDevice {
@@ -84,16 +98,25 @@ export class AdapterRig {
     readonly node: ServerNode,
     readonly controller: MatterController,
     readonly registry: SubscriptionRegistry,
+    readonly ota?: OtaFacade,
   ) {}
 
   static async start(teardown: Closeable[], options: RigOptions = {}): Promise<AdapterRig> {
     const acceptsInboundSessions = options.acceptsInboundSessions ?? false;
     const environment = new Environment('chip-rig', Environment.default);
-    environment.vars.set('storage.path', `/tmp/reeve-matter-test/${process.pid}-${Date.now()}/controller`);
+    const storageRoot = `/tmp/reeve-matter-test/${process.pid}-${Date.now()}`;
+    environment.vars.set('storage.path', `${storageRoot}/controller`);
+    teardown.push({ what: 'the controller storage', close: () => rm(storageRoot, { recursive: true, force: true }) });
     const node = await createControllerNode({ environment, port: 0, acceptsInboundSessions, log: () => {} });
     const registry = new SubscriptionRegistry();
     const controller = new MatterController({ node, log: () => {}, attestationMode: 'test' });
-    const rig = new AdapterRig(node, controller, registry);
+    if (options.otaProvider === true) {
+      node.behaviors.require(DclBehavior, { offline: true });
+    }
+    const ota = options.otaProvider === true
+      ? await installOtaProvider({ node, checkPolicy: 'automatic', log: () => {} })
+      : undefined;
+    const rig = new AdapterRig(node, controller, registry, ota);
     if (acceptsInboundSessions) {
       await installWebRtcRequestor({
         node,
@@ -118,15 +141,19 @@ export class AdapterRig {
   }
 
   forwardCheckIns(): () => void {
-    return this.controller.watchIcdCheckIns(checkIn => {
-      this.#emit(
-        MatterDataKind.IcdCheckin,
-        buildIcdCheckinPayload(
-          { ...checkIn, subscriptionReestablishing: this.registry.isReestablishing(checkIn.nodeId) },
-          new Date().toISOString(),
-        ),
-      );
-    });
+    return this.controller.watchIcdCheckIns(checkIn =>
+      forwardIcdCheckIn(
+        {
+          subscriptions: this.registry,
+          send: async (payload, dataKind) => {
+            this.#emit(dataKind, payload);
+            return true;
+          },
+          log: () => undefined,
+        },
+        checkIn,
+      ),
+    );
   }
 
   onFrame(listener: (frame: EmittedFrame) => void): () => void {
@@ -263,6 +290,60 @@ export class AdapterRig {
   async endSession(payload: Readonly<Record<string, unknown>>): Promise<HandlerResult> {
     return (await createCameraEndSessionHandler(() => this.controller)(
       this.#command(MatterCommandKind.CameraEndSession, payload),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async storeOtaImage(source: OtaImageSource): Promise<void> {
+    const provider = this.node.parts.get(OTA_PROVIDER_ENDPOINT_ID);
+    if (provider === undefined) throw new Error('the rig was started without an OTA provider');
+    await provider.act(async agent => {
+      const service = agent.get(ReeveSoftwareUpdateManager).internal.otaService;
+      const info = await service.updateInfoFromStream(source.stream(), source.url);
+      await service.store(source.stream(), info, 'prod');
+    });
+  }
+
+  otaDone(nodeId: bigint, timeoutMs: number): Promise<void> {
+    const provider = this.node.parts.get(OTA_PROVIDER_ENDPOINT_ID);
+    if (provider === undefined) return Promise.reject(new Error('the rig was started without an OTA provider'));
+    const { updateDone } = provider.eventsOf(ReeveSoftwareUpdateManager);
+    return new Promise<void>((resolve, reject) => {
+      const finished = (address: { nodeId: number | bigint }): void => {
+        if (BigInt(address.nodeId) !== nodeId) return;
+        clearTimeout(timer);
+        updateDone.off(finished);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        updateDone.off(finished);
+        reject(new Error(`the provider was not told of the applied update of node ${nodeId} within ${timeoutMs} ms`));
+      }, timeoutMs);
+      updateDone.on(finished);
+    });
+  }
+
+  async otaCheck(nodeId: bigint): Promise<HandlerResult> {
+    return (await createOtaCheckHandler(() => this.ota, {
+      reachDcl: async () => true,
+      freeImageBytes: async () => Number.MAX_SAFE_INTEGER,
+      imagePath: () => '',
+    })(
+      this.#command('matter.ota.check', { nodeId, timeoutSeconds: OTA_CHECK_TIMEOUT_SECONDS }),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async otaStart(nodeId: bigint, targetSoftwareVersion: number): Promise<HandlerResult> {
+    return (await createOtaStartHandler(() => this.ota)(
+      this.#command('matter.ota.start', { nodeId, targetSoftwareVersion }),
+      new AbortController().signal,
+    )) as HandlerResult;
+  }
+
+  async otaStatus(nodeId: bigint): Promise<HandlerResult> {
+    return (await createOtaStatusHandler(() => this.ota)(
+      this.#command('matter.ota.status', { nodeId }),
       new AbortController().signal,
     )) as HandlerResult;
   }

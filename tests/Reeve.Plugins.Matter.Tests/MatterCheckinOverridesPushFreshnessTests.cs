@@ -131,6 +131,61 @@ public sealed class MatterCheckinOverridesPushFreshnessTests
     }
 
     [Fact]
+    public async Task RunOfFlaggedCheckins_WithNoProofBetween_IsEscalatedToWarning()
+    {
+        var log = new LevelRecordingLogger();
+        var harness = MatterStateHarness.CreateWithTime(log);
+        var time = harness.Time!;
+
+        for (var i = 0; i < 3; i++)
+        {
+            await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+            time.Advance(TimeSpan.FromMinutes(4.5));
+        }
+
+        harness.Adapter.SubscribeRequests.Should().BeEmpty(
+            "the adapter owns the subscribe while its sustained subscription is not live");
+        log.Warnings().Should().Contain(m => m.Contains(BalconyButton.ToString()),
+            "an adapter that never re-establishes after a check-in leaves the node without a subscription, "
+            + "and a flagged check-in is the only signal the plugin gets");
+    }
+
+    [Fact]
+    public async Task RunOfFlaggedCheckins_EachFollowedByProof_NeverRaisesTheAlarm()
+    {
+        var log = new LevelRecordingLogger();
+        var harness = MatterStateHarness.CreateWithTime(log);
+        var time = harness.Time!;
+
+        for (var i = 0; i < 6; i++)
+        {
+            await DispatchCheckinAsync(harness, BalconyButton, subscriptionReestablishing: true);
+            time.Advance(TimeSpan.FromSeconds(10));
+            await harness.DeliverSubscribeEventAsync(BalconyButton, 1, MatterClusterMapper.ClusterOnOff, 0, "true");
+            time.Advance(TimeSpan.FromMinutes(4.5));
+        }
+
+        log.Warnings().Should().NotContain(m => m.Contains(BalconyButton.ToString()),
+            "a sleepy device checks in on every wake and the adapter re-subscribes each time; that is the "
+            + "healthy case and must stay quiet");
+    }
+
+    [Fact]
+    public async Task CheckinFrameFromAnOlderAdapter_WithoutTheFlag_LeavesTheSubscribeToThePlugin()
+    {
+        var harness = MatterStateHarness.CreateWithTime();
+        var payload = $$"""
+            {"correlationId":"00000000-0000-0000-0000-000000000000","nodeId":{{BalconyButton}},"icdCounter":1,"timestamp":"2026-08-12T09:00:00.000Z"}
+            """;
+
+        await MatterPluginTestSeam.DispatchAsync(
+            harness.Plugin, AdapterLinkAddresses.MatterIcdCheckin(AdapterType, LinkInstance), payload);
+
+        harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == BalconyButton,
+            "an adapter that predates the flag subscribes nothing itself on a check-in, so the plugin must");
+    }
+
+    [Fact]
     public async Task HealthyNode_PolledRepeatedly_NeverRaisesTheAlarm()
     {
         var log = new LevelRecordingLogger();

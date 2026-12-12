@@ -5,9 +5,9 @@ import { SubscriptionRegistry } from '../src/session/handlers/clusterSubscribe.j
 const NODE = 7n;
 const OTHER_NODE = 8n;
 
-async function hold(registry: SubscriptionRegistry, nodeId: bigint, endpointId: number, live: (() => boolean) | undefined): Promise<void> {
+async function hold(registry: SubscriptionRegistry, nodeId: bigint, endpointId: number, live: () => boolean): Promise<void> {
   const key = SubscriptionRegistry.keyFor(nodeId, endpointId, 6);
-  await registry.replace(nodeId, key, { close: async () => {}, ...(live === undefined ? {} : { live }) }, registry.reserve(nodeId, key));
+  await registry.replace(nodeId, key, { close: async () => {}, live }, registry.reserve(nodeId, key));
 }
 
 describe('a node whose sustained subscription is not live', () => {
@@ -23,10 +23,10 @@ describe('a node whose sustained subscription is not live', () => {
     expect(registry.isReestablishing(NODE)).toBe(false);
   });
 
-  it('is not confused with another node or with a subscription that reports no liveness', async () => {
+  it('is not confused with another node', async () => {
     const registry = new SubscriptionRegistry();
     await hold(registry, OTHER_NODE, 1, () => false);
-    await hold(registry, NODE, 1, undefined);
+    await hold(registry, NODE, 1, () => true);
     expect(registry.isReestablishing(NODE)).toBe(false);
     expect(registry.isReestablishing(OTHER_NODE)).toBe(true);
   });

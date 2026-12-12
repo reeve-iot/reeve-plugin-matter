@@ -459,26 +459,6 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
     };
   }
 
-  function forwardIcdCheckIn(
-    buildIcdCheckinPayload: typeof import('./protocol/icdCheckinPayload.js').buildIcdCheckinPayload,
-    checkIn: Omit<Parameters<typeof buildIcdCheckinPayload>[0], 'subscriptionReestablishing'>,
-  ): void {
-    void transportFactory
-      .sendData(
-        buildIcdCheckinPayload(
-          { ...checkIn, subscriptionReestablishing: subscriptions.isReestablishing(checkIn.nodeId) },
-          new Date().toISOString(),
-        ),
-        MatterDataKind.IcdCheckin,
-      )
-      .then(delivered => {
-        if (!delivered) {
-          log('warn', 'ICD check-in dropped: no live session', { nodeId: String(checkIn.nodeId) });
-        }
-      })
-      .catch(error => log('warn', 'ICD check-in could not be emitted', { error: String(error) }));
-  }
-
   async function unwindFailedControllerStart(node: ServerNode): Promise<void> {
     stopIcdWatch?.();
     stopIcdWatch = undefined;
@@ -534,8 +514,17 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
         subscriptions,
       );
 
-      const { buildIcdCheckinPayload } = await import('./protocol/icdCheckinPayload.js');
-      stopIcdWatch = controller.watchIcdCheckIns(checkIn => forwardIcdCheckIn(buildIcdCheckinPayload, checkIn));
+      const { forwardIcdCheckIn } = await import('./protocol/forwardIcdCheckIn.js');
+      stopIcdWatch = controller.watchIcdCheckIns(checkIn =>
+        forwardIcdCheckIn(
+          {
+            subscriptions,
+            send: (payload, dataKind) => transportFactory.sendData(payload, dataKind),
+            log,
+          },
+          checkIn,
+        ),
+      );
       return controller;
     } catch (error) {
       await unwindFailedControllerStart(node);

@@ -99,7 +99,7 @@ export interface ClusterSubscribeDeps {
 
 interface OpenHandle {
   readonly close: () => Promise<void>;
-  readonly live?: () => boolean;
+  readonly live: () => boolean;
 }
 
 export class SubscriptionRegistry {
@@ -167,7 +167,7 @@ export class SubscriptionRegistry {
   isReestablishing(nodeId: bigint): boolean {
     const prefix = `${nodeId}:`;
     for (const [key, owner] of this.open) {
-      if (key.startsWith(prefix) && owner.handle.live?.() === false) return true;
+      if (key.startsWith(prefix) && !owner.handle.live()) return true;
     }
     return false;
   }
