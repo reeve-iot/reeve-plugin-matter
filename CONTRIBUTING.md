@@ -112,6 +112,10 @@ notices test `tools/third-party-notices/test-os-packages.sh`, builds both images
 packs the plugin without a signature. Update the documentation and `CHANGELOG.md` in the same pull request when behaviour, configuration, ports or the
 manifest change.
 
+CodeRabbit reviews a pull request once, when it is opened against `main`. Later pushes are not reviewed automatically:
+comment `@coderabbitai review` to review the commits since the last review, or `@coderabbitai full review` to review
+the whole change again. Renovate's pull requests are skipped. Its settings live in `.coderabbit.yaml`.
+
 ### Which jobs run
 
 The first CI job, `changes`, uses `dorny/paths-filter` to tell which areas a change touches, and every other job waits for it
