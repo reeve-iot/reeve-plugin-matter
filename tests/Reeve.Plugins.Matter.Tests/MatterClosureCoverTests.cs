@@ -470,4 +470,18 @@ public sealed class MatterClosureCoverTests
         await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
         harness.Adapter.InvokeRequests.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_window_covering_command_reads_neither_closure_cluster()
+    {
+        var harness = MatterStateHarness.Create();
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, MatterClusterMapper.ClusterWindowCovering, "{}");
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        harness.Adapter.ReadRequests.Select(r => r.ClusterId).Should().NotContain(
+            [MatterClusterMapper.ClusterClosureControl, MatterClusterMapper.ClusterClosureDimension]);
+        harness.Adapter.InvokeRequests.Should().ContainSingle()
+            .Which.ClusterId.Should().Be(MatterClusterMapper.ClusterWindowCovering);
+    }
 }

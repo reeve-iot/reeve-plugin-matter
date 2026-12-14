@@ -508,7 +508,9 @@ public static class MatterCommandTranslator
     private static void TranslateCover(
         DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
     {
-        if (snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterClosureControl))
+        if (snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterWindowCovering))
+            TranslateWindowCovering(command, writes);
+        else if (snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterClosureControl))
             TranslateClosure(command, writes, snapshot);
         else if (snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterClosureDimension))
             TranslateClosurePanel(command, writes, snapshot);
