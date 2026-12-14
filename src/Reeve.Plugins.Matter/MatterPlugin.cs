@@ -1515,6 +1515,9 @@ public sealed partial class MatterPlugin
     IReadOnlyDictionary<uint, string> IMatterCommandStateView.AccumulatedState(string deviceSourceId) =>
         _stateAccumulator.Snapshot(deviceSourceId);
 
+    uint IMatterCommandStateView.DeclaredDeviceTypeId(string deviceSourceId) =>
+        _deviceTypeIds.TryGetValue(deviceSourceId, out var deviceTypeId) ? deviceTypeId : 0u;
+
     Task<WorkloadSessionOwnership> IMatterCommandStateView.ResolveSessionOwnershipAsync(CancellationToken ct) =>
         ResolveSessionOwnershipAsync(ct);
 

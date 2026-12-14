@@ -334,6 +334,15 @@ internal static class MatterPluginTestSeam
         return (IReadOnlyDictionary<uint, string>)SnapshotMethod.Invoke(accumulator, [deviceSourceId])!;
     }
 
+    private static readonly FieldInfo DeviceTypeIdsField =
+        typeof(MatterPlugin).GetField("_deviceTypeIds", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    public static void SeedDeviceTypeId(MatterPlugin plugin, string deviceSourceId, uint deviceTypeId)
+    {
+        var map = DeviceTypeIdsField.GetValue(plugin)!;
+        map.GetType().GetProperty("Item")!.SetValue(map, deviceTypeId, [deviceSourceId]);
+    }
+
     private static readonly MethodInfo SeedClusterMethod =
         typeof(MatterPlugin).Assembly.GetType("Reeve.Plugins.Matter.MatterDeviceStateAccumulator")!
             .GetMethod("SeedCluster", BindingFlags.Public | BindingFlags.Instance)!;

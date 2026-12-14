@@ -520,6 +520,8 @@ public static class MatterCommandTranslator
             case MatterClusterMapper.CoverFlavour.ClosurePanel:
                 TranslateClosurePanel(command, writes, snapshot);
                 break;
+            case MatterClusterMapper.CoverFlavour.ClosureUnverified:
+                break;
             default:
                 TranslateWindowCovering(command, writes);
                 break;
@@ -543,9 +545,27 @@ public static class MatterCommandTranslator
             + "unlatch a closure by itself; unlatch it on the device first. Nothing was sent.");
     }
 
+    public static void RefuseUnconvertibleClosurePosition(
+        DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot, MatterClusterMapper.CoverFlavour coverFlavour)
+    {
+        if (command.DeviceType != DeviceType.Cover
+            || coverFlavour != MatterClusterMapper.CoverFlavour.ClosurePanel
+            || !MovesPosition(command, coverFlavour)
+            || !snapshot.TryGetValue(MatterClusterMapper.ClusterClosureDimension, out var dimensionJson)
+            || MatterClusterMapper.ClosurePanelPositionIsConvertible(dimensionJson)
+            || (MatterClusterMapper.ReadFeatureMap(dimensionJson) & MatterClusterMapper.ClosureFeaturePositioning) == 0)
+            return;
+
+        throw new MatterCommandNotTranslatableException(
+            "This closure panel has the Modulation feature, so its position does not run from open to closed: "
+            + "depending on the modulation type, such as slat orientation or stripe alignment, it is closed at both "
+            + "ends and open in between. Reeve does not convert that position, and nothing was sent.");
+    }
+
     private static bool MovesPosition(DeviceCommand command, MatterClusterMapper.CoverFlavour coverFlavour)
     {
-        if (coverFlavour == MatterClusterMapper.CoverFlavour.WindowCovering) return false;
+        if (coverFlavour is MatterClusterMapper.CoverFlavour.WindowCovering or MatterClusterMapper.CoverFlavour.ClosureUnverified)
+            return false;
         if (coverFlavour == MatterClusterMapper.CoverFlavour.ClosurePanel && TryGetNumber(command, "cover.position", out _))
             return true;
         return TryGetToken(command, "cover.state", out var token)
@@ -586,7 +606,10 @@ public static class MatterCommandTranslator
         DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
     {
         var cluster = MatterClusterMapper.ClusterClosureDimension;
-        if (LacksPositioning(snapshot, cluster)) return;
+        if (snapshot is not null
+            && snapshot.TryGetValue(cluster, out var dimensionJson)
+            && !MatterClusterMapper.ClosurePanelPositionIsConvertible(dimensionJson))
+            return;
 
         if (TryGetToken(command, "cover.state", out var token))
         {

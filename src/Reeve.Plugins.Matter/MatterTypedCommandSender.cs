@@ -25,6 +25,8 @@ internal interface IMatterCommandStateView
 {
     IReadOnlyDictionary<uint, string> AccumulatedState(string deviceSourceId);
 
+    uint DeclaredDeviceTypeId(string deviceSourceId);
+
     Task<WorkloadSessionOwnership> ResolveSessionOwnershipAsync(CancellationToken ct);
 
     Task<bool> ObservationIsCurrentAsync(CancellationToken ct);
@@ -70,7 +72,13 @@ internal sealed partial class MatterTypedCommandSender(
     {
         var target = new Target(deviceSourceId, nodeId, endpointId, command.DeviceType);
         var coverFlavour = CoverFlavourOf(deviceSourceId);
+        if (command.DeviceType == DeviceType.Cover && coverFlavour == MatterClusterMapper.CoverFlavour.ClosureUnverified)
+            throw new MatterCommandNotTranslatableException(
+                $"{deviceSourceId} declares a Closure or Closure Panel device type, but its Closure Control or Closure "
+                + "Dimension cluster was never read, so it is not driven as a window covering and nothing was sent. "
+                + "A rediscovery of the node reads the cluster again.");
         var deviceSnapshot = await StateForCommandAsync(deviceSourceId, nodeId, endpointId, command, ct);
+        MatterCommandTranslator.RefuseUnconvertibleClosurePosition(command, deviceSnapshot, coverFlavour);
         MatterCommandTranslator.RefuseWhileLatched(command, deviceSnapshot, coverFlavour);
         var writes = MatterCommandTranslator.Translate(command, deviceSnapshot, coverFlavour);
         var invokes = MatterCommandTranslator.TranslateInvokes(command, deviceSnapshot);
@@ -106,7 +114,9 @@ internal sealed partial class MatterTypedCommandSender(
     }
 
     private MatterClusterMapper.CoverFlavour CoverFlavourOf(string deviceSourceId) =>
-        MatterClusterMapper.CoverFlavourOf(stateView.AccumulatedState(deviceSourceId).Keys);
+        MatterClusterMapper.CoverFlavourOf(
+            stateView.AccumulatedState(deviceSourceId).Keys,
+            MatterClusterMapper.IsClosureDeviceType(stateView.DeclaredDeviceTypeId(deviceSourceId)));
 
     private void RefuseUnservedValues(
         Target target, DeviceCommand command, IReadOnlyDictionary<uint, string> deviceSnapshot,
