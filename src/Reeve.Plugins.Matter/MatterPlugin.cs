@@ -1636,25 +1636,33 @@ public sealed partial class MatterPlugin
     private async Task<Guid?> RemoveStaleDuplicatesAsync(
         StoredNode node, string uniqueId, Guid? logicalId, CancellationToken ct)
     {
-        var nodeId = node.NodeId;
         var existing = await _fabricStore.GetNodesAsync(ct, revalidate: true);
-        foreach (var old in existing)
-        {
-            if (old.NodeId == nodeId) continue;
-            if (!string.Equals(old.UniqueId, uniqueId, StringComparison.Ordinal)) continue;
-            if (old.CommissionedAtUtc >= node.CommissionedAtUtc) continue;
+        var sameDevice = existing
+            .Where(other => other.NodeId != node.NodeId
+                && string.Equals(other.UniqueId, uniqueId, StringComparison.Ordinal))
+            .Prepend(node)
+            .ToList();
+        var keeper = sameDevice.MaxBy(candidate => candidate.CommissionedAtUtc)!;
 
-            var failure = await TryForgetAsync(old.NodeId, ct);
+        Guid? inherited = null;
+        foreach (var stale in sameDevice.Where(candidate => candidate.CommissionedAtUtc < keeper.CommissionedAtUtc))
+        {
+            var failure = await TryForgetAsync(stale.NodeId, ct);
             if (failure is not null)
             {
-                LogStaleDuplicateKept(_logger, _instanceId, old.NodeId, nodeId, failure);
+                LogStaleDuplicateKept(_logger, _instanceId, stale.NodeId, keeper.NodeId, failure);
                 continue;
             }
 
-            logicalId ??= old.LogicalDeviceId;
-            LogStaleDuplicateRemoved(_logger, _instanceId, old.NodeId, nodeId);
-            await RemoveNodeLocallyAsync(old.NodeId, ct);
+            inherited ??= stale.LogicalDeviceId;
+            LogStaleDuplicateRemoved(_logger, _instanceId, stale.NodeId, keeper.NodeId);
+            await RemoveNodeLocallyAsync(stale.NodeId, ct);
         }
+
+        if (keeper.NodeId == node.NodeId) return logicalId ?? inherited;
+
+        if (inherited is { } carried)
+            await _fabricStore.UpdateNodeAsync(keeper.NodeId, b => b with { LogicalDeviceId = b.LogicalDeviceId ?? carried }, ct: ct);
         return logicalId;
     }
 

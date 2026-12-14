@@ -257,21 +257,25 @@ public sealed class MatterIdentityDedupTests
     }
 
     [Fact]
-    public async Task BackfillOfAnOlderKeptRecord_NeverEvictsTheNewerNodeWithTheSameUniqueId()
+    public async Task BackfillOfAnOlderRecord_ForgetsAndDropsThatOlderRecord_AndTheNewerNodeInheritsTheLogicalId()
     {
         var harness = MatterStateHarness.Create();
+        var olderLogicalId = Guid.NewGuid();
         var older = new StoredNode(Guid.NewGuid(), 1UL, 0, 0, 0u,
-            Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(-1));
+            olderLogicalId, DateTimeOffset.UtcNow.AddDays(-1));
         var newer = new StoredNode(Guid.NewGuid(), 2UL, 0x1234, 0x5678, 0x0100u,
-            Guid.NewGuid(), DateTimeOffset.UtcNow, UniqueId: "SAME");
+            LogicalDeviceId: null, DateTimeOffset.UtcNow, UniqueId: "SAME");
         await harness.Plugin.FabricStore.SaveNodeAsync(older, CancellationToken.None);
         await harness.Plugin.FabricStore.SaveNodeAsync(newer, CancellationToken.None);
         harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
 
         await harness.Plugin.BackfillIdentityIfUnresolvedAsync(older, CancellationToken.None);
 
-        harness.Adapter.ForgetRequests.Should().BeEmpty();
-        (await harness.Plugin.FabricStore.GetNodeAsync(2UL, CancellationToken.None)).Should().NotBeNull();
+        harness.Adapter.ForgetRequests.Select(r => r.NodeId).Should().Equal([1UL]);
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().BeNull();
+        var kept = await harness.Plugin.FabricStore.GetNodeAsync(2UL, CancellationToken.None);
+        kept.Should().NotBeNull();
+        kept!.LogicalDeviceId.Should().Be(olderLogicalId);
         harness.Sink.Removed.Should().NotContain(MatterPlugin.DeviceSourceId(2UL, 1));
     }
 
