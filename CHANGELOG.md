@@ -53,8 +53,10 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 ### Fixed
 
 - A node evicted as a duplicate of a freshly commissioned one (same BasicInformation UniqueID) is released in the adapter
-  too, so it no longer keeps its session and cluster subscription and keeps reading a device Reeve no longer lists. When
-  the adapter cannot release it, the node stays until the next identity check.
+  too, so it no longer keeps its session and cluster subscription and keeps reading a device Reeve no longer lists. Only
+  a node the plugin sees as unreachable is evicted; a reachable node sharing the UniqueID is a second physical device,
+  so both stay and a warning names both node ids and the UniqueID. When the adapter cannot release an unreachable node,
+  it stays and is not retried: remove it with Remove device. The new node works as a separate device either way.
 - A timestamp attribute in the node view (an EVSE's ChargingEnabledUntil, a tariff's StartDate) reads as the time it
   holds, where it was shown thirty years late.
 - A Matter speaker appears as a media player with volume and mute instead of a dimmable light.

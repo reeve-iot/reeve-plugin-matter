@@ -1630,6 +1630,12 @@ public sealed partial class MatterPlugin
             if (old.NodeId == nodeId) continue;
             if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
 
+            if (!_unreachableWarned.ContainsKey(old.NodeId))
+            {
+                LogDuplicateUniqueIdOnReachableNode(_logger, _instanceId, old.NodeId, nodeId, uniqueId);
+                continue;
+            }
+
             var attempt = await TryDecommissionAsync(old.NodeId, SourceRemovalDecommissionBound, ct);
             if (!attempt.AdapterDroppedNode)
             {
