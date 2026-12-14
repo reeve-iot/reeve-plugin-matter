@@ -30,6 +30,7 @@ import {
   createCommissionHandler,
   createDecommissionHandler,
   createDiscoverHandler,
+  createForgetNodeHandler,
 } from './session/handlers/commissioning.js';
 import { createFabricResetHandler } from './session/handlers/fabric.js';
 import { createCameraEndSessionHandler } from './session/handlers/cameraEndSession.js';
@@ -164,6 +165,7 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
   );
   owner.register(MatterCommandKind.CommissionByAddress, createCommissionByAddressHandler(() => controller, persistStore));
   owner.register(MatterCommandKind.Decommission, createDecommissionHandler(() => controller));
+  owner.register(MatterCommandKind.ForgetNode, createForgetNodeHandler(() => controller));
   owner.register(MatterCommandKind.FabricReset, createFabricResetHandler(() => controller));
   owner.register(
     MatterCommandKind.OpenCommissioningWindow,

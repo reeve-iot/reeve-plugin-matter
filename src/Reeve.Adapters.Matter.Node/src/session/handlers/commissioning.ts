@@ -35,6 +35,7 @@ const COMMISSION_CANCELED = 'canceled';
 const THREAD_DATASET_UNAVAILABLE = 'thread_dataset_unavailable';
 const BLE_RADIO_NOT_POWERED = 'ble_radio_not_powered';
 const DECOMMISSION_FAILED = 'decommission_failed';
+const FORGET_FAILED = 'forget_failed';
 
 const REMOVE_PENDING = 'remove_pending';
 
@@ -458,6 +459,56 @@ export function createDecommissionHandler(getController: Get): MatterCommandHand
         { nodeId },
         peerFailureCode(error, DECOMMISSION_FAILED),
         safeMessage(error, 'decommissioning failed'),
+        startedAt,
+      );
+    }
+  };
+}
+
+export function createForgetNodeHandler(getController: Get): MatterCommandHandler {
+  return async (command: AdapterCommand): Promise<AdapterCommandResponse> => {
+    const startedAt = performance.now();
+
+    let correlationId: string;
+    let nodeId: bigint;
+    try {
+      const payload = parsePayload(command.payloadJson);
+      correlationId = readString(payload, 'correlationId');
+      nodeId = readBigInt(payload, 'nodeId');
+    } catch (error) {
+      return invalidPayload(command, error, 'node.forget', startedAt);
+    }
+
+    const controller = getController();
+    if (controller === undefined) {
+      return typedFailure(
+        correlationId,
+        { nodeId },
+        HandlerErrorCode.NotReady,
+        'the Matter controller is not ready yet',
+        startedAt,
+      );
+    }
+
+    try {
+      await controller.forget(nodeId);
+      return {
+        correlationId,
+        success: true,
+        payloadJson: encodeResponsePayload({
+          correlationId,
+          success: true,
+          nodeId,
+          durationMs: performance.now() - startedAt,
+        }),
+        durationMs: performance.now() - startedAt,
+      };
+    } catch (error) {
+      return typedFailure(
+        correlationId,
+        { nodeId },
+        peerFailureCode(error, FORGET_FAILED),
+        safeMessage(error, 'forgetting the node failed'),
         startedAt,
       );
     }

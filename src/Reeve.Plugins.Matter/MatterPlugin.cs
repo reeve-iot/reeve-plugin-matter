@@ -1630,16 +1630,10 @@ public sealed partial class MatterPlugin
             if (old.NodeId == nodeId) continue;
             if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
 
-            if (!_unreachableWarned.ContainsKey(old.NodeId))
+            var failure = await TryForgetAsync(old.NodeId, ct);
+            if (failure is not null)
             {
-                LogDuplicateUniqueIdOnReachableNode(_logger, _instanceId, old.NodeId, nodeId, uniqueId);
-                continue;
-            }
-
-            var attempt = await TryDecommissionAsync(old.NodeId, SourceRemovalDecommissionBound, ct);
-            if (!attempt.AdapterDroppedNode)
-            {
-                LogStaleDuplicateKept(_logger, _instanceId, old.NodeId, nodeId, attempt.Failure ?? "no answer");
+                LogStaleDuplicateKept(_logger, _instanceId, old.NodeId, nodeId, failure);
                 continue;
             }
 
@@ -2024,6 +2018,31 @@ public sealed partial class MatterPlugin
         var request = new MatterDecommissionRequest(correlationId, nodeId);
         return await SendAdapterOpAsync(
             MatterAdapterSessionFrames.CommandKinds.Decommission, correlationId, request, Wire.MatterDecommissionRequest, Wire.MatterDecommissionResponse, DecommissionAwaitTimeout, ct);
+    }
+
+    internal async Task<MatterForgetNodeResponse> ForgetNodeAsync(ulong nodeId, CancellationToken ct)
+    {
+        var correlationId = Guid.NewGuid();
+        var request = new MatterForgetNodeRequest(correlationId, nodeId);
+        return await SendAdapterOpAsync(
+            MatterAdapterSessionFrames.CommandKinds.ForgetNode, correlationId, request, Wire.MatterForgetNodeRequest, Wire.MatterForgetNodeResponse, DecommissionAwaitTimeout, ct);
+    }
+
+    private async Task<string?> TryForgetAsync(ulong nodeId, CancellationToken ct)
+    {
+        try
+        {
+            using var forgetCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            forgetCts.CancelAfter(SourceRemovalDecommissionBound);
+            var response = await ForgetNodeAsync(nodeId, forgetCts.Token);
+            var released = response.Success
+                || string.Equals(response.ErrorCode, MatterDecommissionErrorCodes.UnknownNode, StringComparison.Ordinal);
+            return released ? null : response.ErrorCode ?? response.ErrorMessage ?? "unknown";
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            return ex.GetType().Name;
+        }
     }
 
     internal async Task<MatterOtaAvailableResponse> OtaAvailableAsync(ulong? nodeId, CancellationToken ct)

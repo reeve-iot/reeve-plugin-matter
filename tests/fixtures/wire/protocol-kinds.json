@@ -23,7 +23,8 @@
     "matter.camera.provide-ice-candidates",
     "matter.camera.end-session",
     "matter.commissioning.revoke-window",
-    "matter.vendor-schema.load"
+    "matter.vendor-schema.load",
+    "matter.node.forget"
   ],
   "fastLaneKinds": [
     "matter.cluster.read",

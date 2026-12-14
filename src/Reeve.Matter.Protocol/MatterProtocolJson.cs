@@ -33,6 +33,8 @@ namespace Reeve.Matter.Protocol;
 [JsonSerializable(typeof(MatterCommissionResponse))]
 [JsonSerializable(typeof(MatterDecommissionRequest))]
 [JsonSerializable(typeof(MatterDecommissionResponse))]
+[JsonSerializable(typeof(MatterForgetNodeRequest))]
+[JsonSerializable(typeof(MatterForgetNodeResponse))]
 [JsonSerializable(typeof(MatterDiscoveredDevice))]
 [JsonSerializable(typeof(MatterDiscoverRequest))]
 [JsonSerializable(typeof(MatterDiscoverResponse))]

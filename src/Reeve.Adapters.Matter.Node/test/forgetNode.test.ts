@@ -151,6 +151,27 @@ describe('the controller main.ts builds forgets a removed node in the subscripti
     expect(h.registry.size).toBe(1);
   });
 
+  it('closes only that node’s subscriptions when the node is forgotten, without asking the device to remove the fabric', async () => {
+    const h = harness();
+    const decommission = vi.fn(async () => undefined);
+    const removed = await h.subscribe(h.addPeer(NODE_ID, { decommission }));
+    const kept = await h.subscribe(h.addPeer(OTHER_NODE_ID));
+
+    await h.controller.forget(NODE_ID);
+
+    expect(decommission).not.toHaveBeenCalled();
+    expect(removed.closed()).toBe(true);
+    expect(kept.closed()).toBe(false);
+    expect(h.peers.map(peer => peer.peerAddress.nodeId)).toEqual([OTHER_NODE_ID]);
+    expect(h.registry.size).toBe(1);
+  });
+
+  it('refuses to forget a node it does not hold', async () => {
+    const h = harness();
+
+    await expect(h.controller.forget(NODE_ID)).rejects.toThrow();
+  });
+
   it('closes every subscription on a fabric reset', async () => {
     const { FabricManager } = await import('@matter/protocol');
     const h = harness();
