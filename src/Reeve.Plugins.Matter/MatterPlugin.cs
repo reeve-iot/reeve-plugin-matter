@@ -151,7 +151,7 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<string, uint> _deviceTypeIds;
 
-    private static uint ClassifiedDeviceTypeId(IReadOnlyList<uint> deviceTypes, uint primary)
+    internal static uint ClassifiedDeviceTypeId(IReadOnlyList<uint> deviceTypes, uint primary)
         => MatterClusterMapper.TryResolveClassifyingDeviceType(deviceTypes, out var deviceTypeId)
             ? deviceTypeId
             : primary;
@@ -1514,6 +1514,9 @@ public sealed partial class MatterPlugin
 
     IReadOnlyDictionary<uint, string> IMatterCommandStateView.AccumulatedState(string deviceSourceId) =>
         _stateAccumulator.Snapshot(deviceSourceId);
+
+    uint IMatterCommandStateView.DeclaredDeviceTypeId(string deviceSourceId) =>
+        _deviceTypeIds.TryGetValue(deviceSourceId, out var deviceTypeId) ? deviceTypeId : 0u;
 
     Task<WorkloadSessionOwnership> IMatterCommandStateView.ResolveSessionOwnershipAsync(CancellationToken ct) =>
         ResolveSessionOwnershipAsync(ct);

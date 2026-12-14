@@ -27,6 +27,7 @@ public static class MatterClusterMapper
     public const uint ClusterClosureControl = 0x0104;
     public const uint ClusterClosureDimension = 0x0105;
     internal const uint ClosureFeaturePositioning = 0x01;
+    internal const uint ClosureDimensionFeatureModulation = 0x80;
     internal const uint ClosureControlFeatureInstantaneous = 0x04;
     internal const string ClosureControlAttrOverallCurrentState = "3";
     internal const string ClosureControlAttrMainState = "1";
@@ -432,13 +433,23 @@ public static class MatterClusterMapper
     public static uint? ReadUintAttribute(string? attrJson, uint attributeId)
         => ReadUintAttributeByKey(attrJson, attributeId.ToString(CultureInfo.InvariantCulture));
 
-    public enum CoverFlavour { WindowCovering, Closure, ClosurePanel }
+    public enum CoverFlavour { WindowCovering, Closure, ClosurePanel, ClosureUnverified }
 
-    public static CoverFlavour CoverFlavourOf(IEnumerable<uint> serverClusters)
+    public static bool IsClosureDeviceType(uint deviceTypeId) =>
+        deviceTypeId is DeviceTypeClosure or DeviceTypeClosurePanel;
+
+    public static CoverFlavour CoverFlavourOf(IEnumerable<uint> serverClusters, bool declaresClosureDeviceType = false)
     {
         var declared = serverClusters as ICollection<uint> ?? serverClusters.ToHashSet();
         if (declared.Contains(ClusterClosureControl)) return CoverFlavour.Closure;
-        return declared.Contains(ClusterClosureDimension) ? CoverFlavour.ClosurePanel : CoverFlavour.WindowCovering;
+        if (declared.Contains(ClusterClosureDimension)) return CoverFlavour.ClosurePanel;
+        return declaresClosureDeviceType ? CoverFlavour.ClosureUnverified : CoverFlavour.WindowCovering;
+    }
+
+    internal static bool ClosurePanelPositionIsConvertible(string? closureDimensionJson)
+    {
+        var features = ReadFeatureMap(closureDimensionJson);
+        return (features & ClosureFeaturePositioning) != 0 && (features & ClosureDimensionFeatureModulation) == 0;
     }
 
     internal static bool ClosureStateIsLatched(string? clusterJson, string stateAttributeKey)
@@ -805,7 +816,8 @@ public static class MatterClusterMapper
 
         if (resolvedClass is { } declared)
         {
-            return MapAsDeviceClass(declared, sourceId, friendlyName, clusterAttributeJsonByClusterId);
+            return MapAsDeviceClass(declared, sourceId, friendlyName, clusterAttributeJsonByClusterId,
+                IsClosureDeviceType(primaryDeviceTypeId));
         }
 
         return Map(sourceId, friendlyName, clusterAttributeJsonByClusterId, primaryDeviceTypeId);
@@ -819,7 +831,8 @@ public static class MatterClusterMapper
     {
         if (DeviceTypeTable.TryGetValue(deviceTypeId, out var declaredClass))
         {
-            return MapAsDeviceClass(declaredClass, sourceId, friendlyName, clusterAttributeJsonByClusterId);
+            return MapAsDeviceClass(declaredClass, sourceId, friendlyName, clusterAttributeJsonByClusterId,
+                IsClosureDeviceType(deviceTypeId));
         }
 
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
@@ -850,7 +863,7 @@ public static class MatterClusterMapper
             case DeviceClass.SmokeCoAlarm:
                 return MapAsSmokeCoAlarm(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
             case DeviceClass.Cover:
-                return MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped);
+                return MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, false);
             case DeviceClass.Lock:
                 return MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped);
             case DeviceClass.Fan:
@@ -1023,7 +1036,8 @@ public static class MatterClusterMapper
         DeviceClass deviceClass,
         string sourceId,
         string friendlyName,
-        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        bool declaresClosureDeviceType = false)
     {
         if (deviceClass == DeviceClass.Light)
             return MapAsLight(sourceId, friendlyName, clusterAttributeJsonByClusterId);
@@ -1046,7 +1060,7 @@ public static class MatterClusterMapper
         {
             DeviceClass.Climate => MapAsClimate(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
             DeviceClass.SmokeCoAlarm => MapAsSmokeCoAlarm(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped),
-            DeviceClass.Cover => MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.Cover => MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, declaresClosureDeviceType),
             DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
@@ -1287,13 +1301,17 @@ public static class MatterClusterMapper
             AlarmState:    alarmState);
     }
 
-    private static DiscoveredCoverDevice MapAsCover(
+    private static TypedDiscoveredDevice MapAsCover(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        List<DiscoveredUnmappedProperty> unmapped)
+        List<DiscoveredUnmappedProperty> unmapped,
+        bool declaresClosureDeviceType)
     {
-        var flavour = CoverFlavourOf(clusterAttributeJsonByClusterId.Keys);
+        var flavour = CoverFlavourOf(clusterAttributeJsonByClusterId.Keys, declaresClosureDeviceType);
+        if (flavour == CoverFlavour.ClosureUnverified)
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+
         if (flavour == CoverFlavour.Closure)
             return MapAsClosure(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterAttributeJsonByClusterId[ClusterClosureControl], unmapped);
 
@@ -1357,7 +1375,7 @@ public static class MatterClusterMapper
         string? closureDimensionJson,
         List<DiscoveredUnmappedProperty> unmapped)
     {
-        var positioning = (ReadFeatureMap(closureDimensionJson) & ClosureFeaturePositioning) != 0;
+        var positioning = ClosurePanelPositionIsConvertible(closureDimensionJson);
 
         var position = new DiscoveredNumericFeature("current_state_position", "Position", positioning, 0, 100, 1, "%");
         DiscoveredEnumFeature? stateControl = positioning

@@ -195,7 +195,7 @@ public static class MatterStateTranslator
             MatterClusterMapper.DeviceClass.SmokeCoAlarm =>
                 BuildSmokeCoAlarm(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow),
             MatterClusterMapper.DeviceClass.Cover =>
-                BuildCover(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
+                BuildCover(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow, deviceTypeId),
             MatterClusterMapper.DeviceClass.Lock =>
                 BuildLock(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow),
             MatterClusterMapper.DeviceClass.Fan =>
@@ -525,13 +525,15 @@ public static class MatterStateTranslator
         return ConcentrationToCanonical(value, unit is { } u ? (int)u : null, targetIsPpm: true);
     }
 
-    private static CoverDevice BuildCover(
+    private static CoverDevice? BuildCover(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
-        bool? batteryLow)
+        bool? batteryLow, uint deviceTypeId)
     {
-        var flavour = MatterClusterMapper.CoverFlavourOf(snapshot.Keys);
+        var flavour = MatterClusterMapper.CoverFlavourOf(snapshot.Keys, MatterClusterMapper.IsClosureDeviceType(deviceTypeId));
+        if (flavour == MatterClusterMapper.CoverFlavour.ClosureUnverified) return null;
+
         if (flavour == MatterClusterMapper.CoverFlavour.Closure)
             return BuildClosure(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
 
@@ -602,10 +604,8 @@ public static class MatterStateTranslator
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
         bool? batteryLow)
     {
-        var features = MatterClusterMapper.ReadFeatureMap(snapshot[MatterClusterMapper.ClusterClosureDimension]);
-
         int? position = null;
-        if ((features & MatterClusterMapper.ClosureFeaturePositioning) != 0
+        if (MatterClusterMapper.ClosurePanelPositionIsConvertible(snapshot[MatterClusterMapper.ClusterClosureDimension])
             && ReadStructNumber(snapshot, MatterClusterMapper.ClusterClosureDimension,
                 MatterClusterMapper.ClosureDimensionAttrCurrentState, MatterClusterMapper.ClosureStateFieldPosition) is { } current)
         {
