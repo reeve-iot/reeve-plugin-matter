@@ -389,7 +389,19 @@ export function createCommissionByAddressHandler(getController: Get, persist?: P
   };
 }
 
-export function createDecommissionHandler(getController: Get): MatterCommandHandler {
+interface NodeOperation {
+  readonly correlationId: string;
+  readonly nodeId: bigint;
+  readonly startedAt: number;
+}
+
+function createNodeOperationHandler(
+  getController: Get,
+  operation: string,
+  failureCode: string,
+  failureFallback: string,
+  run: (controller: MatterController, call: NodeOperation) => Promise<AdapterCommandResponse>,
+): MatterCommandHandler {
   return async (command: AdapterCommand): Promise<AdapterCommandResponse> => {
     const startedAt = performance.now();
 
@@ -400,7 +412,7 @@ export function createDecommissionHandler(getController: Get): MatterCommandHand
       correlationId = readString(payload, 'correlationId');
       nodeId = readBigInt(payload, 'nodeId');
     } catch (error) {
-      return invalidPayload(command, error, 'decommission', startedAt);
+      return invalidPayload(command, error, operation, startedAt);
     }
 
     const controller = getController();
@@ -415,104 +427,82 @@ export function createDecommissionHandler(getController: Get): MatterCommandHand
     }
 
     try {
-      const outcome = await controller.decommission(nodeId);
-
-      if (!outcome.confirmed) {
-        const removePendingMessage =
-          'the device did not acknowledge the fabric removal and was removed locally; it still holds ' +
-          'this fabric and needs a factory reset before it can be paired again';
-        return {
-          correlationId,
-          success: false,
-          errorCode: REMOVE_PENDING,
-          errorMessage: removePendingMessage,
-          payloadJson: encodeResponsePayload({
-            correlationId,
-            success: false,
-            nodeId,
-            errorCode: REMOVE_PENDING,
-            errorMessage: removePendingMessage,
-            confirmed: false,
-            initiated: false,
-            durationMs: performance.now() - startedAt,
-          }),
-          durationMs: performance.now() - startedAt,
-        };
-      }
-
-      return {
-        correlationId,
-        success: true,
-        payloadJson: encodeResponsePayload({
-          correlationId,
-          success: true,
-          nodeId,
-          confirmed: true,
-          initiated: true,
-          durationMs: performance.now() - startedAt,
-        }),
-        durationMs: performance.now() - startedAt,
-      };
+      return await run(controller, { correlationId, nodeId, startedAt });
     } catch (error) {
       return typedFailure(
         correlationId,
         { nodeId },
-        peerFailureCode(error, DECOMMISSION_FAILED),
-        safeMessage(error, 'decommissioning failed'),
+        peerFailureCode(error, failureCode),
+        safeMessage(error, failureFallback),
         startedAt,
       );
     }
   };
 }
 
-export function createForgetNodeHandler(getController: Get): MatterCommandHandler {
-  return async (command: AdapterCommand): Promise<AdapterCommandResponse> => {
-    const startedAt = performance.now();
-
-    let correlationId: string;
-    let nodeId: bigint;
-    try {
-      const payload = parsePayload(command.payloadJson);
-      correlationId = readString(payload, 'correlationId');
-      nodeId = readBigInt(payload, 'nodeId');
-    } catch (error) {
-      return invalidPayload(command, error, 'node.forget', startedAt);
-    }
-
-    const controller = getController();
-    if (controller === undefined) {
-      return typedFailure(
-        correlationId,
-        { nodeId },
-        HandlerErrorCode.NotReady,
-        'the Matter controller is not ready yet',
-        startedAt,
-      );
-    }
-
-    try {
-      await controller.forget(nodeId);
-      return {
-        correlationId,
-        success: true,
-        payloadJson: encodeResponsePayload({
-          correlationId,
-          success: true,
-          nodeId,
-          durationMs: performance.now() - startedAt,
-        }),
-        durationMs: performance.now() - startedAt,
-      };
-    } catch (error) {
-      return typedFailure(
-        correlationId,
-        { nodeId },
-        peerFailureCode(error, FORGET_FAILED),
-        safeMessage(error, 'forgetting the node failed'),
-        startedAt,
-      );
-    }
+function nodeOperationSucceeded(
+  { correlationId, nodeId, startedAt }: NodeOperation,
+  extra: Readonly<Record<string, boolean>> = {},
+): AdapterCommandResponse {
+  return {
+    correlationId,
+    success: true,
+    payloadJson: encodeResponsePayload({
+      correlationId,
+      success: true,
+      nodeId,
+      ...extra,
+      durationMs: performance.now() - startedAt,
+    }),
+    durationMs: performance.now() - startedAt,
   };
+}
+
+export function createDecommissionHandler(getController: Get): MatterCommandHandler {
+  return createNodeOperationHandler(
+    getController,
+    'decommission',
+    DECOMMISSION_FAILED,
+    'decommissioning failed',
+    async (controller, call) => {
+      const outcome = await controller.decommission(call.nodeId);
+      if (outcome.confirmed) return nodeOperationSucceeded(call, { confirmed: true, initiated: true });
+
+      const removePendingMessage =
+        'the device did not acknowledge the fabric removal and was removed locally; it still holds ' +
+        'this fabric and needs a factory reset before it can be paired again';
+      return {
+        correlationId: call.correlationId,
+        success: false,
+        errorCode: REMOVE_PENDING,
+        errorMessage: removePendingMessage,
+        payloadJson: encodeResponsePayload({
+          correlationId: call.correlationId,
+          success: false,
+          nodeId: call.nodeId,
+          errorCode: REMOVE_PENDING,
+          errorMessage: removePendingMessage,
+          confirmed: false,
+          initiated: false,
+          durationMs: performance.now() - call.startedAt,
+        }),
+        durationMs: performance.now() - call.startedAt,
+      };
+    },
+  );
+}
+
+export function createForgetNodeHandler(getController: Get): MatterCommandHandler {
+  return createNodeOperationHandler(
+    getController,
+    'node.forget',
+    FORGET_FAILED,
+    'forgetting the node failed',
+    async (controller, call) => {
+      await controller.forget(call.nodeId);
+      return nodeOperationSucceeded(call);
+    },
+  );
 }
 
 type CommissionedDevice = { nodeId: bigint; vendorId: number; productId: number; deviceTypeId: number };
