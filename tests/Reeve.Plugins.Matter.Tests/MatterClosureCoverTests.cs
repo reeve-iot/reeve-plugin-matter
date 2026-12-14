@@ -1,3 +1,4 @@
+using System.Reflection;
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -673,8 +674,14 @@ public sealed class MatterClosureCoverTests
                 deviceTypeId: MatterClusterMapper.DeviceTypeWindowCovering)
             .Should().BeOfType<CoverDevice>();
 
-        var harness = HarnessDeclaring(
-            MatterClusterMapper.DeviceTypeWindowCovering, MatterClusterMapper.ClusterWindowCovering, "{}");
+        var stored = (uint)typeof(MatterPlugin)
+            .GetMethod("ClassifiedDeviceTypeId", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [deviceTypes, deviceTypes[0]])!;
+        MatterStateTranslator.Translate(
+                Id, SourceId, "Blind", snapshot, online: true, lastUpdateUtc: null, deviceTypeId: stored)
+            .Should().BeOfType<CoverDevice>();
+
+        var harness = HarnessDeclaring(stored, MatterClusterMapper.ClusterWindowCovering, "{}");
         await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
 
         harness.Adapter.InvokeRequests.Should().ContainSingle()
