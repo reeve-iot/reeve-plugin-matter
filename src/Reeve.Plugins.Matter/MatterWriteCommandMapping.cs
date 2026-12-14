@@ -37,6 +37,12 @@ internal static class MatterWriteCommandMapping
             Number(lift => (MatterPlugin.WindowCoveringCommandGoToLiftPercentage, $"{{\"0\":{lift}}}")),
         [(MatterClusterMapper.ClusterWindowCovering, MatterPlugin.AttrWindowCoveringTargetTiltPercent100ths)] =
             Number(tilt => (MatterPlugin.WindowCoveringCommandGoToTiltPercentage, $"{{\"0\":{tilt}}}")),
+        [(MatterClusterMapper.ClusterClosureControl, MatterPlugin.AttrClosureControlMainState)] =
+            Number(_ => (MatterPlugin.ClosureControlCommandStop, EmptyCommandPayload)),
+        [(MatterClusterMapper.ClusterClosureControl, MatterPlugin.AttrClosureControlOverallTargetState)] =
+            Number(target => (MatterPlugin.ClosureControlCommandMoveTo, $"{{\"0\":{target}}}")),
+        [(MatterClusterMapper.ClusterClosureDimension, MatterPlugin.AttrClosureDimensionTargetState)] =
+            Number(position => (MatterPlugin.ClosureDimensionCommandSetTarget, $"{{\"0\":{position}}}")),
         [(MatterClusterMapper.ClusterValveConfigurationAndControl, MatterPlugin.AttrValveTargetState)] = Number(valveTarget =>
             (valveTarget == 0 ? MatterPlugin.ValveCommandClose : MatterPlugin.ValveCommandOpen, EmptyCommandPayload)),
     };

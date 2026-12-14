@@ -25,9 +25,9 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/air-quality-sensor-full"] = [(3, DeviceType.Sensor)],
         ["all-devices-app/ambient-context-sensor"] = [],
         ["all-devices-app/chime"] = [(5, DeviceType.Chime)],
-        ["all-devices-app/closure"] = [(67, DeviceType.Light)],
-        ["all-devices-app/closure-no-lt"] = [(71, DeviceType.Light)],
-        ["all-devices-app/closure-no-ps-no-sp"] = [(75, DeviceType.Light)],
+        ["all-devices-app/closure"] = [(6, DeviceType.Cover), (64, DeviceType.Cover), (65, DeviceType.Cover), (66, DeviceType.Cover), (67, DeviceType.Light)],
+        ["all-devices-app/closure-no-lt"] = [(7, DeviceType.Cover), (68, DeviceType.Cover), (69, DeviceType.Cover), (70, DeviceType.Cover), (71, DeviceType.Light)],
+        ["all-devices-app/closure-no-ps-no-sp"] = [(8, DeviceType.Cover), (72, DeviceType.Cover), (73, DeviceType.Cover), (74, DeviceType.Cover), (75, DeviceType.Light)],
         ["all-devices-app/color-temperature-light"] = [(9, DeviceType.Light)],
         ["all-devices-app/contact-sensor"] = [(10, DeviceType.Sensor)],
         ["all-devices-app/cooktop"] = [(76, DeviceType.Switch)],
@@ -90,7 +90,7 @@ public sealed class ChipCaptureMappingTests
         ["chip-microwave-oven-app/microwave-oven"] = [],
         ["chip-rvc-app/robotic-vacuum-cleaner"] = [(1, DeviceType.Vacuum)],
         ["chip-tv-app/tv"] = [(1, DeviceType.Switch), (2, DeviceType.MediaPlayer)],
-        ["closure-app/closure"] = [],
+        ["closure-app/closure"] = [(1, DeviceType.Cover), (2, DeviceType.Cover), (3, DeviceType.Cover)],
         ["fabric-bridge-app/fabric-bridge"] = [],
         ["lit-icd-app/contact-sensor"] = [(1, DeviceType.Sensor)],
         ["matter-water-heater-app/water-heater"] = [(1, DeviceType.Climate)],
@@ -115,8 +115,9 @@ public sealed class ChipCaptureMappingTests
         new(DeviceType.Light, d => Light(d).Color is null ? [] : [DeviceCommandValue.Color("light.color", new ColorValue(255, 0, 0))]),
         new(DeviceType.Switch, d => Channels(d).SelectMany(c => new[]
             { B($"switch.channels[{c}].isOn", true), B($"switch.channels[{c}].isOn", false) })),
-        new(DeviceType.Cover, d => [N("cover.position", 40), T("cover.state", "open"), T("cover.state", "close"), T("cover.state", "stop")]),
-        new(DeviceType.Cover, d => ((DiscoveredCoverDevice)d).TiltPercent is null ? [] : [N("cover.tiltPercent", 30)]),
+        new(DeviceType.Cover, d => Cover(d).Position.IsControllable ? [N("cover.position", 40)] : []),
+        new(DeviceType.Cover, d => (Cover(d).StateControl?.AllowedValues ?? []).Select(token => T("cover.state", token))),
+        new(DeviceType.Cover, d => Cover(d).TiltPercent is null ? [] : [N("cover.tiltPercent", 30)]),
         new(DeviceType.Fan, d => [B("fan.isOn", true), T("fan.fanMode", "low")]),
         new(DeviceType.Fan, d => ((DiscoveredFanDevice)d).SpeedPercent is null ? [] : [N("fan.percent", 40)]),
         new(DeviceType.Lock, d => [T("lock.lockState", "locked"), T("lock.lockState", "unlocked")]),
@@ -184,6 +185,12 @@ public sealed class ChipCaptureMappingTests
                 {
                     await harness.Plugin.SendDeviceCommandAsync(
                         device.SourceId, new DeviceCommand(TypeOf(device), [value]), CancellationToken.None);
+                }
+                catch (MatterCommandNotTranslatableException refusal) when (RecordedLatched(reads, Endpoint(device)))
+                {
+                    refusal.Message.Should().Contain("latched", because);
+                    harness.Adapter.InvokeRequests.Should().BeEmpty(because);
+                    harness.Adapter.WriteRequests.Should().BeEmpty(because);
                 }
                 catch (MatterCommandNotTranslatableException refusal)
                 {
@@ -296,6 +303,12 @@ public sealed class ChipCaptureMappingTests
         return harness;
     }
 
+    private static bool RecordedLatched(JsonObject reads, ushort endpoint) =>
+        reads[$"{endpoint}/{MatterClusterMapper.ClusterClosureControl}"]?[MatterClusterMapper.ClosureControlAttrOverallCurrentState]
+            ?[MatterClusterMapper.ClosureStateFieldLatch]?.GetValue<bool>() == true
+        || reads[$"{endpoint}/{MatterClusterMapper.ClusterClosureDimension}"]?[MatterClusterMapper.ClosureDimensionAttrCurrentState]
+            ?[MatterClusterMapper.ClosureStateFieldLatch]?.GetValue<bool>() == true;
+
     private static IEnumerable<uint> Listed(JsonObject reads, ushort endpoint, uint cluster, string list) =>
         reads[$"{endpoint}/{cluster}"]?[list]?.AsArray().Select(id => id!.GetValue<uint>()) ?? [];
 
@@ -326,6 +339,8 @@ public sealed class ChipCaptureMappingTests
     private static DeviceCommandValue N(string key, double value) => new(key, CapabilityKind.Number, NumberValue: value);
 
     private static DeviceCommandValue T(string key, string value) => new(key, CapabilityKind.Enum, TokenValue: value);
+
+    private static DiscoveredCoverDevice Cover(TypedDiscoveredDevice device) => (DiscoveredCoverDevice)device;
 
     private static DiscoveredLightDevice Light(TypedDiscoveredDevice device) => (DiscoveredLightDevice)device;
 

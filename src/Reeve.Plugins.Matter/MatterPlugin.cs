@@ -70,6 +70,18 @@ public sealed partial class MatterPlugin
     internal const uint WindowCoveringCommandGoToLiftPercentage = 0x05;
     internal const uint WindowCoveringCommandGoToTiltPercentage = 0x08;
 
+    internal const uint AttrClosureControlMainState = 0x0001;
+    internal const uint AttrClosureControlOverallTargetState = 0x0004;
+    internal const uint ClosureControlCommandStop = 0x00;
+    internal const uint ClosureControlCommandMoveTo = 0x01;
+    internal const uint ClosureControlTargetMoveToFullyClosed = 0;
+    internal const uint ClosureControlTargetMoveToFullyOpen = 1;
+
+    internal const uint AttrClosureDimensionTargetState = 0x0001;
+    internal const uint ClosureDimensionCommandSetTarget = 0x00;
+    internal const int ClosureDimensionFullyOpen100ths = 0;
+    internal const int ClosureDimensionFullyClosed100ths = 10000;
+
     internal const uint AttrValveTargetState = 0x0001;
     internal const uint ValveCommandOpen = 0x00;
     internal const uint ValveCommandClose = 0x01;

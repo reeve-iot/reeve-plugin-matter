@@ -24,6 +24,15 @@ public static class MatterClusterMapper
     public const uint ClusterOccupancySensing = 0x0406;
     public const uint ClusterIlluminanceMeasurement = 0x0400;
     public const uint ClusterWindowCovering = 0x0102;
+    public const uint ClusterClosureControl = 0x0104;
+    public const uint ClusterClosureDimension = 0x0105;
+    internal const uint ClosureFeaturePositioning = 0x01;
+    internal const uint ClosureControlFeatureInstantaneous = 0x04;
+    internal const string ClosureControlAttrOverallCurrentState = "3";
+    internal const string ClosureControlAttrMainState = "1";
+    internal const string ClosureDimensionAttrCurrentState = "0";
+    internal const string ClosureStateFieldPosition = "0";
+    internal const string ClosureStateFieldLatch = "1";
     public const uint ClusterDoorLock = 0x0101;
     public const uint ClusterFanControl = 0x0202;
     public const uint ClusterElectricalPowerMeasurement = 0x0090;
@@ -219,6 +228,8 @@ public static class MatterClusterMapper
     public const uint DeviceTypeFan                  = 0x002B;
     public const uint DeviceTypeDoorLock             = 0x000A;
     public const uint DeviceTypeWindowCovering       = 0x0202;
+    public const uint DeviceTypeClosure              = 0x0230;
+    public const uint DeviceTypeClosurePanel         = 0x0231;
     public const uint DeviceTypeCamera               = 0x0142;
     public const uint DeviceTypeFloodlightCamera     = 0x0144;
     public const uint DeviceTypeSnapshotCamera       = 0x0145;
@@ -251,6 +262,8 @@ public static class MatterClusterMapper
             [DeviceTypeThermostat]            = DeviceClass.Climate,
             [DeviceTypeSmokeCoAlarm]          = DeviceClass.SmokeCoAlarm,
             [DeviceTypeWindowCovering]        = DeviceClass.Cover,
+            [DeviceTypeClosure]               = DeviceClass.Cover,
+            [DeviceTypeClosurePanel]          = DeviceClass.Cover,
             [DeviceTypeDoorLock]              = DeviceClass.Lock,
             [DeviceTypeFan]                   = DeviceClass.Fan,
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
@@ -276,6 +289,7 @@ public static class MatterClusterMapper
         if (clusterIds.Contains(ClusterThermostat)) return DeviceClass.Climate;
         if (clusterIds.Contains(ClusterSmokeCoAlarm)) return DeviceClass.SmokeCoAlarm;
         if (clusterIds.Contains(ClusterWindowCovering)) return DeviceClass.Cover;
+        if (clusterIds.Contains(ClusterClosureControl) || clusterIds.Contains(ClusterClosureDimension)) return DeviceClass.Cover;
         if (clusterIds.Contains(ClusterDoorLock)) return DeviceClass.Lock;
         if (clusterIds.Contains(ClusterFanControl)) return DeviceClass.Fan;
         if (clusterIds.Contains(ClusterValveConfigurationAndControl)) return DeviceClass.Valve;
@@ -369,6 +383,8 @@ public static class MatterClusterMapper
         ClusterOccupancySensing,
         ClusterIlluminanceMeasurement,
         ClusterWindowCovering,
+        ClusterClosureControl,
+        ClusterClosureDimension,
         ClusterDoorLock,
         ClusterFanControl,
         ClusterElectricalPowerMeasurement,
@@ -416,6 +432,33 @@ public static class MatterClusterMapper
     public static uint? ReadUintAttribute(string? attrJson, uint attributeId)
         => ReadUintAttributeByKey(attrJson, attributeId.ToString(CultureInfo.InvariantCulture));
 
+    public enum CoverFlavour { WindowCovering, Closure, ClosurePanel }
+
+    public static CoverFlavour CoverFlavourOf(IEnumerable<uint> serverClusters)
+    {
+        var declared = serverClusters as ICollection<uint> ?? serverClusters.ToHashSet();
+        if (declared.Contains(ClusterClosureControl)) return CoverFlavour.Closure;
+        return declared.Contains(ClusterClosureDimension) ? CoverFlavour.ClosurePanel : CoverFlavour.WindowCovering;
+    }
+
+    internal static bool ClosureStateIsLatched(string? clusterJson, string stateAttributeKey)
+    {
+        if (string.IsNullOrWhiteSpace(clusterJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(clusterJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(stateAttributeKey, out var state)
+                && state.ValueKind == JsonValueKind.Object
+                && state.TryGetProperty(ClosureStateFieldLatch, out var latch)
+                && latch.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static uint? ReadUintAttributeByKey(string? attrJson, string attributeKey)
     {
         if (string.IsNullOrWhiteSpace(attrJson)) return null;
@@ -448,6 +491,8 @@ public static class MatterClusterMapper
         ClusterOccupancySensing => true,
         ClusterIlluminanceMeasurement => true,
         ClusterWindowCovering => true,
+        ClusterClosureControl => true,
+        ClusterClosureDimension => true,
         ClusterDoorLock => true,
         ClusterFanControl => true,
         ClusterElectricalPowerMeasurement => true,
@@ -1248,6 +1293,13 @@ public static class MatterClusterMapper
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
         List<DiscoveredUnmappedProperty> unmapped)
     {
+        var flavour = CoverFlavourOf(clusterAttributeJsonByClusterId.Keys);
+        if (flavour == CoverFlavour.Closure)
+            return MapAsClosure(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterAttributeJsonByClusterId[ClusterClosureControl], unmapped);
+
+        if (flavour == CoverFlavour.ClosurePanel)
+            return MapAsClosurePanel(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterAttributeJsonByClusterId[ClusterClosureDimension], unmapped);
+
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
         var coverJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterWindowCovering);
         var position = new DiscoveredNumericFeature("current_position_lift_percentage", "Position", true, 0, 100, 1, "%");
@@ -1271,6 +1323,54 @@ public static class MatterClusterMapper
             DeviceClass: deviceClass,
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
     }
+
+    private static DiscoveredCoverDevice MapAsClosure(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        string? closureControlJson,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        var features = ReadFeatureMap(closureControlJson);
+        var positioning = (features & ClosureFeaturePositioning) != 0;
+        var instantaneous = (features & ClosureControlFeatureInstantaneous) != 0;
+
+        var position = new DiscoveredNumericFeature("overall_current_state_position", "Position", false, 0, 100, null, "%");
+        DiscoveredEnumFeature? stateControl = positioning
+            ? new DiscoveredEnumFeature("overall_target_state_position", "State", true,
+                instantaneous ? MatterCanonicalVocabulary.CoverOpenClose : MatterCanonicalVocabulary.CoverMotionStates)
+            : null;
+        DiscoveredToggleFeature? moving = instantaneous
+            ? null
+            : new DiscoveredToggleFeature("main_state", "Moving", false);
+
+        return new DiscoveredCoverDevice(sourceId, friendlyName, null, position, stateControl,
+            Moving: moving,
+            UnmappedProperties: FilterUnmapped(unmapped, ClusterClosureControl),
+            BatteryLow: BuildBatteryLowFeature(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource)));
+    }
+
+    private static DiscoveredCoverDevice MapAsClosurePanel(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        string? closureDimensionJson,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        var positioning = (ReadFeatureMap(closureDimensionJson) & ClosureFeaturePositioning) != 0;
+
+        var position = new DiscoveredNumericFeature("current_state_position", "Position", positioning, 0, 100, 1, "%");
+        DiscoveredEnumFeature? stateControl = positioning
+            ? new DiscoveredEnumFeature("target_state_position", "State", true, MatterCanonicalVocabulary.CoverOpenClose)
+            : null;
+
+        return new DiscoveredCoverDevice(sourceId, friendlyName, null, position, stateControl,
+            UnmappedProperties: FilterUnmapped(unmapped, ClusterClosureDimension),
+            BatteryLow: BuildBatteryLowFeature(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource)));
+    }
+
+    internal static uint ReadFeatureMap(string? clusterAttributeJson)
+        => ReadUintAttributeByKey(clusterAttributeJson, FeatureMapAttrDecimalKey) ?? 0;
 
     private static DiscoveredLockDevice MapAsLock(
         string sourceId,

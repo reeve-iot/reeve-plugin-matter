@@ -106,7 +106,8 @@ public static class MatterCommandTranslator
 
     public static IReadOnlyList<ClusterWrite> Translate(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -125,7 +126,7 @@ public static class MatterCommandTranslator
                 TranslateLock(command, writes, deviceSnapshot);
                 break;
             case DeviceType.Cover:
-                TranslateCover(command, writes);
+                TranslateCover(command, writes, deviceSnapshot, coverFlavour);
                 break;
             case DeviceType.Climate:
                 TranslateClimate(command, writes, deviceSnapshot);
@@ -154,12 +155,13 @@ public static class MatterCommandTranslator
     }
 
     public static IReadOnlyCollection<uint> ClustersConsultedBy(
-        DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot)
+        DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot,
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         var probe = new MatterSnapshotProbe(snapshot);
-        Translate(command, probe);
+        Translate(command, probe, coverFlavour);
         TranslateInvokes(command, probe);
         ColorIsTemperatureOnly(command, probe);
         return probe.GetConsulted();
@@ -201,10 +203,11 @@ public static class MatterCommandTranslator
     public static bool ReachesTheWire(
         DeviceType deviceType,
         DeviceCommandValue value,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
     {
         var single = new DeviceCommand(deviceType, [value]);
-        return Translate(single, deviceSnapshot).Count > 0 || TranslateInvokes(single, deviceSnapshot).Count > 0;
+        return Translate(single, deviceSnapshot, coverFlavour).Count > 0 || TranslateInvokes(single, deviceSnapshot).Count > 0;
     }
 
     public readonly record struct ClusterInvoke(uint ClusterId, uint CommandId, string CommandJson);
@@ -505,7 +508,106 @@ public static class MatterCommandTranslator
         writes.Add(new ClusterWrite(MatterClusterMapper.ClusterDoorLock, AttrDoorLockTargetState, Int(wire)));
     }
 
-    private static void TranslateCover(DeviceCommand command, List<ClusterWrite> writes)
+    private static void TranslateCover(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot,
+        MatterClusterMapper.CoverFlavour coverFlavour)
+    {
+        switch (coverFlavour)
+        {
+            case MatterClusterMapper.CoverFlavour.Closure:
+                TranslateClosure(command, writes, snapshot);
+                break;
+            case MatterClusterMapper.CoverFlavour.ClosurePanel:
+                TranslateClosurePanel(command, writes, snapshot);
+                break;
+            default:
+                TranslateWindowCovering(command, writes);
+                break;
+        }
+    }
+
+    public static void RefuseWhileLatched(
+        DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot, MatterClusterMapper.CoverFlavour coverFlavour)
+    {
+        if (command.DeviceType != DeviceType.Cover || !MovesPosition(command, coverFlavour)) return;
+
+        var (clusterId, stateAttribute) = coverFlavour == MatterClusterMapper.CoverFlavour.Closure
+            ? (MatterClusterMapper.ClusterClosureControl, MatterClusterMapper.ClosureControlAttrOverallCurrentState)
+            : (MatterClusterMapper.ClusterClosureDimension, MatterClusterMapper.ClosureDimensionAttrCurrentState);
+        if (!snapshot.TryGetValue(clusterId, out var clusterJson)
+            || !MatterClusterMapper.ClosureStateIsLatched(clusterJson, stateAttribute))
+            return;
+
+        throw new MatterCommandNotTranslatableException(
+            "The closure is latched, and the device refuses a position change while it is latched. Reeve does not "
+            + "unlatch a closure by itself; unlatch it on the device first. Nothing was sent.");
+    }
+
+    private static bool MovesPosition(DeviceCommand command, MatterClusterMapper.CoverFlavour coverFlavour)
+    {
+        if (coverFlavour == MatterClusterMapper.CoverFlavour.WindowCovering) return false;
+        if (coverFlavour == MatterClusterMapper.CoverFlavour.ClosurePanel && TryGetNumber(command, "cover.position", out _))
+            return true;
+        return TryGetToken(command, "cover.state", out var token)
+            && (string.Equals(token.Trim(), CoverStateTokens.Open, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token.Trim(), CoverStateTokens.Close, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LacksPositioning(IReadOnlyDictionary<uint, string>? snapshot, uint clusterId) =>
+        snapshot is not null
+        && snapshot.TryGetValue(clusterId, out var clusterJson)
+        && (MatterClusterMapper.ReadFeatureMap(clusterJson) & MatterClusterMapper.ClosureFeaturePositioning) == 0;
+
+    private static void TranslateClosure(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (!TryGetToken(command, "cover.state", out var token)) return;
+
+        var cluster = MatterClusterMapper.ClusterClosureControl;
+        var verb = token.Trim();
+        if (string.Equals(verb, CoverStateTokens.Stop, StringComparison.OrdinalIgnoreCase))
+        {
+            writes.Add(new ClusterWrite(cluster, MatterPlugin.AttrClosureControlMainState, Int(0)));
+            return;
+        }
+
+        if (LacksPositioning(snapshot, cluster)) return;
+
+        var opens = string.Equals(verb, CoverStateTokens.Open, StringComparison.OrdinalIgnoreCase);
+        if (!opens && !string.Equals(verb, CoverStateTokens.Close, StringComparison.OrdinalIgnoreCase)) return;
+
+        writes.Add(new ClusterWrite(cluster, MatterPlugin.AttrClosureControlOverallTargetState,
+            Int((int)(opens
+                ? MatterPlugin.ClosureControlTargetMoveToFullyOpen
+                : MatterPlugin.ClosureControlTargetMoveToFullyClosed))));
+    }
+
+    private static void TranslateClosurePanel(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        var cluster = MatterClusterMapper.ClusterClosureDimension;
+        if (LacksPositioning(snapshot, cluster)) return;
+
+        if (TryGetToken(command, "cover.state", out var token))
+        {
+            var verb = token.Trim();
+            if (string.Equals(verb, CoverStateTokens.Open, StringComparison.OrdinalIgnoreCase))
+                writes.Add(new ClusterWrite(cluster, MatterPlugin.AttrClosureDimensionTargetState,
+                    Int(MatterPlugin.ClosureDimensionFullyOpen100ths)));
+            else if (string.Equals(verb, CoverStateTokens.Close, StringComparison.OrdinalIgnoreCase))
+                writes.Add(new ClusterWrite(cluster, MatterPlugin.AttrClosureDimensionTargetState,
+                    Int(MatterPlugin.ClosureDimensionFullyClosed100ths)));
+        }
+
+        if (TryGetNumber(command, "cover.position", out var positionPct))
+        {
+            var clamped = Math.Clamp(positionPct, 0, 100);
+            var position100ths = (int)Math.Round((100 - clamped) * 100, MidpointRounding.AwayFromZero);
+            writes.Add(new ClusterWrite(cluster, MatterPlugin.AttrClosureDimensionTargetState, Int(position100ths)));
+        }
+    }
+
+    private static void TranslateWindowCovering(DeviceCommand command, List<ClusterWrite> writes)
     {
         if (TryGetToken(command, "cover.state", out var token) &&
             TryMapToken(CoverMotionWire, token, out var wire))
