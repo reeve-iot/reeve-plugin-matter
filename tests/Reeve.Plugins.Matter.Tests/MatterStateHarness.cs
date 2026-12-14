@@ -397,10 +397,13 @@ internal sealed class FakeMatterAdapter
 
     public bool NoSessionForVendorSchema { get; set; }
 
+    public bool NoSessionForForget { get; set; }
+
     private int _readsSeen;
 
     internal bool TripNoSession(AdapterCommand command)
     {
+        if (NoSessionForForget && command.CommandKind == MatterAdapterSessionFrames.CommandKinds.ForgetNode) return true;
         if (NoSessionForVendorSchema && command.CommandKind == MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad) return true;
         if (NoSessionAfterReads is not { } limit) return false;
         if (command.CommandKind != MatterAdapterSessionFrames.CommandKinds.ClusterRead) return false;

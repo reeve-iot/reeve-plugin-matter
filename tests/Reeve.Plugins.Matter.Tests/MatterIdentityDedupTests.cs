@@ -223,6 +223,23 @@ public sealed class MatterIdentityDedupTests
     }
 
     [Fact]
+    public async Task ResolveIdentity_NoAdapterSessionToForgetThroughOldNode_StaysAndNothingThrows()
+    {
+        var harness = MatterStateHarness.Create();
+        var stale = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(-1), UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(stale, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        harness.Adapter.NoSessionForForget = true;
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
+        resolved.LogicalDeviceId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ResolveIdentity_OldNodeTheAdapterCannotRelease_StaysAndTheNewNodeKeepsNoLogicalId()
     {
         var harness = MatterStateHarness.Create();
