@@ -111,7 +111,7 @@ public sealed class MatterIdentityDedupTests
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u,
             LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         resolved.UniqueId.Should().Be("SAME");
         resolved.LogicalDeviceId.Should().Be(oldLogicalId, "the re-paired device keeps its logical identity");
@@ -138,7 +138,7 @@ public sealed class MatterIdentityDedupTests
         var fresh = new StoredNode(Guid.NewGuid(), 8UL, 0, 0, 0u,
             LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         resolved.LogicalDeviceId.Should().Be(oldLogicalId, "the re-paired device keeps its logical identity");
         (await harness.Plugin.FabricStore.GetNodeAsync(7UL, CancellationToken.None))
@@ -179,7 +179,7 @@ public sealed class MatterIdentityDedupTests
         harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         resolved.LogicalDeviceId.Should().Be(oldLogicalId);
         (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().BeNull();
@@ -196,7 +196,7 @@ public sealed class MatterIdentityDedupTests
         harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         harness.Adapter.ForgetRequests.Select(r => r.NodeId).Should().Equal([1UL]);
         harness.Adapter.DecommissionRequests.Should().BeEmpty("RemoveFabric must not be sent to the old node");
@@ -215,7 +215,7 @@ public sealed class MatterIdentityDedupTests
         harness.Adapter.ForgetErrorCode = "unknown_node";
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         resolved.LogicalDeviceId.Should().Be(oldLogicalId);
         (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().BeNull();
@@ -233,7 +233,7 @@ public sealed class MatterIdentityDedupTests
         harness.Adapter.NoSessionForForget = true;
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
         resolved.LogicalDeviceId.Should().BeNull();
@@ -249,7 +249,7 @@ public sealed class MatterIdentityDedupTests
         harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         harness.Adapter.ForgetRequests.Should().BeEmpty();
         (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
@@ -280,6 +280,75 @@ public sealed class MatterIdentityDedupTests
     }
 
     [Fact]
+    public async Task ResolveIdentity_RePairOfADeviceThatNeverInheritedAnId_KeepsItsEffectiveDeviceId()
+    {
+        var harness = MatterStateHarness.Create();
+        var stale = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            LogicalDeviceId: null, DateTimeOffset.UtcNow.AddDays(-1), UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(stale, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
+
+        resolved.LogicalDeviceId.Should().Be(MatterPlugin.DeterministicDeviceId(1UL));
+    }
+
+    [Fact]
+    public async Task BackfillOfAnOlderRecord_LeavesTheNewerNodeItsOwnLogicalId()
+    {
+        var harness = MatterStateHarness.Create();
+        var newerLogicalId = Guid.NewGuid();
+        var older = new StoredNode(Guid.NewGuid(), 1UL, 0, 0, 0u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(-1));
+        var newer = new StoredNode(Guid.NewGuid(), 2UL, 0x1234, 0x5678, 0x0100u,
+            newerLogicalId, DateTimeOffset.UtcNow, UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(older, CancellationToken.None);
+        await harness.Plugin.FabricStore.SaveNodeAsync(newer, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+
+        await harness.Plugin.BackfillIdentityIfUnresolvedAsync(older, CancellationToken.None);
+
+        (await harness.Plugin.FabricStore.GetNodeAsync(2UL, CancellationToken.None))!
+            .LogicalDeviceId.Should().Be(newerLogicalId);
+    }
+
+    [Fact]
+    public async Task ResolveIdentity_NodesCommissionedAtTheSameInstant_NothingIsEvicted()
+    {
+        var harness = MatterStateHarness.Create();
+        var at = DateTimeOffset.UtcNow;
+        var existing = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            Guid.NewGuid(), at, UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(existing, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, at);
+
+        await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+
+        harness.Adapter.ForgetRequests.Should().BeEmpty();
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ResolveIdentity_FreshNodeWhileAStoredNodeLooksCommissionedLater_EvictsNothing()
+    {
+        var harness = MatterStateHarness.Create();
+        var existing = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(1), UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(existing, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
+
+        harness.Adapter.ForgetRequests.Should().BeEmpty();
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
+        resolved.NodeId.Should().Be(2UL);
+        resolved.LogicalDeviceId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ResolveIdentity_OldNodeTheAdapterCannotRelease_StaysAndTheNewNodeKeepsNoLogicalId()
     {
         var harness = MatterStateHarness.Create();
@@ -290,7 +359,7 @@ public sealed class MatterIdentityDedupTests
         harness.Adapter.ForgetSucceeds = false;
         var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
 
-        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None, isFreshlyCommissioned: true);
 
         (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
         harness.Sink.Removed.Should().NotContain(MatterPlugin.DeviceSourceId(1UL, 1));

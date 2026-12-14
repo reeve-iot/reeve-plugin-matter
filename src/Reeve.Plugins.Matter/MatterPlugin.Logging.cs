@@ -60,6 +60,9 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with the later-commissioned node {NewNodeId} — releasing the stale duplicate in the adapter without removing it from the device, and dropping it.")]
     private static partial void LogStaleDuplicateRemoved(ILogger logger, Guid instanceId, ulong oldNodeId, ulong newNodeId);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[MatterPlugin:{InstanceId}] Stored node {StoredNodeId} has the UniqueID {UniqueId} of freshly-commissioned node {NewNodeId} but is recorded as commissioned later, so the host clock went back or the record is wrong. Nothing was removed; remove the stale device with Remove device.")]
+    private static partial void LogStoredNodeCommissionedInTheFuture(ILogger logger, Guid instanceId, ulong storedNodeId, ulong newNodeId, string uniqueId);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with the later-commissioned node {NewNodeId} but the adapter did not release it ({Failure}); the old device stays in Reeve until the operator removes it with Remove device, and it is not checked again. The new node keeps working as a separate device.")]
     private static partial void LogStaleDuplicateKept(ILogger logger, Guid instanceId, ulong oldNodeId, ulong newNodeId, string failure);
 
