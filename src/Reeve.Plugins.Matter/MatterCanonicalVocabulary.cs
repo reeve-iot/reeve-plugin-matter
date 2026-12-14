@@ -21,6 +21,12 @@ internal static class MatterCanonicalVocabulary
         CoverStateTokens.Stop,
     ];
 
+    public static readonly IReadOnlyList<string> CoverOpenClose =
+    [
+        CoverStateTokens.Open,
+        CoverStateTokens.Close,
+    ];
+
     public static readonly IReadOnlyList<string> FanModes =
     [
         FanModeTokens.Stopped,

@@ -10,6 +10,9 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 ### Added
 
+- A Closure (`0x0230`) and a Closure Panel (`0x0231`) are Reeve covers, each endpoint its own. A closure opens, closes and
+  stops through `MoveTo` and `Stop` and reports its discrete position and whether it is moving; a panel is positioned
+  through `SetTarget` and reports its position. Both were absent from Reeve.
 - A Rain Sensor (`0x0044`) reports `sensor.rainDetected` and a Water Freeze Detector (`0x0041`) reports
   `sensor.freezeDetected`, both straight from BooleanState, where they were unknown devices carrying the raw
   `matter_boolean_state` property.

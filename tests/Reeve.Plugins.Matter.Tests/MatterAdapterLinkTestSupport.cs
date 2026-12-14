@@ -344,6 +344,15 @@ internal static class MatterPluginTestSeam
         SeedClusterMethod.Invoke(accumulator, [deviceSourceId, clusterId, attrJson]);
     }
 
+    private static readonly FieldInfo DeviceTypeIdsField =
+        typeof(MatterPlugin).GetField("_deviceTypeIds", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    public static void SeedDeviceTypeId(MatterPlugin plugin, string deviceSourceId, uint deviceTypeId)
+    {
+        var map = DeviceTypeIdsField.GetValue(plugin)!;
+        map.GetType().GetProperty("Item")!.SetValue(map, deviceTypeId, [deviceSourceId]);
+    }
+
     private static readonly FieldInfo KnownClassifiedSourcesField =
         typeof(MatterPlugin).GetField("_knownClassifiedSources", BindingFlags.NonPublic | BindingFlags.Instance)!;
 

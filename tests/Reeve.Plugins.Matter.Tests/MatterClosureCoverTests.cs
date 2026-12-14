@@ -1,0 +1,359 @@
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.Plugins.Matter;
+using Xunit;
+
+namespace Reeve.Plugins.Matter.Tests;
+
+public sealed class MatterClosureCoverTests
+{
+    private const string SourceId = "9:1";
+    private static readonly Guid Id = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    private const uint Positioning = 0x01;
+    private const uint MotionLatching = 0x02;
+    private const uint Instantaneous = 0x04;
+
+    private const uint StopCommand = 0x00;
+    private const uint MoveToCommand = 0x01;
+    private const uint SetTargetCommand = 0x00;
+    private const int TimedInvokeWindowMs = 10_000;
+
+    private static string ClosureControl(
+        uint features, int mainState = 0, string overallCurrentState = "null", string acceptedCommands = "[0,1]")
+        => $$"""{"1":{{mainState}},"3":{{overallCurrentState}},"4":null,"65529":{{acceptedCommands}},"65532":{{features}}}""";
+
+    private static string ClosureDimension(uint features, string currentState = "null", string acceptedCommands = "[0,1]")
+        => $$"""{"0":{{currentState}},"1":null,"65529":{{acceptedCommands}},"65532":{{features}}}""";
+
+    private static IReadOnlyDictionary<uint, string> Endpoint(uint clusterId, string json)
+        => new Dictionary<uint, string> { [clusterId] = json };
+
+    private static DiscoveredCoverDevice Discover(uint deviceTypeId, uint clusterId, string json)
+        => MatterClusterMapper.Map(SourceId, "Closure", Endpoint(clusterId, json), [deviceTypeId])
+            .Should().BeOfType<DiscoveredCoverDevice>().Subject;
+
+    private static CoverDevice Publish(uint deviceTypeId, uint clusterId, string json)
+        => MatterStateTranslator.Translate(
+                Id, SourceId, "Closure", Endpoint(clusterId, json), online: true, lastUpdateUtc: null, deviceTypeId: deviceTypeId)
+            .Should().BeOfType<CoverDevice>().Subject;
+
+    private static MatterStateHarness Harness(uint deviceTypeId, uint clusterId, string json)
+    {
+        var harness = MatterStateHarness.Create();
+        MatterPluginTestSeam.SeedDeviceTypeId(harness.Plugin, SourceId, deviceTypeId);
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, clusterId, json);
+        return harness;
+    }
+
+    private static DeviceCommand State(string token) => new(DeviceType.Cover,
+        [new DeviceCommandValue("cover.state", CapabilityKind.Enum, TokenValue: token)]);
+
+    private static DeviceCommand Position(double percent) => new(DeviceType.Cover,
+        [new DeviceCommandValue("cover.position", CapabilityKind.Number, NumberValue: percent)]);
+
+    [Fact]
+    public void A_closure_with_positioning_is_a_cover_that_opens_closes_and_stops()
+    {
+        var cover = Discover(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+
+        cover.StateControl.Should().NotBeNull();
+        cover.StateControl!.IsControllable.Should().BeTrue();
+        cover.StateControl.AllowedValues.Should().BeEquivalentTo(
+            [CoverStateTokens.Open, CoverStateTokens.Close, CoverStateTokens.Stop]);
+        cover.Position.IsControllable.Should().BeFalse("a closure reports only discrete positions, so it is driven by the state verbs");
+        cover.Moving.Should().NotBeNull();
+        cover.TiltPercent.Should().BeNull();
+        cover.DeviceClass.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_instantaneous_closure_offers_no_stop_and_no_moving()
+    {
+        var cover = Discover(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | Instantaneous));
+
+        cover.StateControl!.AllowedValues.Should().BeEquivalentTo([CoverStateTokens.Open, CoverStateTokens.Close]);
+        cover.Moving.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_closure_without_positioning_offers_no_open_or_close()
+    {
+        var cover = Discover(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(MotionLatching));
+
+        cover.StateControl.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_closure_panel_with_positioning_is_a_cover_with_a_settable_position()
+    {
+        var cover = Discover(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+
+        cover.Position.IsControllable.Should().BeTrue();
+        cover.StateControl!.AllowedValues.Should().BeEquivalentTo([CoverStateTokens.Open, CoverStateTokens.Close],
+            "Closure Dimension has no Stop command");
+        cover.Moving.Should().BeNull();
+        cover.TiltPercent.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_closure_panel_without_positioning_offers_no_position_or_state_control()
+    {
+        var cover = Discover(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(MotionLatching));
+
+        cover.Position.IsControllable.Should().BeFalse();
+        cover.StateControl.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(MatterClusterMapper.ClusterClosureControl)]
+    [InlineData(MatterClusterMapper.ClusterClosureDimension)]
+    public void An_endpoint_without_a_device_type_is_a_cover_by_its_closure_cluster(uint clusterId)
+    {
+        MatterClusterMapper.Map(SourceId, "Closure", Endpoint(clusterId, "{}"), 0u)
+            .Should().BeOfType<DiscoveredCoverDevice>();
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 100)]
+    [InlineData(2, null)]
+    [InlineData(3, null)]
+    [InlineData(4, null)]
+    [InlineData(5, null)]
+    public void A_closure_publishes_its_discrete_position_on_the_open_axis(int currentPosition, int? expected)
+    {
+        var cover = Publish(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning, overallCurrentState: $$"""{"0":{{currentPosition}},"3":true}"""));
+
+        cover.Position.Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_closure_whose_current_position_is_unknown_publishes_no_position()
+    {
+        var cover = Publish(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning, overallCurrentState: """{"0":null,"3":null}"""));
+
+        cover.Position.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    public void A_closure_is_moving_only_in_the_Moving_main_state(int mainState, bool expected)
+    {
+        var cover = Publish(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning, mainState));
+
+        cover.Moving.Should().Be(expected);
+    }
+
+    [Fact]
+    public void An_instantaneous_closure_publishes_no_moving()
+    {
+        var cover = Publish(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | Instantaneous, mainState: 1));
+
+        cover.Moving.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_closure_without_positioning_publishes_no_position()
+    {
+        var cover = Publish(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(MotionLatching, overallCurrentState: """{"0":1,"1":true,"3":false}"""));
+
+        cover.Position.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0, 100)]
+    [InlineData(10000, 0)]
+    [InlineData(2500, 75)]
+    [InlineData(5000, 50)]
+    public void A_closure_panel_publishes_its_position_on_the_open_axis(int position100ths, int expected)
+    {
+        var cover = Publish(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension,
+            ClosureDimension(Positioning, currentState: $$"""{"0":{{position100ths}}}"""));
+
+        cover.Position.Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_closure_panel_without_a_current_state_publishes_no_position()
+    {
+        Publish(
+                MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning))
+            .Position.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_closure_panel_without_positioning_publishes_no_position()
+    {
+        Publish(
+                MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension,
+                ClosureDimension(MotionLatching, currentState: """{"1":true}"""))
+            .Position.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(CoverStateTokens.Open, 1)]
+    [InlineData(CoverStateTokens.Close, 0)]
+    public async Task A_closure_opens_and_closes_with_MoveTo_carrying_the_target_position(string token, int targetPosition)
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
+
+        harness.Adapter.WriteRequests.Should().BeEmpty();
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterClosureControl);
+        invoke.CommandId.Should().Be(MoveToCommand);
+        invoke.CommandJson.Should().Be($$"""{"0":{{targetPosition}}}""");
+        invoke.TimedInvokeTimeoutMs.Should().Be(TimedInvokeWindowMs, "MoveTo is a timed command");
+    }
+
+    [Fact]
+    public async Task A_closure_stops_with_the_Stop_command()
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Stop), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterClosureControl);
+        invoke.CommandId.Should().Be(StopCommand);
+        invoke.CommandJson.Should().Be("{}");
+    }
+
+    [Fact]
+    public async Task A_closure_refuses_a_stop_it_does_not_accept()
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | Instantaneous, acceptedCommands: "[1]"));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(
+            SourceId, State(CoverStateTokens.Stop), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CoverStateTokens.Open)]
+    [InlineData(CoverStateTokens.Close)]
+    public async Task A_closure_without_positioning_refuses_open_and_close(string token)
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(MotionLatching));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_closure_refuses_a_numeric_position_because_it_only_has_discrete_ones()
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(40), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CoverStateTokens.Open, 0)]
+    [InlineData(CoverStateTokens.Close, 10000)]
+    public async Task A_closure_panel_opens_and_closes_with_SetTarget(string token, int position100ths)
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterClosureDimension);
+        invoke.CommandId.Should().Be(SetTargetCommand);
+        invoke.CommandJson.Should().Be($$"""{"0":{{position100ths}}}""");
+        invoke.TimedInvokeTimeoutMs.Should().Be(TimedInvokeWindowMs, "SetTarget is a timed command");
+    }
+
+    [Theory]
+    [InlineData(100, 0)]
+    [InlineData(75, 2500)]
+    [InlineData(0, 10000)]
+    [InlineData(150, 0)]
+    public async Task A_closure_panel_moves_to_a_position_on_the_inverted_axis(double percentOpen, int position100ths)
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(percentOpen), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.CommandId.Should().Be(SetTargetCommand);
+        invoke.CommandJson.Should().Be($$"""{"0":{{position100ths}}}""");
+    }
+
+    [Fact]
+    public async Task A_closure_panel_has_no_stop()
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(
+            SourceId, State(CoverStateTokens.Stop), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_closure_panel_without_positioning_refuses_a_position()
+    {
+        var harness = Harness(
+            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(MotionLatching));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(50), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_window_covering_endpoint_is_still_driven_by_the_window_covering_commands()
+    {
+        var harness = MatterStateHarness.Create();
+        MatterPluginTestSeam.SeedDeviceTypeId(harness.Plugin, SourceId, MatterClusterMapper.DeviceTypeWindowCovering);
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, MatterClusterMapper.ClusterWindowCovering, "{}");
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterWindowCovering);
+        invoke.CommandId.Should().Be(MatterPlugin.WindowCoveringCommandUpOrOpen);
+    }
+}

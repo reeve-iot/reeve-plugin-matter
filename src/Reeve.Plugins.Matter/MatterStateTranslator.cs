@@ -531,6 +531,12 @@ public static class MatterStateTranslator
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
         bool? batteryLow)
     {
+        if (snapshot.ContainsKey(MatterClusterMapper.ClusterClosureControl))
+            return BuildClosure(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
+
+        if (snapshot.ContainsKey(MatterClusterMapper.ClusterClosureDimension))
+            return BuildClosurePanel(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
+
         var lift100ths = ReadNumber(snapshot, MatterClusterMapper.ClusterWindowCovering, AttrCurrentPositionLiftPercent100ths);
         var liftLegacy = ReadNumber(snapshot, MatterClusterMapper.ClusterWindowCovering, AttrCurrentPositionLiftPercentage);
         int? position =
@@ -548,6 +554,65 @@ public static class MatterStateTranslator
             UnmappedProperties: unmapped,
             TiltPercent: tiltPercent,
             DeviceClass: deviceClass,
+            BatteryLow: batteryLow);
+    }
+
+    private const int ClosureCurrentPositionFullyClosed = 0;
+    private const int ClosureCurrentPositionFullyOpened = 1;
+    private const int ClosureMainStateMoving = 1;
+
+    private static CoverDevice BuildClosure(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
+        bool? batteryLow)
+    {
+        var features = MatterClusterMapper.ReadFeatureMap(snapshot[MatterClusterMapper.ClusterClosureControl]);
+
+        int? position = null;
+        if ((features & MatterClusterMapper.ClosureFeaturePositioning) != 0
+            && ReadStructNumber(snapshot, MatterClusterMapper.ClusterClosureControl,
+                MatterClusterMapper.ClosureControlAttrOverallCurrentState, MatterClusterMapper.ClosureStateFieldPosition) is { } current)
+        {
+            position = (int)current switch
+            {
+                ClosureCurrentPositionFullyClosed => 0,
+                ClosureCurrentPositionFullyOpened => 100,
+                _ => null,
+            };
+        }
+
+        bool? moving = null;
+        if ((features & MatterClusterMapper.ClosureControlFeatureInstantaneous) == 0
+            && ReadNumber(snapshot, MatterClusterMapper.ClusterClosureControl, MatterClusterMapper.ClosureControlAttrMainState) is { } mainState)
+        {
+            moving = (int)mainState == ClosureMainStateMoving;
+        }
+
+        return new CoverDevice(id, sourceId, friendlyName, online, lastUpdateUtc, position,
+            Moving: moving,
+            UnmappedProperties: unmapped,
+            BatteryLow: batteryLow);
+    }
+
+    private static CoverDevice BuildClosurePanel(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
+        bool? batteryLow)
+    {
+        var features = MatterClusterMapper.ReadFeatureMap(snapshot[MatterClusterMapper.ClusterClosureDimension]);
+
+        int? position = null;
+        if ((features & MatterClusterMapper.ClosureFeaturePositioning) != 0
+            && ReadStructNumber(snapshot, MatterClusterMapper.ClusterClosureDimension,
+                MatterClusterMapper.ClosureDimensionAttrCurrentState, MatterClusterMapper.ClosureStateFieldPosition) is { } current)
+        {
+            position = (int)Math.Clamp(100 - Math.Round(current / 100.0, MidpointRounding.AwayFromZero), 0, 100);
+        }
+
+        return new CoverDevice(id, sourceId, friendlyName, online, lastUpdateUtc, position,
+            UnmappedProperties: unmapped,
             BatteryLow: batteryLow);
     }
 

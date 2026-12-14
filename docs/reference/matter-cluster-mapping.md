@@ -17,6 +17,7 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | Thermostat | `0x0301` | Climate, even when the cluster read timed out |
 | SmokeCoAlarm | `0x0076` | Smoke/CO detector, even when the cluster read timed out |
 | WindowCovering | `0x0202` | Cover |
+| Closure / Closure Panel | `0x0230`,`0x0231` | Cover; see "Closure `0x0104` and Closure Dimension `0x0105`" |
 | DoorLock | `0x000A` | Lock |
 | Fan | `0x002B` | Fan |
 | WaterValve | `0x0042` | Valve |
@@ -42,6 +43,7 @@ Used when no device type matched. A node implementing several mapped clusters re
 | Thermostat | `0x0201` | Climate | current temp, target temp, system mode and, from `ThermostatUserInterfaceConfiguration` `0x0204` on the same endpoint, child lock; `0x0204` alone does not select a class. See "Thermostat `0x0201`" |
 | SmokeCoAlarm | `0x005C` | Smoke/CO detector | see "SmokeCoAlarm" below |
 | WindowCovering | `0x0102` | Cover | lift/tilt percent + OPEN/CLOSE/STOP. See "Attributes, enums and commands" |
+| ClosureControl / ClosureDimension | `0x0104`,`0x0105` | Cover | see "Closure `0x0104` and Closure Dimension `0x0105`" |
 | DoorLock | `0x0101` | Lock | reads `jammed` (LockState 0, NotFullyLocked) / `locked` / `unlocked` / `unlatched`, and `unknown` when LockState is absent or outside 0–3. See "Door lock `0x0101`" |
 | FanControl | `0x0202` | Fan | `fan.isOn` (writes FanMode On 4 / Off 0) + `fan.fanMode` `stopped`/`low`/`medium`/`high`/`auto`. A device value On (4) reads `high`, Smart (6) reads null. Any other token is refused and nothing is sent |
 | ValveConfigurationAndControl | `0x0081` | Valve | open state, position and open/close commands. See "Valve `0x0081`" |
@@ -138,6 +140,21 @@ A speaker is a media player with a volume and a mute, and no playback state. `On
 ### Window covering `0x0102`
 
 `Type` `0x0000` selects the cover class: `0`–`3`, `5`, `6` shade, `4` curtain, `7`, `8` blind. Commands are `UpOrOpen 0x00`, `DownOrClose 0x01`, `StopMotion 0x02`, `GoToLiftPercentage 0x05` and `GoToTiltPercentage 0x08`. A canonical position of 100 sends lift percentage 0 (open).
+
+### Closure `0x0104` and Closure Dimension `0x0105`
+
+A Closure endpoint (`0x0230`, Closure Control) and each Closure Panel endpoint (`0x0231`, Closure Dimension) is its own Cover. Panels are not folded into their parent: each panel has its own `SetTarget`, and one Cover position cannot stand for several panels, while the closure's own `MoveTo` drives the whole assembly. Closure Dimension carries no tilt, so `cover.tiltPercent` and `cover.deviceClass` are never declared for either; a panel that rotates or modulates is shown by its position like any other. An endpoint with either cluster and no device type is also a Cover.
+
+Both clusters measure position on the closed axis: `0.00%` is open and `100.00%` is closed, the opposite of `cover.position`, so the plugin inverts it as it does for window coverings.
+
+| | Closure Control (Closure) | Closure Dimension (Closure Panel) |
+|---|---|---|
+| `cover.position` | read-only: `OverallCurrentState.Position` FullyClosed 0, FullyOpened 100, every other value (PartiallyOpened, Pedestrian, Ventilation, Signature) null | read and write: `CurrentState.Position` percent100ths inverted; a write sends `SetTarget 0x00` with `Position` |
+| `cover.state` | `open` sends `MoveTo 0x01` with `Position` MoveToFullyOpen 1, `close` MoveToFullyClosed 0, `stop` sends `Stop 0x00` | `open` sends `SetTarget` position 0, `close` position 10000; no `stop`, the cluster has none |
+| `cover.moving` | `MainState` Moving | not declared |
+| Features read | Positioning declares `cover.state` and publishes the position; Instantaneous removes `stop` and `cover.moving` | Positioning declares the position and `cover.state` |
+
+`MoveTo` and `SetTarget` are timed commands and are sent with a 10 s timed-invoke window. Without the Positioning feature the endpoint is a Cover with no `cover.state` and no position, and an `open`, `close` or position command is refused; a numeric position sent to a Closure is refused, since it has only the discrete ones. A command the device's `AcceptedCommandList` does not name, such as `Stop` on an Instantaneous closure, is refused before the wire. The latch, speed, calibration, ventilation and pedestrian positions, protection and manual-operation features are not mapped.
 
 ### Light
 
