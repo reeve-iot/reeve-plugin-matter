@@ -151,7 +151,7 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<string, uint> _deviceTypeIds;
 
-    private static uint ClassifiedDeviceTypeId(IReadOnlyList<uint> deviceTypes, uint primary)
+    internal static uint ClassifiedDeviceTypeId(IReadOnlyList<uint> deviceTypes, uint primary)
         => MatterClusterMapper.TryResolveClassifyingDeviceType(deviceTypes, out var deviceTypeId)
             ? deviceTypeId
             : primary;

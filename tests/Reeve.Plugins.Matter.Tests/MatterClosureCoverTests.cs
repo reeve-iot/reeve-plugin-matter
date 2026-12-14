@@ -1,4 +1,3 @@
-using System.Reflection;
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -669,14 +668,7 @@ public sealed class MatterClosureCoverTests
 
         MatterClusterMapper.Map(SourceId, "Blind", snapshot, deviceTypes)
             .Should().BeOfType<DiscoveredCoverDevice>();
-        MatterStateTranslator.Translate(
-                Id, SourceId, "Blind", snapshot, online: true, lastUpdateUtc: null,
-                deviceTypeId: MatterClusterMapper.DeviceTypeWindowCovering)
-            .Should().BeOfType<CoverDevice>();
-
-        var stored = (uint)typeof(MatterPlugin)
-            .GetMethod("ClassifiedDeviceTypeId", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [deviceTypes, deviceTypes[0]])!;
+        var stored = MatterPlugin.ClassifiedDeviceTypeId(deviceTypes, deviceTypes[0]);
         MatterStateTranslator.Translate(
                 Id, SourceId, "Blind", snapshot, online: true, lastUpdateUtc: null, deviceTypeId: stored)
             .Should().BeOfType<CoverDevice>();
