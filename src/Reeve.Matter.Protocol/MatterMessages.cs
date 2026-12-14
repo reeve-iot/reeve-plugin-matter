@@ -214,6 +214,20 @@ public record MatterDecommissionResponse(
     bool? Initiated = null
 );
 
+public record MatterForgetNodeRequest(
+    Guid CorrelationId,
+    ulong NodeId
+);
+
+public record MatterForgetNodeResponse(
+    Guid CorrelationId,
+    bool Success,
+    ulong NodeId,
+    string? ErrorCode = null,
+    string? ErrorMessage = null,
+    double? DurationMs = null
+);
+
 public record MatterClusterReadRequest(
     Guid CorrelationId,
     ulong NodeId,

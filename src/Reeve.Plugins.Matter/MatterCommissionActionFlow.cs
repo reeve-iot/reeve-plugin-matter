@@ -333,7 +333,7 @@ public sealed partial class MatterCommissionActionFlow : IInstanceActionFlow
             UniqueId: null,
             Label: string.IsNullOrWhiteSpace(nodeLabel) ? null : nodeLabel);
 
-        nodeRecord = await _plugin.ResolveIdentityAndDedupeAsync(nodeRecord, ct);
+        nodeRecord = await _plugin.ResolveIdentityAndDedupeAsync(nodeRecord, ct, isFreshlyCommissioned: true);
         await _plugin.FabricStore.SaveNodeAsync(nodeRecord, ct);
         if (!string.IsNullOrWhiteSpace(nodeLabel))
             await _plugin.ApplyNodeLabelAsync(response.NodeId, nodeLabel, ct);

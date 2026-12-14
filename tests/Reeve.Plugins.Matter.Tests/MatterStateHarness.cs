@@ -342,6 +342,11 @@ internal sealed class FakeMatterAdapter
     public List<MatterClusterInvokeRequest> InvokeRequests { get; } = new();
     public List<MatterClusterSubscribeRequest> SubscribeRequests { get; } = new();
     public List<MatterClusterReadRequest> ReadRequests { get; } = new();
+    public List<MatterDecommissionRequest> DecommissionRequests { get; } = new();
+    public bool DecommissionSucceeds { get; set; } = true;
+    public List<MatterForgetNodeRequest> ForgetRequests { get; } = new();
+    public bool ForgetSucceeds { get; set; } = true;
+    public string ForgetErrorCode { get; set; } = "forget_failed";
     public List<MatterSetThreadNetworkRequest> ThreadNetworkRequests { get; } = new();
     public bool ThreadNetworkSuccess { get; set; } = true;
     public string? ThreadNetworkErrorCode { get; set; }
@@ -392,10 +397,13 @@ internal sealed class FakeMatterAdapter
 
     public bool NoSessionForVendorSchema { get; set; }
 
+    public bool NoSessionForForget { get; set; }
+
     private int _readsSeen;
 
     internal bool TripNoSession(AdapterCommand command)
     {
+        if (NoSessionForForget && command.CommandKind == MatterAdapterSessionFrames.CommandKinds.ForgetNode) return true;
         if (NoSessionForVendorSchema && command.CommandKind == MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad) return true;
         if (NoSessionAfterReads is not { } limit) return false;
         if (command.CommandKind != MatterAdapterSessionFrames.CommandKinds.ClusterRead) return false;
@@ -498,6 +506,22 @@ internal sealed class FakeMatterAdapter
                 var req = MatterAdapterSessionFrames.ReadPayload(command.PayloadJson, MatterProtocolJson.Default.MatterClusterSubscribeRequest)!;
                 SubscribeRequests.Add(req);
                 return null;
+            }
+            case MatterAdapterSessionFrames.CommandKinds.Decommission:
+            {
+                var req = MatterAdapterSessionFrames.ReadPayload(command.PayloadJson, MatterProtocolJson.Default.MatterDecommissionRequest)!;
+                DecommissionRequests.Add(req);
+                return TestWire.Serialize(new MatterDecommissionResponse(
+                    req.CorrelationId, DecommissionSucceeds, req.NodeId,
+                    ErrorCode: DecommissionSucceeds ? null : "decommission_failed"));
+            }
+            case MatterAdapterSessionFrames.CommandKinds.ForgetNode:
+            {
+                var req = MatterAdapterSessionFrames.ReadPayload(command.PayloadJson, MatterProtocolJson.Default.MatterForgetNodeRequest)!;
+                ForgetRequests.Add(req);
+                return TestWire.Serialize(new MatterForgetNodeResponse(
+                    req.CorrelationId, ForgetSucceeds, req.NodeId,
+                    ErrorCode: ForgetSucceeds ? null : ForgetErrorCode));
             }
             case MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad:
             {

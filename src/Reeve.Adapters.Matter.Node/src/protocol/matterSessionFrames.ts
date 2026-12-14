@@ -23,6 +23,7 @@ export const MatterCommandKind = {
   CameraProvideIceCandidates: 'matter.camera.provide-ice-candidates',
   CameraEndSession: 'matter.camera.end-session',
   VendorSchemaLoad: 'matter.vendor-schema.load',
+  ForgetNode: 'matter.node.forget',
 } as const;
 
 export type MatterCommandKind = (typeof MatterCommandKind)[keyof typeof MatterCommandKind];
@@ -52,6 +53,7 @@ export const MATTER_COMMAND_KINDS: readonly MatterCommandKind[] = [
   MatterCommandKind.CameraEndSession,
   MatterCommandKind.RevokeCommissioningWindow,
   MatterCommandKind.VendorSchemaLoad,
+  MatterCommandKind.ForgetNode,
 ];
 
 export const MatterDataKind = {

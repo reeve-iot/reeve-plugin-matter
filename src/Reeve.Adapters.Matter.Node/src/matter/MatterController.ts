@@ -804,6 +804,16 @@ export class MatterController {
     }
   }
 
+  async forget(nodeId: bigint): Promise<void> {
+    const peer = this.peerFor(nodeId);
+    try {
+      await peer.delete();
+    } finally {
+      if (![...this.node.peers].includes(peer)) await this.forgetNode(nodeId);
+      await this.#reportFabricChanged();
+    }
+  }
+
   async #reportFabricChanged(): Promise<void> {
     try {
       await this.onFabricChanged?.();

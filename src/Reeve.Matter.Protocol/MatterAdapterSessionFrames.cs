@@ -50,6 +50,8 @@ public static class MatterAdapterSessionFrames
 
         public const string VendorSchemaLoad = "matter.vendor-schema.load";
 
+        public const string ForgetNode = "matter.node.forget";
+
         public static readonly IReadOnlyList<string> All =
         [
             Discover, Commission, Decommission, ClusterRead, ClusterWrite, ClusterInvoke,
@@ -57,7 +59,7 @@ public static class MatterAdapterSessionFrames
             CommissionByAddress, GetThreadDataset, SetThreadNetwork, ReadSharedThreadDataset, ListSharingCodeOffers,
             OtaAvailable, OtaCheck, OtaStart, OtaStatus, OtaCancel,
             CameraProvideOffer, CameraProvideIceCandidates, CameraEndSession,
-            RevokeCommissioningWindow, VendorSchemaLoad,
+            RevokeCommissioningWindow, VendorSchemaLoad, ForgetNode,
         ];
 
         public static bool IsFastLane(string commandKind) => commandKind is

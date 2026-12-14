@@ -1613,7 +1613,8 @@ public sealed partial class MatterPlugin
         }
     }
 
-    internal async Task<StoredNode> ResolveIdentityAndDedupeAsync(StoredNode node, CancellationToken ct)
+    internal async Task<StoredNode> ResolveIdentityAndDedupeAsync(
+        StoredNode node, CancellationToken ct, bool isFreshlyCommissioned = false)
     {
         var vendorId = node.VendorId;
         var productId = node.ProductId;
@@ -1628,24 +1629,47 @@ public sealed partial class MatterPlugin
 
         var logicalId = node.LogicalDeviceId;
         if (!string.IsNullOrWhiteSpace(uniqueId))
-            logicalId = await RemoveStaleDuplicatesAsync(node.NodeId, uniqueId, logicalId, ct);
+            logicalId = await RemoveStaleDuplicatesAsync(node, uniqueId, logicalId, isFreshlyCommissioned, ct);
 
         return node with { VendorId = vendorId, ProductId = productId, UniqueId = uniqueId, LogicalDeviceId = logicalId };
     }
 
     private async Task<Guid?> RemoveStaleDuplicatesAsync(
-        ulong nodeId, string uniqueId, Guid? logicalId, CancellationToken ct)
+        StoredNode node, string uniqueId, Guid? logicalId, bool isFreshlyCommissioned, CancellationToken ct)
     {
         var existing = await _fabricStore.GetNodesAsync(ct, revalidate: true);
-        foreach (var old in existing)
-        {
-            if (old.NodeId == nodeId) continue;
-            if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
+        var sameDevice = existing
+            .Where(other => other.NodeId != node.NodeId
+                && string.Equals(other.UniqueId, uniqueId, StringComparison.Ordinal))
+            .Prepend(node)
+            .ToList();
+        var keeper = sameDevice.MaxBy(candidate => candidate.CommissionedAtUtc)!;
 
-            logicalId ??= old.LogicalDeviceId;
-            LogStaleDuplicateRemoved(_logger, _instanceId, old.NodeId, nodeId);
-            await RemoveNodeLocallyAsync(old.NodeId, ct);
+        if (isFreshlyCommissioned && keeper.NodeId != node.NodeId)
+        {
+            LogStoredNodeCommissionedInTheFuture(_logger, _instanceId, keeper.NodeId, node.NodeId, uniqueId);
+            return logicalId;
         }
+
+        Guid? inherited = null;
+        foreach (var stale in sameDevice.Where(candidate => candidate.CommissionedAtUtc < keeper.CommissionedAtUtc))
+        {
+            var failure = await TryForgetAsync(stale.NodeId, ct);
+            if (failure is not null)
+            {
+                LogStaleDuplicateKept(_logger, _instanceId, stale.NodeId, keeper.NodeId, failure);
+                continue;
+            }
+
+            inherited ??= stale.LogicalDeviceId ?? DeterministicDeviceId(stale.NodeId);
+            LogStaleDuplicateRemoved(_logger, _instanceId, stale.NodeId, keeper.NodeId);
+            await RemoveNodeLocallyAsync(stale.NodeId, ct);
+        }
+
+        if (keeper.NodeId == node.NodeId) return logicalId ?? inherited;
+
+        if (inherited is { } carried)
+            await _fabricStore.UpdateNodeAsync(keeper.NodeId, b => b with { LogicalDeviceId = b.LogicalDeviceId ?? carried }, ct: ct);
         return logicalId;
     }
 
@@ -2025,6 +2049,31 @@ public sealed partial class MatterPlugin
             MatterAdapterSessionFrames.CommandKinds.Decommission, correlationId, request, Wire.MatterDecommissionRequest, Wire.MatterDecommissionResponse, DecommissionAwaitTimeout, ct);
     }
 
+    internal async Task<MatterForgetNodeResponse> ForgetNodeAsync(ulong nodeId, CancellationToken ct)
+    {
+        var correlationId = Guid.NewGuid();
+        var request = new MatterForgetNodeRequest(correlationId, nodeId);
+        return await SendAdapterOpAsync(
+            MatterAdapterSessionFrames.CommandKinds.ForgetNode, correlationId, request, Wire.MatterForgetNodeRequest, Wire.MatterForgetNodeResponse, DecommissionAwaitTimeout, ct);
+    }
+
+    private async Task<string?> TryForgetAsync(ulong nodeId, CancellationToken ct)
+    {
+        try
+        {
+            using var forgetCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            forgetCts.CancelAfter(SourceRemovalDecommissionBound);
+            var response = await ForgetNodeAsync(nodeId, forgetCts.Token);
+            var released = response.Success
+                || string.Equals(response.ErrorCode, MatterDecommissionErrorCodes.UnknownNode, StringComparison.Ordinal);
+            return released ? null : response.ErrorCode ?? response.ErrorMessage ?? "unknown";
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            return $"{ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
     internal async Task<MatterOtaAvailableResponse> OtaAvailableAsync(ulong? nodeId, CancellationToken ct)
     {
         var correlationId = Guid.NewGuid();
@@ -2343,7 +2392,7 @@ public sealed partial class MatterPlugin
                 LogicalDeviceId: null,
                 DateTimeOffset.UtcNow);
 
-            node = await ResolveIdentityAndDedupeAsync(node, ct);
+            node = await ResolveIdentityAndDedupeAsync(node, ct, isFreshlyCommissioned: true);
             _removedNodeIds.TryRemove(node.NodeId, out _);
             await _fabricStore.SaveNodeAsync(node, ct);
         }
@@ -5475,7 +5524,7 @@ public sealed partial class MatterPlugin
         return DeterministicDeviceId(nodeId);
     }
 
-    private static Guid DeterministicDeviceId(ulong nodeId)
+    internal static Guid DeterministicDeviceId(ulong nodeId)
     {
         Span<byte> bytes = stackalloc byte[16];
         BitConverter.TryWriteBytes(bytes, nodeId);

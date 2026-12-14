@@ -35,7 +35,7 @@ export interface LongCommandLanes {
 export const DEFAULT_LONG_COMMAND_LANES: LongCommandLanes = {
   lanes: {
     pairing: [MatterCommandKind.Discover, MatterCommandKind.Commission, MatterCommandKind.CommissionByAddress],
-    fabric: [MatterCommandKind.FabricReset, MatterCommandKind.Decommission],
+    fabric: [MatterCommandKind.FabricReset, MatterCommandKind.Decommission, MatterCommandKind.ForgetNode],
     ota: [MatterCommandKind.OtaCheck],
     threadSharing: [MatterCommandKind.ReadSharedThreadDataset, MatterCommandKind.ListSharingCodeOffers],
   },

@@ -132,6 +132,20 @@ public sealed class MatterMessageTests
     }
 
     [Fact]
+    public void MatterForgetNodeRequestAndResponse_JsonRoundTrip()
+    {
+        var correlationId = Guid.NewGuid();
+
+        var request = JsonSerializer.Deserialize<MatterForgetNodeRequest>(
+            JsonSerializer.Serialize(new MatterForgetNodeRequest(correlationId, 42UL), JsonOptions), JsonOptions);
+        var response = JsonSerializer.Deserialize<MatterForgetNodeResponse>(
+            JsonSerializer.Serialize(new MatterForgetNodeResponse(correlationId, false, 42UL, ErrorCode: "forget_failed"), JsonOptions), JsonOptions);
+
+        request.Should().Be(new MatterForgetNodeRequest(correlationId, 42UL));
+        response.Should().Be(new MatterForgetNodeResponse(correlationId, false, 42UL, ErrorCode: "forget_failed"));
+    }
+
+    [Fact]
     public void MatterDecommission_CorrelationId_RoundtripsThroughRequestResponse()
     {
         var correlationId = Guid.NewGuid();
