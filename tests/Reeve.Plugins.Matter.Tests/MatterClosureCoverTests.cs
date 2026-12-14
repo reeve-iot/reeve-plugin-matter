@@ -378,13 +378,86 @@ public sealed class MatterClosureCoverTests
         discovered.StateControl!.AllowedValues.Should().Contain(CoverStateTokens.Open);
 
         var harness = MatterStateHarness.Create();
-        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, MatterClusterMapper.ClusterWindowCovering, "{}");
 
         await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
 
         var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
         invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterWindowCovering);
         invoke.CommandId.Should().Be(MatterPlugin.WindowCoveringCommandUpOrOpen);
+        harness.Adapter.ReadRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_window_covering_command_on_a_replica_that_cannot_vouch_for_its_state_reads_nothing()
+    {
+        var harness = MatterStateHarness.Create();
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, MatterClusterMapper.ClusterWindowCovering, "{}");
+        MatterPluginTestSeam.MarkObservationIncomplete(harness.Plugin);
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        harness.Adapter.ReadRequests.Should().BeEmpty();
+        harness.Adapter.InvokeRequests.Should().ContainSingle()
+            .Which.ClusterId.Should().Be(MatterClusterMapper.ClusterWindowCovering);
+    }
+
+    [Fact]
+    public async Task An_endpoint_with_both_closure_clusters_is_a_closure_in_discovery_state_and_commands()
+    {
+        var both = new Dictionary<uint, string>
+        {
+            [MatterClusterMapper.ClusterClosureControl] = ClosureControl(Positioning, overallCurrentState: """{"0":1,"3":true}"""),
+            [MatterClusterMapper.ClusterClosureDimension] = ClosureDimension(Positioning, currentState: """{"0":5000}"""),
+        };
+
+        var discovered = MatterClusterMapper.Map(SourceId, "Closure", both, 0u)
+            .Should().BeOfType<DiscoveredCoverDevice>().Subject;
+        var published = MatterStateTranslator.Translate(Id, SourceId, "Closure", both, online: true, lastUpdateUtc: null)
+            .Should().BeOfType<CoverDevice>().Subject;
+        var harness = MatterStateHarness.Create();
+        foreach (var (clusterId, json) in both)
+            MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, clusterId, json);
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        discovered.StateControl!.AllowedValues.Should().Contain(CoverStateTokens.Stop, "only a closure offers stop");
+        published.Position.Should().Be(100, "the closure's discrete FullyOpened, not the panel's 5000");
+        harness.Adapter.InvokeRequests.Should().ContainSingle()
+            .Which.ClusterId.Should().Be(MatterClusterMapper.ClusterClosureControl);
+    }
+
+    [Fact]
+    public async Task A_stale_latch_is_read_again_before_the_command_is_refused()
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: LatchedState));
+        MatterPluginTestSeam.MarkObservationIncomplete(harness.Plugin);
+        harness.Adapter.SetCluster(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: """{"0":0,"1":false,"3":false}"""));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        harness.Adapter.ReadRequests.Should().Contain(r => r.ClusterId == MatterClusterMapper.ClusterClosureControl);
+        harness.Adapter.InvokeRequests.Should().ContainSingle().Which.CommandId.Should().Be(MoveToCommand);
+    }
+
+    [Fact]
+    public async Task A_latch_that_is_fresh_is_refused_even_when_the_cached_state_said_unlatched()
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: """{"0":0,"1":false,"3":false}"""));
+        MatterPluginTestSeam.MarkObservationIncomplete(harness.Plugin);
+        harness.Adapter.SetCluster(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: LatchedState));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(
+            SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>().WithMessage("*latched*");
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
     }
 
     private const string LatchedState = """{"0":0,"1":true,"3":false}""";

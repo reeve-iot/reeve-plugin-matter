@@ -432,6 +432,15 @@ public static class MatterClusterMapper
     public static uint? ReadUintAttribute(string? attrJson, uint attributeId)
         => ReadUintAttributeByKey(attrJson, attributeId.ToString(CultureInfo.InvariantCulture));
 
+    public enum CoverFlavour { WindowCovering, Closure, ClosurePanel }
+
+    public static CoverFlavour CoverFlavourOf(IEnumerable<uint> serverClusters)
+    {
+        var declared = serverClusters as ICollection<uint> ?? serverClusters.ToHashSet();
+        if (declared.Contains(ClusterClosureControl)) return CoverFlavour.Closure;
+        return declared.Contains(ClusterClosureDimension) ? CoverFlavour.ClosurePanel : CoverFlavour.WindowCovering;
+    }
+
     internal static bool ClosureStateIsLatched(string? clusterJson, string stateAttributeKey)
     {
         if (string.IsNullOrWhiteSpace(clusterJson)) return false;
@@ -1284,11 +1293,12 @@ public static class MatterClusterMapper
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
         List<DiscoveredUnmappedProperty> unmapped)
     {
-        if (clusterAttributeJsonByClusterId.TryGetValue(ClusterClosureControl, out var closureControlJson))
-            return MapAsClosure(sourceId, friendlyName, clusterAttributeJsonByClusterId, closureControlJson, unmapped);
+        var flavour = CoverFlavourOf(clusterAttributeJsonByClusterId.Keys);
+        if (flavour == CoverFlavour.Closure)
+            return MapAsClosure(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterAttributeJsonByClusterId[ClusterClosureControl], unmapped);
 
-        if (clusterAttributeJsonByClusterId.TryGetValue(ClusterClosureDimension, out var closureDimensionJson))
-            return MapAsClosurePanel(sourceId, friendlyName, clusterAttributeJsonByClusterId, closureDimensionJson, unmapped);
+        if (flavour == CoverFlavour.ClosurePanel)
+            return MapAsClosurePanel(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterAttributeJsonByClusterId[ClusterClosureDimension], unmapped);
 
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
         var coverJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterWindowCovering);

@@ -531,10 +531,11 @@ public static class MatterStateTranslator
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped,
         bool? batteryLow)
     {
-        if (snapshot.ContainsKey(MatterClusterMapper.ClusterClosureControl))
+        var flavour = MatterClusterMapper.CoverFlavourOf(snapshot.Keys);
+        if (flavour == MatterClusterMapper.CoverFlavour.Closure)
             return BuildClosure(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
 
-        if (snapshot.ContainsKey(MatterClusterMapper.ClusterClosureDimension))
+        if (flavour == MatterClusterMapper.CoverFlavour.ClosurePanel)
             return BuildClosurePanel(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow);
 
         var lift100ths = ReadNumber(snapshot, MatterClusterMapper.ClusterWindowCovering, AttrCurrentPositionLiftPercent100ths);

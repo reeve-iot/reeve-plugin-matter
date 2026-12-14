@@ -69,12 +69,14 @@ internal sealed partial class MatterTypedCommandSender(
         string deviceSourceId, ulong nodeId, ushort endpointId, DeviceCommand command, CancellationToken ct)
     {
         var target = new Target(deviceSourceId, nodeId, endpointId, command.DeviceType);
+        var coverFlavour = CoverFlavourOf(deviceSourceId);
         var deviceSnapshot = await StateForCommandAsync(deviceSourceId, nodeId, endpointId, command, ct);
-        var writes = MatterCommandTranslator.Translate(command, deviceSnapshot);
+        MatterCommandTranslator.RefuseWhileLatched(command, deviceSnapshot, coverFlavour);
+        var writes = MatterCommandTranslator.Translate(command, deviceSnapshot, coverFlavour);
         var invokes = MatterCommandTranslator.TranslateInvokes(command, deviceSnapshot);
 
         var withheld = MatterCommandTranslator.ValuesWithheldFromTheWire(command, deviceSnapshot);
-        RefuseUnservedValues(target, command, deviceSnapshot, writes.Count + invokes.Count, withheld);
+        RefuseUnservedValues(target, command, deviceSnapshot, coverFlavour, writes.Count + invokes.Count, withheld);
         LogWithheldValues(target, withheld);
 
         var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
@@ -103,15 +105,18 @@ internal sealed partial class MatterTypedCommandSender(
         }
     }
 
+    private MatterClusterMapper.CoverFlavour CoverFlavourOf(string deviceSourceId) =>
+        MatterClusterMapper.CoverFlavourOf(stateView.AccumulatedState(deviceSourceId).Keys);
+
     private void RefuseUnservedValues(
         Target target, DeviceCommand command, IReadOnlyDictionary<uint, string> deviceSnapshot,
-        int wireOperations, IReadOnlyList<WithheldValue> withheld)
+        MatterClusterMapper.CoverFlavour coverFlavour, int wireOperations, IReadOnlyList<WithheldValue> withheld)
     {
         var withheldKeys = withheld.Select(value => value.Key).ToHashSet(StringComparer.Ordinal);
 
         var unserved = command.Values
             .Where(value => !withheldKeys.Contains(value.Key)
-                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot))
+                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot, coverFlavour))
             .Select(value => value.Key)
             .ToArray();
 
@@ -282,7 +287,7 @@ internal sealed partial class MatterTypedCommandSender(
     {
         var state = stateView.AccumulatedState(deviceSourceId);
 
-        if (ClustersConsultedBy(command, state).Count == 0) return state;
+        if (ClustersConsultedBy(deviceSourceId, command, state).Count == 0) return state;
 
         var vouchesForItsOwnState = await VouchesForItsOwnStateAsync(ct);
 
@@ -291,7 +296,7 @@ internal sealed partial class MatterTypedCommandSender(
 
         while (true)
         {
-            var toRead = ClustersToRead(command, state, vouchesForItsOwnState, asked);
+            var toRead = ClustersToRead(deviceSourceId, command, state, vouchesForItsOwnState, asked);
 
             if (toRead.Count == 0) break;
 
@@ -324,10 +329,10 @@ internal sealed partial class MatterTypedCommandSender(
     }
 
     private List<uint> ClustersToRead(
-        DeviceCommand command, IReadOnlyDictionary<uint, string> state, bool vouchesForItsOwnState, HashSet<uint> asked)
+        string deviceSourceId, DeviceCommand command, IReadOnlyDictionary<uint, string> state, bool vouchesForItsOwnState, HashSet<uint> asked)
     {
         var toRead = new List<uint>();
-        foreach (var clusterId in ClustersConsultedBy(command, state))
+        foreach (var clusterId in ClustersConsultedBy(deviceSourceId, command, state))
         {
             var canVouch = vouchesForItsOwnState && state.ContainsKey(clusterId);
             if (!canVouch && asked.Add(clusterId)) toRead.Add(clusterId);
@@ -381,11 +386,11 @@ internal sealed partial class MatterTypedCommandSender(
     }
 
     private IReadOnlyCollection<uint> ClustersConsultedBy(
-        DeviceCommand command, IReadOnlyDictionary<uint, string> state)
+        string deviceSourceId, DeviceCommand command, IReadOnlyDictionary<uint, string> state)
     {
         try
         {
-            return MatterCommandTranslator.ClustersConsultedBy(command, state);
+            return MatterCommandTranslator.ClustersConsultedBy(command, state, CoverFlavourOf(deviceSourceId));
         }
         catch (NotSupportedException ex)
         {
