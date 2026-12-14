@@ -344,6 +344,11 @@ internal static class MatterPluginTestSeam
         SeedClusterMethod.Invoke(accumulator, [deviceSourceId, clusterId, attrJson]);
     }
 
+    private static readonly FieldInfo ObservationIncompleteField =
+        typeof(MatterPlugin).GetField("_observationIncomplete", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    public static void MarkObservationIncomplete(MatterPlugin plugin) => ObservationIncompleteField.SetValue(plugin, true);
+
     private static readonly FieldInfo KnownClassifiedSourcesField =
         typeof(MatterPlugin).GetField("_knownClassifiedSources", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
