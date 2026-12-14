@@ -203,6 +203,26 @@ public sealed class MatterIdentityDedupTests
     }
 
     [Fact]
+    public async Task ResolveIdentity_AdapterThatDoesNotKnowTheOldNode_CountsItAsReleased()
+    {
+        var harness = MatterStateHarness.Create();
+        var oldLogicalId = Guid.NewGuid();
+        var stale = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            oldLogicalId, DateTimeOffset.UtcNow.AddDays(-1), UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(stale, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        harness.Adapter.ForgetSucceeds = false;
+        harness.Adapter.ForgetErrorCode = "unknown_node";
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+
+        resolved.LogicalDeviceId.Should().Be(oldLogicalId);
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().BeNull();
+        harness.Sink.Removed.Should().Contain(MatterPlugin.DeviceSourceId(1UL, 1));
+    }
+
+    [Fact]
     public async Task ResolveIdentity_OldNodeTheAdapterCannotRelease_StaysAndTheNewNodeKeepsNoLogicalId()
     {
         var harness = MatterStateHarness.Create();

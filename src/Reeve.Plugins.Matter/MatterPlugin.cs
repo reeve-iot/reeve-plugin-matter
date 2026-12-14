@@ -2041,7 +2041,7 @@ public sealed partial class MatterPlugin
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
-            return ex.GetType().Name;
+            return $"{ex.GetType().Name}: {ex.Message}";
         }
     }
 

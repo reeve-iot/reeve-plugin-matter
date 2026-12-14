@@ -346,6 +346,7 @@ internal sealed class FakeMatterAdapter
     public bool DecommissionSucceeds { get; set; } = true;
     public List<MatterForgetNodeRequest> ForgetRequests { get; } = new();
     public bool ForgetSucceeds { get; set; } = true;
+    public string ForgetErrorCode { get; set; } = "forget_failed";
     public List<MatterSetThreadNetworkRequest> ThreadNetworkRequests { get; } = new();
     public bool ThreadNetworkSuccess { get; set; } = true;
     public string? ThreadNetworkErrorCode { get; set; }
@@ -517,7 +518,7 @@ internal sealed class FakeMatterAdapter
                 ForgetRequests.Add(req);
                 return TestWire.Serialize(new MatterForgetNodeResponse(
                     req.CorrelationId, ForgetSucceeds, req.NodeId,
-                    ErrorCode: ForgetSucceeds ? null : "forget_failed"));
+                    ErrorCode: ForgetSucceeds ? null : ForgetErrorCode));
             }
             case MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad:
             {
