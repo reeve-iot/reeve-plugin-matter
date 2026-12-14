@@ -22,16 +22,6 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
   `PlayChimeSound`, the sound is chosen from its installed sounds and it can be enabled or disabled. It was an empty
   unknown device.
 
-### Fixed
-
-- An endpoint that declares the Closure (`0x0230`) or Closure Panel (`0x0231`) device type but whose Closure Control or
-  Closure Dimension cluster could not be read is no longer mapped and commanded as a window covering, a cluster it does not
-  have. It is declared an unknown device with no controls, publishes no state and refuses cover commands until a
-  rediscovery reads the cluster.
-- A Closure Panel with the Modulation feature, whose position is closed at both ends for some modulation types and does not
-  run from open to closed, no longer exposes a position, `open` or `close`; they are refused with a message naming the
-  feature.
-
 ### Changed
 
 - The plugin no longer subscribes a second time on an ICD Check-In when the adapter's own sustained subscription is already
@@ -67,6 +57,13 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 ### Fixed
 
+- An endpoint that declares the Closure (`0x0230`) or Closure Panel (`0x0231`) device type but whose Closure Control or
+  Closure Dimension cluster could not be read is no longer mapped and commanded as a window covering, a cluster it does not
+  have. It is declared an unknown device with no controls, publishes no state and refuses cover commands until a
+  rediscovery reads the cluster.
+- A Closure Panel with the Modulation feature, whose position is closed at both ends for some modulation types and does not
+  run from open to closed, no longer exposes a position, `open` or `close`; they are refused with a message naming the
+  feature.
 - A timestamp attribute in the node view (an EVSE's ChargingEnabledUntil, a tariff's StartDate) reads as the time it
   holds, where it was shown thirty years late.
 - A Matter speaker appears as a media player with volume and mute instead of a dimmable light.
