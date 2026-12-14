@@ -1630,6 +1630,13 @@ public sealed partial class MatterPlugin
             if (old.NodeId == nodeId) continue;
             if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
 
+            var attempt = await TryDecommissionAsync(old.NodeId, SourceRemovalDecommissionBound, ct);
+            if (!attempt.AdapterDroppedNode)
+            {
+                LogStaleDuplicateKept(_logger, _instanceId, old.NodeId, nodeId, attempt.Failure ?? "no answer");
+                continue;
+            }
+
             logicalId ??= old.LogicalDeviceId;
             LogStaleDuplicateRemoved(_logger, _instanceId, old.NodeId, nodeId);
             await RemoveNodeLocallyAsync(old.NodeId, ct);

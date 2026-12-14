@@ -60,6 +60,9 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with freshly-commissioned {NewNodeId} — removing stale duplicate.")]
     private static partial void LogStaleDuplicateRemoved(ILogger logger, Guid instanceId, ulong oldNodeId, ulong newNodeId);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with freshly-commissioned {NewNodeId} but the adapter did not release it ({Failure}); it stays until the next identity check.")]
+    private static partial void LogStaleDuplicateKept(ILogger logger, Guid instanceId, ulong oldNodeId, ulong newNodeId, string failure);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] BasicInformation payload for node {NodeId} yielded no identity fields: {Payload}")]
     private static partial void LogBasicInformationYieldedNoIdentity(ILogger logger, Guid instanceId, ulong nodeId, string? payload);
 

@@ -342,6 +342,8 @@ internal sealed class FakeMatterAdapter
     public List<MatterClusterInvokeRequest> InvokeRequests { get; } = new();
     public List<MatterClusterSubscribeRequest> SubscribeRequests { get; } = new();
     public List<MatterClusterReadRequest> ReadRequests { get; } = new();
+    public List<MatterDecommissionRequest> DecommissionRequests { get; } = new();
+    public bool DecommissionSucceeds { get; set; } = true;
     public List<MatterSetThreadNetworkRequest> ThreadNetworkRequests { get; } = new();
     public bool ThreadNetworkSuccess { get; set; } = true;
     public string? ThreadNetworkErrorCode { get; set; }
@@ -498,6 +500,14 @@ internal sealed class FakeMatterAdapter
                 var req = MatterAdapterSessionFrames.ReadPayload(command.PayloadJson, MatterProtocolJson.Default.MatterClusterSubscribeRequest)!;
                 SubscribeRequests.Add(req);
                 return null;
+            }
+            case MatterAdapterSessionFrames.CommandKinds.Decommission:
+            {
+                var req = MatterAdapterSessionFrames.ReadPayload(command.PayloadJson, MatterProtocolJson.Default.MatterDecommissionRequest)!;
+                DecommissionRequests.Add(req);
+                return TestWire.Serialize(new MatterDecommissionResponse(
+                    req.CorrelationId, DecommissionSucceeds, req.NodeId,
+                    ErrorCode: DecommissionSucceeds ? null : "decommission_failed"));
             }
             case MatterAdapterSessionFrames.CommandKinds.VendorSchemaLoad:
             {

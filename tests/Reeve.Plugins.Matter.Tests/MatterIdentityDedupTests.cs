@@ -121,6 +121,41 @@ public sealed class MatterIdentityDedupTests
     }
 
     [Fact]
+    public async Task ResolveIdentity_DedupesByUniqueId_ReleasesTheStaleNodeInTheAdapter()
+    {
+        var harness = MatterStateHarness.Create();
+        var stale = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(-1), UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(stale, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+
+        harness.Adapter.DecommissionRequests.Select(r => r.NodeId).Should().Equal(
+            [1UL], "the adapter must drop the evicted node so it stops subscribing and reading it");
+    }
+
+    [Fact]
+    public async Task ResolveIdentity_StaleNodeTheAdapterCannotRelease_StaysInsteadOfLeavingAnOrphanedSubscription()
+    {
+        var harness = MatterStateHarness.Create();
+        var staleLogicalId = Guid.NewGuid();
+        var stale = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            staleLogicalId, DateTimeOffset.UtcNow.AddDays(-1), UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(stale, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        harness.Adapter.DecommissionSucceeds = false;
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
+        harness.Sink.Removed.Should().NotContain(MatterPlugin.DeviceSourceId(1UL, 1));
+        resolved.LogicalDeviceId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ResolveIdentity_DedupesMultiEndpointStale_RemovesAllEndpointSources()
     {
         var harness = MatterStateHarness.Create();
