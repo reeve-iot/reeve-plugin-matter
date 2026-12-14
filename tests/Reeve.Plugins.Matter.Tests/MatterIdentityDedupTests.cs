@@ -240,6 +240,42 @@ public sealed class MatterIdentityDedupTests
     }
 
     [Fact]
+    public async Task ResolveIdentity_UniqueIdsThatDifferOnlyInCase_AreTwoDevicesAndNothingIsEvicted()
+    {
+        var harness = MatterStateHarness.Create();
+        var existing = new StoredNode(Guid.NewGuid(), 1UL, 0x1234, 0x5678, 0x0100u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(-1), UniqueId: "same");
+        await harness.Plugin.FabricStore.SaveNodeAsync(existing, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+        var fresh = new StoredNode(Guid.NewGuid(), 2UL, 0, 0, 0u, LogicalDeviceId: null, DateTimeOffset.UtcNow);
+
+        var resolved = await harness.Plugin.ResolveIdentityAndDedupeAsync(fresh, CancellationToken.None);
+
+        harness.Adapter.ForgetRequests.Should().BeEmpty();
+        (await harness.Plugin.FabricStore.GetNodeAsync(1UL, CancellationToken.None)).Should().NotBeNull();
+        resolved.LogicalDeviceId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task BackfillOfAnOlderKeptRecord_NeverEvictsTheNewerNodeWithTheSameUniqueId()
+    {
+        var harness = MatterStateHarness.Create();
+        var older = new StoredNode(Guid.NewGuid(), 1UL, 0, 0, 0u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(-1));
+        var newer = new StoredNode(Guid.NewGuid(), 2UL, 0x1234, 0x5678, 0x0100u,
+            Guid.NewGuid(), DateTimeOffset.UtcNow, UniqueId: "SAME");
+        await harness.Plugin.FabricStore.SaveNodeAsync(older, CancellationToken.None);
+        await harness.Plugin.FabricStore.SaveNodeAsync(newer, CancellationToken.None);
+        harness.Adapter.SetCluster(BasicInformation, """{"2":4660,"4":22136,"18":"SAME"}""");
+
+        await harness.Plugin.BackfillIdentityIfUnresolvedAsync(older, CancellationToken.None);
+
+        harness.Adapter.ForgetRequests.Should().BeEmpty();
+        (await harness.Plugin.FabricStore.GetNodeAsync(2UL, CancellationToken.None)).Should().NotBeNull();
+        harness.Sink.Removed.Should().NotContain(MatterPlugin.DeviceSourceId(2UL, 1));
+    }
+
+    [Fact]
     public async Task ResolveIdentity_OldNodeTheAdapterCannotRelease_StaysAndTheNewNodeKeepsNoLogicalId()
     {
         var harness = MatterStateHarness.Create();

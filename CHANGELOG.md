@@ -61,8 +61,9 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
   too, through a new `matter.node.forget` command that ends its session and cluster subscription without sending
   `RemoveFabric`, so it no longer keeps reading a device Reeve does not list. The eviction is unconditional, as a device
   cannot hold two certificates on one fabric, and the new node inherits the logical identity. A clone that reports the
-  UniqueID of a node on the same fabric shows up as a single device. When the adapter cannot forget the node, it stays
-  and is not retried: remove it with Remove device. The new node works as a separate device either way.
+  UniqueID of a node on the same fabric shows up as a single device. Only a node commissioned earlier is ever evicted, and
+  the UniqueID must match exactly. When the adapter cannot forget the node, it stays until the operator removes it with
+  Remove device, and it is not checked again. The new node works as a separate device either way.
 - A timestamp attribute in the node view (an EVSE's ChargingEnabledUntil, a tariff's StartDate) reads as the time it
   holds, where it was shown thirty years late.
 - A Matter speaker appears as a media player with volume and mute instead of a dimmable light.

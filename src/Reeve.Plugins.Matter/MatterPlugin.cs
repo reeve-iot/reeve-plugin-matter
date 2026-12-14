@@ -1628,19 +1628,21 @@ public sealed partial class MatterPlugin
 
         var logicalId = node.LogicalDeviceId;
         if (!string.IsNullOrWhiteSpace(uniqueId))
-            logicalId = await RemoveStaleDuplicatesAsync(node.NodeId, uniqueId, logicalId, ct);
+            logicalId = await RemoveStaleDuplicatesAsync(node, uniqueId, logicalId, ct);
 
         return node with { VendorId = vendorId, ProductId = productId, UniqueId = uniqueId, LogicalDeviceId = logicalId };
     }
 
     private async Task<Guid?> RemoveStaleDuplicatesAsync(
-        ulong nodeId, string uniqueId, Guid? logicalId, CancellationToken ct)
+        StoredNode node, string uniqueId, Guid? logicalId, CancellationToken ct)
     {
+        var nodeId = node.NodeId;
         var existing = await _fabricStore.GetNodesAsync(ct, revalidate: true);
         foreach (var old in existing)
         {
             if (old.NodeId == nodeId) continue;
-            if (!string.Equals(old.UniqueId, uniqueId, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.Equals(old.UniqueId, uniqueId, StringComparison.Ordinal)) continue;
+            if (old.CommissionedAtUtc >= node.CommissionedAtUtc) continue;
 
             var failure = await TryForgetAsync(old.NodeId, ct);
             if (failure is not null)

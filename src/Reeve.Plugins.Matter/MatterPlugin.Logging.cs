@@ -60,7 +60,7 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with freshly-commissioned {NewNodeId} — releasing the stale duplicate in the adapter without removing it from the device, and dropping it.")]
     private static partial void LogStaleDuplicateRemoved(ILogger logger, Guid instanceId, ulong oldNodeId, ulong newNodeId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with freshly-commissioned {NewNodeId} but the adapter did not release it ({Failure}); the old device stays in Reeve and is not retried; remove it with Remove device. The new node keeps working as a separate device.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[MatterPlugin:{InstanceId}] Node {OldNodeId} shares UniqueID with freshly-commissioned {NewNodeId} but the adapter did not release it ({Failure}); the old device stays in Reeve until the operator removes it with Remove device, and it is not checked again. The new node keeps working as a separate device.")]
     private static partial void LogStaleDuplicateKept(ILogger logger, Guid instanceId, ulong oldNodeId, ulong newNodeId, string failure);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] BasicInformation payload for node {NodeId} yielded no identity fields: {Payload}")]
