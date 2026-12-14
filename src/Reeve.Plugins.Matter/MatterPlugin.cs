@@ -1522,9 +1522,6 @@ public sealed partial class MatterPlugin
 
     bool IMatterCommandStateView.ObservationIncomplete => _observationIncomplete;
 
-    uint IMatterCommandStateView.DeviceTypeIdOf(string deviceSourceId) =>
-        _deviceTypeIds.TryGetValue(deviceSourceId, out var deviceTypeId) ? deviceTypeId : 0u;
-
     Task IMatterCommandStateView.ReadBackAndEmitAsync(ulong nodeId, CancellationToken ct) => ReadBackAndEmitAsync(nodeId, ct);
 
     Task<string?> IMatterClusterOperations.ReadClusterAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct) =>

@@ -186,6 +186,12 @@ public sealed class ChipCaptureMappingTests
                     await harness.Plugin.SendDeviceCommandAsync(
                         device.SourceId, new DeviceCommand(TypeOf(device), [value]), CancellationToken.None);
                 }
+                catch (MatterCommandNotTranslatableException refusal) when (RecordedLatched(reads, Endpoint(device)))
+                {
+                    refusal.Message.Should().Contain("latched", because);
+                    harness.Adapter.InvokeRequests.Should().BeEmpty(because);
+                    harness.Adapter.WriteRequests.Should().BeEmpty(because);
+                }
                 catch (MatterCommandNotTranslatableException refusal)
                 {
                     refused.Add($"{Endpoint(device)} {value.Key}={value.BoolValue}{value.TokenValue}{value.NumberValue}");
@@ -296,6 +302,12 @@ public sealed class ChipCaptureMappingTests
         await harness.Plugin.EmitDiscoveryForNodeAsync(node, capture.Role, CancellationToken.None);
         return harness;
     }
+
+    private static bool RecordedLatched(JsonObject reads, ushort endpoint) =>
+        reads[$"{endpoint}/{MatterClusterMapper.ClusterClosureControl}"]?[MatterClusterMapper.ClosureControlAttrOverallCurrentState]
+            ?[MatterClusterMapper.ClosureStateFieldLatch]?.GetValue<bool>() == true
+        || reads[$"{endpoint}/{MatterClusterMapper.ClusterClosureDimension}"]?[MatterClusterMapper.ClosureDimensionAttrCurrentState]
+            ?[MatterClusterMapper.ClosureStateFieldLatch]?.GetValue<bool>() == true;
 
     private static IEnumerable<uint> Listed(JsonObject reads, ushort endpoint, uint cluster, string list) =>
         reads[$"{endpoint}/{cluster}"]?[list]?.AsArray().Select(id => id!.GetValue<uint>()) ?? [];

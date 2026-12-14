@@ -32,6 +32,7 @@ public static class MatterClusterMapper
     internal const string ClosureControlAttrMainState = "1";
     internal const string ClosureDimensionAttrCurrentState = "0";
     internal const string ClosureStateFieldPosition = "0";
+    internal const string ClosureStateFieldLatch = "1";
     public const uint ClusterDoorLock = 0x0101;
     public const uint ClusterFanControl = 0x0202;
     public const uint ClusterElectricalPowerMeasurement = 0x0090;
@@ -430,6 +431,24 @@ public static class MatterClusterMapper
 
     public static uint? ReadUintAttribute(string? attrJson, uint attributeId)
         => ReadUintAttributeByKey(attrJson, attributeId.ToString(CultureInfo.InvariantCulture));
+
+    internal static bool ClosureStateIsLatched(string? clusterJson, string stateAttributeKey)
+    {
+        if (string.IsNullOrWhiteSpace(clusterJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(clusterJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(stateAttributeKey, out var state)
+                && state.ValueKind == JsonValueKind.Object
+                && state.TryGetProperty(ClosureStateFieldLatch, out var latch)
+                && latch.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     private static uint? ReadUintAttributeByKey(string? attrJson, string attributeKey)
     {

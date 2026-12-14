@@ -39,10 +39,9 @@ public sealed class MatterClosureCoverTests
                 Id, SourceId, "Closure", Endpoint(clusterId, json), online: true, lastUpdateUtc: null, deviceTypeId: deviceTypeId)
             .Should().BeOfType<CoverDevice>().Subject;
 
-    private static MatterStateHarness Harness(uint deviceTypeId, uint clusterId, string json)
+    private static MatterStateHarness Harness(uint clusterId, string json)
     {
         var harness = MatterStateHarness.Create();
-        MatterPluginTestSeam.SeedDeviceTypeId(harness.Plugin, SourceId, deviceTypeId);
         MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, clusterId, json);
         return harness;
     }
@@ -217,8 +216,7 @@ public sealed class MatterClosureCoverTests
     [InlineData(CoverStateTokens.Close, 0)]
     public async Task A_closure_opens_and_closes_with_MoveTo_carrying_the_target_position(string token, int targetPosition)
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+        var harness = Harness(MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
 
         await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
 
@@ -233,8 +231,7 @@ public sealed class MatterClosureCoverTests
     [Fact]
     public async Task A_closure_stops_with_the_Stop_command()
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+        var harness = Harness(MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
 
         await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Stop), CancellationToken.None);
 
@@ -247,8 +244,7 @@ public sealed class MatterClosureCoverTests
     [Fact]
     public async Task A_closure_refuses_a_stop_it_does_not_accept()
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl,
+        var harness = Harness(MatterClusterMapper.ClusterClosureControl,
             ClosureControl(Positioning | Instantaneous, acceptedCommands: "[1]"));
 
         var act = async () => await harness.Plugin.SendDeviceCommandAsync(
@@ -263,8 +259,7 @@ public sealed class MatterClosureCoverTests
     [InlineData(CoverStateTokens.Close)]
     public async Task A_closure_without_positioning_refuses_open_and_close(string token)
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(MotionLatching));
+        var harness = Harness(MatterClusterMapper.ClusterClosureControl, ClosureControl(MotionLatching));
 
         var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
 
@@ -275,8 +270,7 @@ public sealed class MatterClosureCoverTests
     [Fact]
     public async Task A_closure_refuses_a_numeric_position_because_it_only_has_discrete_ones()
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+        var harness = Harness(MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
 
         var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(40), CancellationToken.None);
 
@@ -289,8 +283,7 @@ public sealed class MatterClosureCoverTests
     [InlineData(CoverStateTokens.Close, 10000)]
     public async Task A_closure_panel_opens_and_closes_with_SetTarget(string token, int position100ths)
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+        var harness = Harness(MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
 
         await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
 
@@ -308,8 +301,7 @@ public sealed class MatterClosureCoverTests
     [InlineData(150, 0)]
     public async Task A_closure_panel_moves_to_a_position_on_the_inverted_axis(double percentOpen, int position100ths)
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+        var harness = Harness(MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
 
         await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(percentOpen), CancellationToken.None);
 
@@ -321,8 +313,7 @@ public sealed class MatterClosureCoverTests
     [Fact]
     public async Task A_closure_panel_has_no_stop()
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+        var harness = Harness(MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
 
         var act = async () => await harness.Plugin.SendDeviceCommandAsync(
             SourceId, State(CoverStateTokens.Stop), CancellationToken.None);
@@ -334,8 +325,7 @@ public sealed class MatterClosureCoverTests
     [Fact]
     public async Task A_closure_panel_without_positioning_refuses_a_position()
     {
-        var harness = Harness(
-            MatterClusterMapper.DeviceTypeClosurePanel, MatterClusterMapper.ClusterClosureDimension, ClosureDimension(MotionLatching));
+        var harness = Harness(MatterClusterMapper.ClusterClosureDimension, ClosureDimension(MotionLatching));
 
         var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(50), CancellationToken.None);
 
@@ -347,7 +337,6 @@ public sealed class MatterClosureCoverTests
     public async Task A_window_covering_endpoint_is_still_driven_by_the_window_covering_commands()
     {
         var harness = MatterStateHarness.Create();
-        MatterPluginTestSeam.SeedDeviceTypeId(harness.Plugin, SourceId, MatterClusterMapper.DeviceTypeWindowCovering);
         MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, MatterClusterMapper.ClusterWindowCovering, "{}");
 
         await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
@@ -355,5 +344,130 @@ public sealed class MatterClosureCoverTests
         var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
         invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterWindowCovering);
         invoke.CommandId.Should().Be(MatterPlugin.WindowCoveringCommandUpOrOpen);
+    }
+
+    [Fact]
+    public async Task An_endpoint_with_Closure_Control_and_no_closure_device_type_gets_closure_commands()
+    {
+        var harness = Harness(MatterClusterMapper.ClusterClosureControl, ClosureControl(Positioning));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterClosureControl);
+        invoke.CommandId.Should().Be(MoveToCommand);
+    }
+
+    [Fact]
+    public async Task An_endpoint_with_Closure_Dimension_and_no_closure_device_type_gets_panel_commands()
+    {
+        var harness = Harness(MatterClusterMapper.ClusterClosureDimension, ClosureDimension(Positioning));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(100), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterClosureDimension);
+        invoke.CommandId.Should().Be(SetTargetCommand);
+    }
+
+    [Fact]
+    public async Task A_closure_device_type_endpoint_whose_cluster_is_not_read_is_driven_like_it_is_discovered()
+    {
+        var discovered = Discover(
+            MatterClusterMapper.DeviceTypeClosure, MatterClusterMapper.ClusterWindowCovering, "{}");
+        discovered.StateControl!.AllowedValues.Should().Contain(CoverStateTokens.Open);
+
+        var harness = MatterStateHarness.Create();
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, SourceId, MatterClusterMapper.ClusterWindowCovering, "{}");
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterWindowCovering);
+        invoke.CommandId.Should().Be(MatterPlugin.WindowCoveringCommandUpOrOpen);
+    }
+
+    private const string LatchedState = """{"0":0,"1":true,"3":false}""";
+
+    [Theory]
+    [InlineData(CoverStateTokens.Open)]
+    [InlineData(CoverStateTokens.Close)]
+    public async Task A_latched_closure_refuses_open_and_close_before_the_wire(string token)
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: LatchedState));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<MatterCommandNotTranslatableException>())
+            .Which.Message.Should().Contain("latched").And.Contain("unlatch it on the device");
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+        harness.Adapter.WriteRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_latched_closure_can_still_be_stopped()
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: LatchedState));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Stop), CancellationToken.None);
+
+        harness.Adapter.InvokeRequests.Should().ContainSingle().Which.CommandId.Should().Be(StopCommand);
+    }
+
+    [Fact]
+    public async Task An_unlatched_closure_opens()
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: """{"0":0,"1":false,"3":false}"""));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        harness.Adapter.InvokeRequests.Should().ContainSingle().Which.CommandId.Should().Be(MoveToCommand);
+    }
+
+    [Fact]
+    public async Task A_closure_whose_latch_is_unknown_is_not_refused_as_latched()
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureControl,
+            ClosureControl(Positioning | MotionLatching, overallCurrentState: """{"0":0,"1":null,"3":false}"""));
+
+        await harness.Plugin.SendDeviceCommandAsync(SourceId, State(CoverStateTokens.Open), CancellationToken.None);
+
+        harness.Adapter.InvokeRequests.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(CoverStateTokens.Open)]
+    [InlineData(CoverStateTokens.Close)]
+    public async Task A_latched_closure_panel_refuses_open_and_close_before_the_wire(string token)
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureDimension,
+            ClosureDimension(Positioning | MotionLatching, currentState: """{"0":5000,"1":true}"""));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, State(token), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<MatterCommandNotTranslatableException>())
+            .Which.Message.Should().Contain("latched");
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_latched_closure_panel_refuses_a_position_before_the_wire()
+    {
+        var harness = Harness(
+            MatterClusterMapper.ClusterClosureDimension,
+            ClosureDimension(Positioning | MotionLatching, currentState: """{"0":5000,"1":true}"""));
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(SourceId, Position(30), CancellationToken.None);
+
+        await act.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
     }
 }
