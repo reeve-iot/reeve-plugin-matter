@@ -75,8 +75,7 @@ internal sealed partial class MatterTypedCommandSender(
         if (command.DeviceType == DeviceType.Cover && coverFlavour == MatterClusterMapper.CoverFlavour.ClosureUnverified)
             throw new MatterCommandNotTranslatableException(
                 $"{deviceSourceId} declares a Closure or Closure Panel device type, but its Closure Control or Closure "
-                + "Dimension cluster was never read, so it is not driven as a window covering and nothing was sent. "
-                + "A rediscovery of the node reads the cluster again.");
+                + "Dimension cluster was not read, so it is not driven as a window covering and nothing was sent.");
         var deviceSnapshot = await StateForCommandAsync(deviceSourceId, nodeId, endpointId, command, ct);
         MatterCommandTranslator.RefuseUnconvertibleClosurePosition(command, deviceSnapshot, coverFlavour);
         MatterCommandTranslator.RefuseWhileLatched(command, deviceSnapshot, coverFlavour);

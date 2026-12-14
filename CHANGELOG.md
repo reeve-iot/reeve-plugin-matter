@@ -12,7 +12,9 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 - A Closure (`0x0230`) and a Closure Panel (`0x0231`) are Reeve covers, each endpoint its own. A closure opens, closes and
   stops through `MoveTo` and `Stop` and reports its discrete position and whether it is moving; a panel is positioned
-  through `SetTarget` and reports its position. Both were absent from Reeve. A latched closure or panel refuses open,
+  through `SetTarget` and reports its position, unless it has the Modulation feature, whose position does not run from open
+  to closed and is not exposed. Both were absent from Reeve. A closure device type whose closure cluster was not read is
+  declared as an unknown device with no typed cover state, never as a window covering, and refuses cover commands. A latched closure or panel refuses open,
   close and a position before the wire and asks the operator to unlatch it on the device, since Reeve does not unlatch a
   closure by itself.
 - A Rain Sensor (`0x0044`) reports `sensor.rainDetected` and a Water Freeze Detector (`0x0041`) reports
@@ -57,13 +59,6 @@ Built on Reeve SDK 1.6.0, so it needs a Reeve host that provides SDK 1.6.0 or a 
 
 ### Fixed
 
-- An endpoint that declares the Closure (`0x0230`) or Closure Panel (`0x0231`) device type but whose Closure Control or
-  Closure Dimension cluster could not be read is no longer mapped and commanded as a window covering, a cluster it does not
-  have. It is declared an unknown device with no controls, publishes no state and refuses cover commands until a
-  rediscovery reads the cluster.
-- A Closure Panel with the Modulation feature, whose position is closed at both ends for some modulation types and does not
-  run from open to closed, no longer exposes a position, `open` or `close`; they are refused with a message naming the
-  feature.
 - A timestamp attribute in the node view (an EVSE's ChargingEnabledUntil, a tariff's StartDate) reads as the time it
   holds, where it was shown thirty years late.
 - A Matter speaker appears as a media player with volume and mute instead of a dimmable light.

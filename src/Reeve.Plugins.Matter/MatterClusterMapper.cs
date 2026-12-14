@@ -817,7 +817,7 @@ public static class MatterClusterMapper
         if (resolvedClass is { } declared)
         {
             return MapAsDeviceClass(declared, sourceId, friendlyName, clusterAttributeJsonByClusterId,
-                deviceTypeIds.Any(IsClosureDeviceType));
+                IsClosureDeviceType(primaryDeviceTypeId));
         }
 
         return Map(sourceId, friendlyName, clusterAttributeJsonByClusterId, primaryDeviceTypeId);
