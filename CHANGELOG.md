@@ -6,6 +6,10 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-15
+
+Built on Reeve SDK 1.9.0, so it needs a Reeve host that provides SDK 1.9.0 or a later 1.x.
+
 ### Changed
 
 - The plugin, the adapter's `@reeve-iot/workload-client` and the `Reeve.PluginDev` tool move to Reeve SDK 1.9.0, and
