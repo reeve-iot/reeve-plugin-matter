@@ -301,6 +301,7 @@ public sealed partial class MatterPlugin
         lock (_reinterviewDebounceGate)
             if (_reinterviewDebounce.TryRemove(nodeId, out var interview)) interview.Dispose();
         _lastResubscribeAt.TryRemove(nodeId, out _);
+        _subscribeClaims.TryRemove(nodeId, out _);
         _checkinResubscribesWithoutProof.TryRemove(nodeId, out _);
         _lastCheckinResubscribeAt.TryRemove(nodeId, out _);
         _nodeLastRealReadAt.TryRemove(nodeId, out _);
@@ -749,21 +750,24 @@ public sealed partial class MatterPlugin
         return $"The adapter refused '{commandKind}' [{code}]: {detail} (correlationId={correlationId}).";
     }
 
-    private async Task SendAdapterOpFireAndForgetAsync<TRequest>(
+    private async Task<bool> SendAdapterOpFireAndForgetAsync<TRequest>(
         string commandKind, Guid correlationId, TRequest request, JsonTypeInfo<TRequest> requestType, CancellationToken ct)
     {
         var sender = _commandSender;
         if (!_sessionReady || sender is null)
         {
             _reEmitSweep.NoteAdapterFailure();
-            return;
+            return false;
         }
 
         var command = MatterAdapterSessionFrames.ToCommand(commandKind, request, requestType, correlationId);
         var dispatch = await sender.SendAdapterCommandAsync(WorkloadId, command, ct).ConfigureAwait(false);
 
-        if (dispatch.Outcome is not (WorkloadCommandDispatchOutcome.Delivered or WorkloadCommandDispatchOutcome.PartialDelivered))
-            _reEmitSweep.NoteAdapterFailure();
+        if (dispatch.Outcome is WorkloadCommandDispatchOutcome.Delivered or WorkloadCommandDispatchOutcome.PartialDelivered)
+            return true;
+
+        _reEmitSweep.NoteAdapterFailure();
+        return false;
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => StartAsync(cancellationToken, commandSenderOverride: null);
@@ -1213,6 +1217,7 @@ public sealed partial class MatterPlugin
         _lastEmitted.Clear();
         _nodePushFreshness.Clear();
         _nodeLivenessAt.Clear();
+        _subscribeClaims.Clear();
         MarkObservationCheckpointChanged();
         MarkSessionHealthDirty();
     }
@@ -2453,22 +2458,22 @@ public sealed partial class MatterPlugin
 
         var now = _timeProvider.GetUtcNow();
 
-        if (trigger != ResubscribeTrigger.IcdCheckin
-            && _nodePushFreshness.TryGetValue(nodeId, out var lastPush)
-            && now - lastPush < FreshnessWindowFor(nodeId))
-        {
+        if (trigger != ResubscribeTrigger.IcdCheckin && PushFresh(nodeId, now))
             return false;
-        }
 
         var throttle = trigger == ResubscribeTrigger.IcdCheckin ? CheckinResubscribeThrottle : ResubscribeThrottle;
         var lastResub = _lastResubscribeAt.TryGetValue(nodeId, out var lr) ? lr : DateTimeOffset.MinValue;
         if (now - lastResub < throttle)
             return false;
 
+        if (DescribingOnly
+            || !TryClaimSubscribe(nodeId, now, replace: trigger == ResubscribeTrigger.IcdCheckin, out var claim))
+            return false;
+
         _lastResubscribeAt[nodeId] = now;
         LogWildcardSubscriptionReestablished(_logger, _instanceId, nodeId, reason);
 
-        await SubscribeNodeAsync(nodeId, ct);
+        await SendSubscribeAsync(nodeId, claim, ct);
         return true;
     }
 
@@ -2506,26 +2511,8 @@ public sealed partial class MatterPlugin
     internal async Task SubscribeNodeAsync(ulong nodeId, CancellationToken ct)
     {
         if (DescribingOnly) return;
-        var correlationId = Guid.NewGuid();
-        var request = new MatterClusterSubscribeRequest(
-            correlationId,
-            nodeId,
-            EndpointId: MatterWildcard.EndpointId,
-            ClusterId: MatterWildcard.ClusterId,
-            AttributeIds: null,
-            MinIntervalFloorSeconds: 1,
-            MaxIntervalCeilingSeconds: 300,
-            IncludeEvents: true);
-        await SendAdapterOpFireAndForgetAsync(
-            MatterAdapterSessionFrames.CommandKinds.ClusterSubscribe, correlationId, request, Wire.MatterClusterSubscribeRequest, ct);
-    }
-
-    internal async Task SubscribeClusterAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct)
-    {
-        var correlationId = Guid.NewGuid();
-        var request = new MatterClusterSubscribeRequest(correlationId, nodeId, endpointId, clusterId);
-        await SendAdapterOpFireAndForgetAsync(
-            MatterAdapterSessionFrames.CommandKinds.ClusterSubscribe, correlationId, request, Wire.MatterClusterSubscribeRequest, ct);
+        if (!TryClaimSubscribe(nodeId, _timeProvider.GetUtcNow(), replace: false, out var claim)) return;
+        await SendSubscribeAsync(nodeId, claim, ct);
     }
 
     internal async Task<string?> ReadClusterAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct)
@@ -3299,6 +3286,8 @@ public sealed partial class MatterPlugin
     bool IMatterDiscoveryReEmitSweepHost.InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now) =>
         InUnreachableBackoffWindow(nodeId, now);
 
+    bool IMatterDiscoveryReEmitSweepHost.KnownUnreachable(ulong nodeId) => NodeKnownUnreachable(nodeId);
+
     bool IMatterDiscoveryReEmitSweepHost.HasBatteryTarget(ulong nodeId) => _nodeBatteryTargets.ContainsKey(nodeId);
 
     bool IMatterDiscoveryReEmitSweepHost.TryGetUnansweredBatterySource(ulong nodeId, out ushort endpointId) =>
@@ -3594,6 +3583,10 @@ public sealed partial class MatterPlugin
     bool IMatterStatePollHost.ShouldDriveFleetSweep(WorkloadSessionOwnership ownership) => ShouldDriveFleetSweep(ownership);
 
     bool IMatterStatePollHost.ObservationIncomplete => _observationIncomplete;
+
+    bool IMatterStatePollHost.FleetSweepInFlight => _reEmitSweep.FleetSweepInFlight;
+
+    bool IMatterStatePollHost.KnownUnreachable(ulong nodeId) => NodeKnownUnreachable(nodeId);
 
     void IMatterStatePollHost.DrainPendingReconnectReEmit(CancellationToken ct) => DrainPendingReconnectReEmit(ct);
 

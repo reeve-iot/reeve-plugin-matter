@@ -134,7 +134,13 @@ public sealed class MatterPerNodeSettleReEmitTests
 
         var subscribed = Subscribes(harness, Sleepy);
         await PollAfterAsync(harness, TimeSpan.FromSeconds(50));
-        Subscribes(harness, Sleepy).Should().BeGreaterThan(subscribed, "the backoff expired");
+        Subscribes(harness, Sleepy).Should().Be(subscribed,
+            "the backoff expired, but the subscribe the session loop sent 150 s ago is not due for a retry: each "
+            + "retry to a node that does not answer holds the adapter for its whole establish budget");
+
+        await PollAfterAsync(harness, TimeSpan.FromSeconds(200));
+        Subscribes(harness, Sleepy).Should().BeGreaterThan(subscribed,
+            "the backoff expired and the last subscribe is older than the resubscribe throttle");
         Walks(harness, Sleepy).Should().Be(1, "it answered nothing, so it is not described again");
         Walks(harness, Healthy).Should().Be(0);
     }
@@ -351,7 +357,7 @@ public sealed class MatterPerNodeSettleReEmitTests
         await harness.DeliverSubscribeEventAsync(Healthy, 1, Thermostat, 0, "2100");
 
         sender.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        harness.Adapter.SubscribeRequests.Clear();
+        harness.Sink.Discovered.Clear();
         var poll = PollAfterAsync(harness, TimeSpan.FromSeconds(45));
         await sender.GateEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -360,8 +366,8 @@ public sealed class MatterPerNodeSettleReEmitTests
         await resync.WaitAsync(TimeSpan.FromSeconds(10));
         await poll.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Subscribes(harness, Healthy).Should().BeGreaterThan(0,
-            "a resync re-issues every node's subscription; a pass that walks one node is no reason to drop it");
+        Walks(harness, Healthy).Should().BeGreaterThan(0,
+            "a resync walks every node; a pass that walks one node is no reason to drop it");
     }
 
     [Fact]

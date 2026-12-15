@@ -26,7 +26,7 @@ public sealed class MatterOneConcurrentPassPerEpochTests
         await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Lamp", CancellationToken.None);
         harness.Adapter.SubscribeRequests.Clear();
 
-        var epoch = MatterPluginTestSeam.SessionEpoch(harness.Plugin);
+        var epoch = MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin);
         Task? second = null;
         var launched = false;
         harness.Adapter.OnCommand = _ =>
@@ -69,7 +69,7 @@ public sealed class MatterOneConcurrentPassPerEpochTests
                 MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
         };
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.SessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
         harness.Adapter.OnCommand = null;
         newer.Should().NotBeNull();
         await newer!;
@@ -92,7 +92,7 @@ public sealed class MatterOneConcurrentPassPerEpochTests
         harness.Adapter.SubscribeRequests.Clear();
 
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.SessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
             MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
 

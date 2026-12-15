@@ -49,6 +49,12 @@ public sealed class MatterAdapterRestartClearsPushFreshnessTests
 
         harness.Time!.Advance(TimeSpan.FromMinutes(1));
         await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None, skipIfFresh: true);
+        harness.Adapter.SubscribeRequests.Should().BeEmpty(
+            "the sweep subscribed the node on the new process a minute ago; a second subscribe now would replace "
+            + "that subscription and leave the replaced one on the device until its next report");
+
+        harness.Time.Advance(TimeSpan.FromMinutes(5));
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None, skipIfFresh: true);
 
         harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == Lamp,
             "a new adapter process holds no subscriptions — the plugin logs exactly that — so a stamp left "
@@ -85,7 +91,7 @@ public sealed class MatterAdapterRestartClearsPushFreshnessTests
         await AwaitAsync(harness.Plugin.LastSessionEstablishedReEmit);
         harness.Adapter.SubscribeRequests.Clear();
 
-        harness.Time!.Advance(TimeSpan.FromMinutes(1));
+        harness.Time!.Advance(TimeSpan.FromMinutes(6));
         await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None, skipIfFresh: true);
         harness.Adapter.SubscribeRequests.Should().NotBeEmpty(
             "nothing reported since the node connected again proves the subscription");
@@ -143,7 +149,7 @@ public sealed class MatterAdapterRestartClearsPushFreshnessTests
         await AwaitAsync(harness.Plugin.LastSessionEstablishedReEmit);
         harness.Adapter.SubscribeRequests.Clear();
 
-        harness.Time!.Advance(TimeSpan.FromMinutes(1));
+        harness.Time!.Advance(TimeSpan.FromMinutes(6));
         await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None, skipIfFresh: true);
 
         harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == Lamp);

@@ -82,7 +82,7 @@ public sealed class MatterDeOwnedSweepStopsTests
             sender.Ownership = WorkloadSessionOwnership.Remote;
         };
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.SessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
         harness.Adapter.OnCommand = null;
 
         harness.Adapter.SubscribeRequests.Should().HaveCount(1,
@@ -114,7 +114,7 @@ public sealed class MatterDeOwnedSweepStopsTests
             sender.ThrowOnOwnership = true;
         };
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.SessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
         harness.Adapter.OnCommand = null;
 
         harness.Adapter.SubscribeRequests.Select(r => r.NodeId).Should().BeEquivalentTo(
