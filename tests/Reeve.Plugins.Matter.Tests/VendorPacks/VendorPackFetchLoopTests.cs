@@ -46,11 +46,8 @@ public sealed class VendorPackFetchLoopTests
         h.Plugin.VendorPacks.ForVendor(AcmePack.VendorId).Should().NotBeNull(
             "the loop the plugin starts is what fetches; a tick a test calls itself proves only the tick");
 
-        for (var i = 0; i < 100 && !asked.Task.IsCompleted; i++)
-        {
-            h.Time!.Advance(TimeSpan.FromHours(25));
-            await Task.Yield();
-        }
+        await h.Time!.WhenTimerScheduledAsync(MatterPlugin.VendorPackTick).WaitAsync(TimeSpan.FromSeconds(30));
+        h.Time.Advance(TimeSpan.FromHours(25));
         await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await h.Plugin.StopAsync(CancellationToken.None);
     }
