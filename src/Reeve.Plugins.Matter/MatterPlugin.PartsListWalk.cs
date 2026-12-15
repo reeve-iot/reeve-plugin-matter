@@ -128,6 +128,9 @@ public sealed partial class MatterPlugin
             else
                 _plugin.ClearBatteryTargets(NodeId);
 
+            if (_batterySource is not null && _batteryTargets.Count == 0)
+                _plugin._nodesWithoutBatteryTarget[NodeId] = 0;
+
             if (_unansweredPowerSourceEndpoint is { } waitingOn && _batteryTargets.Count == 0)
                 _plugin._nodesAwaitingBatterySource[NodeId] = waitingOn;
 

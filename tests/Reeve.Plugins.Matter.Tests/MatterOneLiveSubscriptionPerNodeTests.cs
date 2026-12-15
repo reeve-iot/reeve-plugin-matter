@@ -47,14 +47,15 @@ public sealed class MatterOneLiveSubscriptionPerNodeTests
             $$"""{"0":[{"0":22,"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1]}""");
         harness.Adapter.SetClusterForEndpoint(0, PowerSource, """{"12": 200, "14": 0}""");
         harness.Adapter.SetClusterForEndpoint(1, Descriptor,
-            $$"""{"0":[{"0":769,"1":1}],"1":[{{Descriptor}},{{Thermostat}},{{PowerSource}}]}""");
+            $$"""{"0":[{"0":769,"1":1}],"1":[{{Descriptor}},{{Thermostat}}]}""");
         harness.Adapter.SetClusterForEndpoint(1, Thermostat, """{"0": 2100}""");
-        harness.Adapter.SetClusterForEndpoint(1, PowerSource, """{"0": 1, "1": 0}""");
         MatterPluginTestSeam.SetSessionReEmitBackoff(harness.Plugin, (_, _) => Task.CompletedTask);
 
         var node = harness.MakeNode(Lamp) with { UniqueId = "unique-thermostat" };
         await harness.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
         await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Thermostat", CancellationToken.None);
+        MatterPluginTestSeam.ClearNodeBatteryTargets(harness.Plugin);
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(0, PowerSource, 100_000);
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
             MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
         MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(

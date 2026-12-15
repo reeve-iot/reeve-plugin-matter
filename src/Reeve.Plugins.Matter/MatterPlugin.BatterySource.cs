@@ -71,6 +71,7 @@ public sealed partial class MatterPlugin
     {
         _nodeBatteryTargets[nodeId] = targets;
         _nodesAwaitingBatterySource.TryRemove(nodeId, out _);
+        _nodesWithoutBatteryTarget.TryRemove(nodeId, out _);
         if (sourceEndpoint == RootEndpointId)
             _nodeBatterySourceEndpoints.TryRemove(nodeId, out _);
         else
@@ -81,6 +82,7 @@ public sealed partial class MatterPlugin
     {
         _nodeBatteryTargets.TryRemove(nodeId, out _);
         _nodesAwaitingBatterySource.TryRemove(nodeId, out _);
+        _nodesWithoutBatteryTarget.TryRemove(nodeId, out _);
         _nodeBatterySourceEndpoints.TryRemove(nodeId, out _);
     }
 

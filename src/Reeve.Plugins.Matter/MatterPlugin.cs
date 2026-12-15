@@ -235,6 +235,7 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodeAnsweredGeneration);
         ForgetAbsent(_nodeBatteryTargets);
         ForgetAbsent(_nodeBatterySourceEndpoints);
+        ForgetAbsent(_nodesWithoutBatteryTarget);
         ForgetAbsent(_foldedAggregatesEmitted);
         ForgetAbsent(_buttonEndpointOrdinals);
         ForgetAbsent(_vendorPlans);
@@ -465,6 +466,7 @@ public sealed partial class MatterPlugin
     private readonly CheckpointMap<ulong, IReadOnlyList<string>> _nodeBatteryTargets;
     private readonly CheckpointMap<ulong, ushort> _nodeBatterySourceEndpoints;
     private readonly ConcurrentDictionary<ulong, ushort> _nodesAwaitingBatterySource = new();
+    private readonly ConcurrentDictionary<ulong, byte> _nodesWithoutBatteryTarget = new();
 
     private static readonly TimeSpan PartsListDebounceWindow = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<ulong, (ITimer Timer, string? LatestValueJson)> _partsListDebounce = new();
@@ -3290,6 +3292,8 @@ public sealed partial class MatterPlugin
 
     bool IMatterDiscoveryReEmitSweepHost.HasBatteryTarget(ulong nodeId) => _nodeBatteryTargets.ContainsKey(nodeId);
 
+    bool IMatterDiscoveryReEmitSweepHost.NeedsNoBatteryTarget(ulong nodeId) => _nodesWithoutBatteryTarget.ContainsKey(nodeId);
+
     bool IMatterDiscoveryReEmitSweepHost.TryGetUnansweredBatterySource(ulong nodeId, out ushort endpointId) =>
         _nodesAwaitingBatterySource.TryGetValue(nodeId, out endpointId);
 
@@ -3509,8 +3513,11 @@ public sealed partial class MatterPlugin
             ? await ReadRootBatterySourceOnReconnectAsync(node.NodeId, sourceInterviews[0], ct)
             : await ReadUtilityBatterySourcesOnReconnectAsync(node.NodeId, sourceInterviews, ct);
 
-        if (read is not { } source)
+        if (read.Source is not { } source)
+        {
+            if (read.Answered) _nodesWithoutBatteryTarget[node.NodeId] = 0;
             return;
+        }
 
         var candidates = ApplicationInterviews(node, interviews)
             .Where(iv => _stateAccumulator.Snapshot(DeviceSourceId(node.NodeId, iv.EndpointId)).Count > 0)
@@ -3540,17 +3547,24 @@ public sealed partial class MatterPlugin
             SetBatteryTargets(node.NodeId, batteryTargets, source.EndpointId);
             LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, source.EndpointId, batteryTargets.Count);
         }
+        else
+        {
+            _nodesWithoutBatteryTarget[node.NodeId] = 0;
+        }
     }
 
-    private async Task<BatterySource?> ReadRootBatterySourceOnReconnectAsync(
+    private async Task<UtilityBatteryRead> ReadRootBatterySourceOnReconnectAsync(
         ulong nodeId, StoredEndpointInterview rootInterview, CancellationToken ct)
     {
-        var rootJson = await ReadEp0BatteryPowerSourceAsync(
-            nodeId, rootInterview.ServerList, rootInterview.DeviceTypes, ct);
-        return rootJson is null ? null : new BatterySource(RootEndpointId, rootJson);
+        if (rootInterview.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator))
+            return new UtilityBatteryRead(null, Answered: true);
+
+        var read = await ReadUtilityBatterySourceAsync(nodeId, rootInterview, ct);
+        if (!read.Answered) _nodesAwaitingBatterySource[nodeId] = RootEndpointId;
+        return read;
     }
 
-    private async Task<BatterySource?> ReadUtilityBatterySourcesOnReconnectAsync(
+    private async Task<UtilityBatteryRead> ReadUtilityBatterySourcesOnReconnectAsync(
         ulong nodeId, IReadOnlyList<StoredEndpointInterview> sourceInterviews, CancellationToken ct)
     {
         var utilitySources = new List<BatterySource>();
@@ -3564,7 +3578,7 @@ public sealed partial class MatterPlugin
 
         var read = ChooseBatterySource(utilitySources);
         if (read is null && unansweredEndpoint is { } waitingOn) _nodesAwaitingBatterySource[nodeId] = waitingOn;
-        return read;
+        return new UtilityBatteryRead(read, read is not null || unansweredEndpoint is null);
     }
 
     internal Task PollOnceAsync(CancellationToken ct) => _statePoller.PollOnceAsync(ct);

@@ -8,11 +8,13 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ### Fixed
 
-- A node is subscribed once per adapter session. The poll's retry of a node that never settles, such as one whose root
-  battery powers no application endpoint, subscribed it again every 45 seconds, and a re-emit pass and the poll both
-  subscribed each node after a reconnect. Matter has no unsubscribe, so each extra subscribe left a replaced
+- A node is subscribed once per adapter session. The poll's retry of a node that has not settled subscribed it again
+  every 45 seconds, and a re-emit pass and the poll both subscribed each node after a reconnect. Matter has no unsubscribe, so each extra subscribe left a replaced
   subscription on the device until its next report. A further subscribe in the same session waits until the last one is
   5 minutes old and the node has sent no report within its freshness window; an ICD Check-In still replaces it.
+- A node whose root battery powers no application endpoint, such as the all-clusters app whose application endpoints
+  report their own power source, settles once its power source has answered. It was walked again every 45 seconds for
+  20 passes after each start.
 - One unreachable node delays the others less. The re-emit pass and the state poll walk nodes known to be unreachable
   after all the others, and a poll tick leaves the nodes to a fleet-wide re-emit pass that is already walking them
   instead of reading and subscribing each one a second time.

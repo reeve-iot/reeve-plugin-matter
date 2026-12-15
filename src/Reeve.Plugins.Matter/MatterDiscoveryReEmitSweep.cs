@@ -21,6 +21,8 @@ internal interface IMatterDiscoveryReEmitSweepHost
 
     bool HasBatteryTarget(ulong nodeId);
 
+    bool NeedsNoBatteryTarget(ulong nodeId);
+
     bool TryGetUnansweredBatterySource(ulong nodeId, out ushort endpointId);
 
     Task<IReadOnlyList<StoredNode>> LoadStoredNodesAsync(CancellationToken ct);
@@ -291,7 +293,8 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
         }
 
         var batterySourceUnanswered = host.TryGetUnansweredBatterySource(node.NodeId, out var unansweredEndpoint);
-        if ((isBatteryNode && !host.HasBatteryTarget(node.NodeId)) || batterySourceUnanswered)
+        var batteryTargetMissing = isBatteryNode && !host.HasBatteryTarget(node.NodeId) && !host.NeedsNoBatteryTarget(node.NodeId);
+        if (batteryTargetMissing || batterySourceUnanswered)
         {
             RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
             LogBatteryTargetNotEstablished(

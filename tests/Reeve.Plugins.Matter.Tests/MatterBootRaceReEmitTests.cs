@@ -131,6 +131,84 @@ public sealed class MatterBootRaceReEmitTests
                 "a re-interview that could not re-read EP0 must PRESERVE the stored EP0 battery interview, not erase it");
     }
 
+    private const string WiredPowerSourceJson = """{"0": 1, "1": 0}""";
+
+    private static void ConfigureThermostatWithOwnPowerSource(MatterStateHarness harness, string rootPowerSourceJson)
+    {
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1]}""");
+        harness.Adapter.SetClusterForEndpoint(0, PowerSource, rootPowerSourceJson);
+        harness.Adapter.SetClusterForEndpoint(1, Descriptor,
+            $$"""{"0":[{"0":{{ThermostatDt}},"1":1}],"1":[{{Descriptor}},{{Thermostat}},{{PowerSource}}]}""");
+        harness.Adapter.SetClusterForEndpoint(1, Thermostat, """{"0": 2100}""");
+        harness.Adapter.SetClusterForEndpoint(1, PowerSource, WiredPowerSourceJson);
+    }
+
+    [Theory]
+    [InlineData(BatteryPowerSourceJson)]
+    [InlineData(WiredPowerSourceJson)]
+    public async Task ReEmit_RootPowerSourceAnsweredWithNoEndpointToCarryIt_ClearsRetryGate(string rootPowerSourceJson)
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 320UL;
+        ConfigureThermostatWithOwnPowerSource(harness, rootPowerSourceJson);
+
+        var node = harness.MakeNode(nodeId);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.NodeBatteryTargets(harness.Plugin, nodeId)
+            .Should().BeNull("the only application endpoint reports its own power source");
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
+            .Should().BeTrue("the root power source answered, so there is no battery target left to wait for");
+    }
+
+    [Fact]
+    public async Task ReEmit_RootPowerSourceAnsweredWithNoEndpointToCarryIt_StopsReWalkingTheNode()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 321UL;
+        ConfigureThermostatWithOwnPowerSource(harness, BatteryPowerSourceJson);
+
+        var node = harness.MakeNode(nodeId);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+        harness.Sink.Discovered.Clear();
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Sink.Discovered.Should().BeEmpty("a settled node is not walked again on every poll");
+    }
+
+    [Fact]
+    public async Task ReEmit_AllClustersShape_TwoLightsWithTheirOwnPowerSource_Settles()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 322UL;
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1,2]}""");
+        harness.Adapter.SetClusterForEndpoint(0, PowerSource, BatteryPowerSourceJson);
+        foreach (ushort endpoint in new ushort[] { 1, 2 })
+        {
+            harness.Adapter.SetClusterForEndpoint(endpoint, Descriptor,
+                $$"""{"0":[{"0":256,"1":1}],"1":[{{Descriptor}},6,{{PowerSource}}]}""");
+            harness.Adapter.SetClusterForEndpoint(endpoint, 6, """{"0": true}""");
+            harness.Adapter.SetClusterForEndpoint(endpoint, PowerSource, WiredPowerSourceJson);
+        }
+
+        var node = harness.MakeNode(nodeId) with { UniqueId = "all-clusters" };
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "All clusters", CancellationToken.None);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+        harness.Sink.Discovered.Clear();
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeTrue(
+            "the root battery answered and no light endpoint takes it, so nothing is left to wait for");
+        harness.Sink.Discovered.Should().BeEmpty("a settled node is not walked again on every poll");
+    }
+
     private sealed class SleepyEp0CommandSender : IWorkloadCommandSender
     {
         private readonly FakeMatterAdapter _adapter;
