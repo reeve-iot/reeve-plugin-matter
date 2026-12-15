@@ -610,6 +610,7 @@ public sealed partial class MatterPlugin
                 MeasurementFold = _measurementFold,
                 EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
                 EndpointsPastWalkCeiling = PastCeilingOrNull,
+                WalkComplete = EveryEndpointRead,
             };
 
         private async Task PersistStructureAsync(CancellationToken ct)
@@ -620,6 +621,7 @@ public sealed partial class MatterPlugin
                 {
                     EndpointStructure = _endpointStructures.ToArray(),
                     EndpointsPastWalkCeiling = PastCeilingOrNull,
+                    WalkComplete = EveryEndpointRead,
                 }, createIfNeverHere: _node, ct: ct);
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))

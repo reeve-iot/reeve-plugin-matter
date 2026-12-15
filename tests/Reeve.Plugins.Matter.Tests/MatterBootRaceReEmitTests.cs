@@ -251,6 +251,62 @@ public sealed class MatterBootRaceReEmitTests
     }
 
     [Fact]
+    public async Task AStoredInterviewMissingAnEndpointWhoseDescriptorNeverAnswered_DoesNotSettleTheBatteryNode()
+    {
+        var harness = MatterStateHarness.Create();
+        const ulong nodeId = 325UL;
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1,2]}""");
+        harness.Adapter.SetClusterForEndpoint(0, PowerSource, BatteryPowerSourceJson);
+        foreach (ushort endpoint in new ushort[] { 1, 2 })
+        {
+            harness.Adapter.SetClusterForEndpoint(endpoint, Descriptor,
+                $$"""{"0":[{"0":256,"1":1}],"1":[{{Descriptor}},6,{{PowerSource}}]}""");
+            harness.Adapter.SetClusterForEndpoint(endpoint, 6, """{"0": true}""");
+            harness.Adapter.SetClusterForEndpoint(endpoint, PowerSource, WiredPowerSourceJson);
+        }
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(2, Descriptor, 100_000);
+        var node = harness.MakeNode(nodeId) with { UniqueId = "light-and-silent-endpoint" };
+        await harness.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Lights", CancellationToken.None);
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
+            MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin), CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(
+            "endpoint 2 never answered its Descriptor, so it is absent from the stored interview and may be the "
+            + "endpoint the root battery powers");
+
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(2, Descriptor, 0);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
+            MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin), CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeTrue(
+            "every endpoint has answered and reports its own power source, so the root battery has no target");
+    }
+
+    [Fact]
+    public async Task ANodeStoredWithoutWalkCompleteness_IsWalkedOnce_ThenSettlesWithoutABatteryTarget()
+    {
+        var first = MatterStateHarness.Create();
+        const ulong nodeId = 326UL;
+        ConfigureThermostatWithOwnPowerSource(first, BatteryPowerSourceJson);
+        var node = first.MakeNode(nodeId) with { UniqueId = "stored-by-an-older-build" };
+        await first.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        await first.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+        await first.Plugin.FabricStore.UpdateNodeAsync(
+            nodeId, stored => stored with { WalkComplete = null }, ct: CancellationToken.None);
+
+        var harness = MatterStateHarness.RestartOver(first, new CapturingDeviceEventSink());
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
+            MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin), CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeTrue(
+            "a record without completeness evidence is walked again, and that complete walk settles the node");
+        (await harness.Plugin.FabricStore.GetNodeAsync(nodeId, CancellationToken.None))!.WalkComplete.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ReEmit_AllClustersShape_TwoLightsWithTheirOwnPowerSource_Settles()
     {
         var harness = MatterStateHarness.Create();

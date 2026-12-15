@@ -13,7 +13,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   subscription on the device until its next report. A further subscribe in the same session waits until the last one is
   5 minutes old and the node has sent no report within its freshness window; an ICD Check-In still replaces it.
 - A node whose root battery powers no application endpoint, such as the all-clusters app whose application endpoints
-  report their own power source, settles once its power source and every application endpoint have answered. It was walked again every 45 seconds for
+  report their own power source, settles once its power source and every application endpoint have answered in one
+  walk. It was walked again every 45 seconds for
   20 passes after each start.
 - The adapter refuses a subscribe to a node matter.js holds no session, no address and no reachable service for at once
   as `peer_unreachable`, instead of holding its serial command loop for the 30 s establish budget. A node with a route

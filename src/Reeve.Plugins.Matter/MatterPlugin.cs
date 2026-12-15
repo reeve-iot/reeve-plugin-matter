@@ -3061,7 +3061,7 @@ public sealed partial class MatterPlugin
 
     private async Task PersistEndpointInterviewsAsync(
         StoredNode node, StoredEndpointInterview[] interviews, StoredEndpointStructure[]? structure,
-        CancellationToken ct)
+        bool walkComplete, CancellationToken ct)
     {
         try
         {
@@ -3088,6 +3088,7 @@ public sealed partial class MatterPlugin
                     EndpointInterviews = mergedInterviews,
                     IsIcd = node.IsIcd,
                     EndpointStructure = structure ?? baseNode.EndpointStructure,
+                    WalkComplete = walkComplete,
                 };
             }
 
@@ -3515,7 +3516,7 @@ public sealed partial class MatterPlugin
 
         if (read.Source is not { } source)
         {
-            if (read.Answered) _nodesWithoutBatteryTarget[node.NodeId] = 0;
+            if (read.Answered) await SettleWithoutBatteryTargetAsync(node, friendlyName, ct);
             return;
         }
 
@@ -3549,9 +3550,24 @@ public sealed partial class MatterPlugin
         }
         else
         {
-            _nodesWithoutBatteryTarget[node.NodeId] = 0;
+            await SettleWithoutBatteryTargetAsync(node, friendlyName, ct);
         }
     }
+
+    private async Task SettleWithoutBatteryTargetAsync(StoredNode node, string friendlyName, CancellationToken ct)
+    {
+        if (node.WalkComplete == true)
+        {
+            _nodesWithoutBatteryTarget[node.NodeId] = 0;
+            return;
+        }
+
+        LogBatteryTargetNeedsCompleteWalk(_logger, _instanceId, node.NodeId);
+        await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {NodeId}: no application endpoint takes its battery, but the stored interview does not come from a walk that read every endpoint; walking the node again before settling it without a battery target.")]
+    private static partial void LogBatteryTargetNeedsCompleteWalk(ILogger logger, Guid instanceId, ulong nodeId);
 
     private async Task<UtilityBatteryRead> ReadRootBatterySourceOnReconnectAsync(
         ulong nodeId, StoredEndpointInterview rootInterview, CancellationToken ct)
