@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Matter.Protocol;
@@ -74,6 +75,13 @@ public sealed class MatterPerNodeSettleReEmitTests
         MatterPluginTestSeam.RunSessionEstablishedReEmit(
             harness.Plugin, MatterPluginTestSeam.SessionEpoch(harness.Plugin), CancellationToken.None);
 
+    private static Task AdapterHeartbeatAsync(MatterStateHarness harness) =>
+        harness.Plugin.IngestAdapterDataFrameAsync(MatterAdapterSessionFrames.DataKinds.AdapterHealth,
+            JsonSerializer.Serialize(
+                new AdapterHealthMessage("matter", "test", AdapterStatus.Online, "1.0.0",
+                    Capabilities: Array.Empty<string>(), Timestamp: harness.Time!.GetUtcNow()),
+                WireJson.ReflectionPayloadOptions));
+
     private static async Task PollAfterAsync(MatterStateHarness harness, TimeSpan elapsed)
     {
         harness.Time!.Advance(elapsed);
@@ -138,7 +146,12 @@ public sealed class MatterPerNodeSettleReEmitTests
             "the backoff expired, but the subscribe the session loop sent 150 s ago is not due for a retry: each "
             + "retry to a node that does not answer holds the adapter for its whole establish budget");
 
-        await PollAfterAsync(harness, TimeSpan.FromSeconds(200));
+        var epoch = MatterPluginTestSeam.SessionEpoch(harness.Plugin);
+        harness.Time!.Advance(TimeSpan.FromSeconds(200));
+        await AdapterHeartbeatAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        MatterPluginTestSeam.SessionEpoch(harness.Plugin).Should().Be(epoch,
+            "the adapter kept sending its heartbeat, so a node that does not answer is no reconnect edge");
         Subscribes(harness, Sleepy).Should().BeGreaterThan(subscribed,
             "the backoff expired and the last subscribe is older than the resubscribe throttle");
         Walks(harness, Sleepy).Should().Be(1, "it answered nothing, so it is not described again");

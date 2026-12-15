@@ -372,6 +372,7 @@ internal sealed class ManualTimeProvider : TimeProvider
     private readonly object _gate = new();
     private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
     private readonly List<ScheduledTimer> _timers = new();
+    private readonly List<(TimeSpan DueTime, TaskCompletionSource Scheduled)> _scheduleWaiters = new();
 
     public override DateTimeOffset GetUtcNow()
     {
@@ -379,6 +380,17 @@ internal sealed class ManualTimeProvider : TimeProvider
     }
 
     public int TimerCount { get { lock (_gate) return _timers.Count; } }
+
+    public Task WhenTimerScheduledAsync(TimeSpan dueTime)
+    {
+        lock (_gate)
+        {
+            if (_timers.Any(t => t.DueTime == dueTime && t.DueAt is not null)) return Task.CompletedTask;
+            var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _scheduleWaiters.Add((dueTime, waiter));
+            return waiter.Task;
+        }
+    }
 
     public void Advance(TimeSpan amount)
     {
@@ -399,13 +411,19 @@ internal sealed class ManualTimeProvider : TimeProvider
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        var timer = new ScheduledTimer(this, callback, state, period);
+        var timer = new ScheduledTimer(this, callback, state, dueTime, period);
+        List<TaskCompletionSource> scheduled;
         lock (_gate)
         {
             if (dueTime != Timeout.InfiniteTimeSpan)
                 timer.DueAt = _utcNow + dueTime;
             _timers.Add(timer);
+            scheduled = timer.DueAt is null
+                ? []
+                : _scheduleWaiters.Where(w => w.DueTime == dueTime).Select(w => w.Scheduled).ToList();
+            _scheduleWaiters.RemoveAll(w => scheduled.Contains(w.Scheduled));
         }
+        foreach (var waiter in scheduled) waiter.TrySetResult();
         return timer;
     }
 
@@ -442,14 +460,17 @@ internal sealed class ManualTimeProvider : TimeProvider
         private readonly TimerCallback _callback;
         private readonly object? _state;
 
+        public TimeSpan DueTime { get; }
         public TimeSpan Period { get; private set; }
         public DateTimeOffset? DueAt { get; set; }
 
-        public ScheduledTimer(ManualTimeProvider owner, TimerCallback callback, object? state, TimeSpan period)
+        public ScheduledTimer(
+            ManualTimeProvider owner, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             _owner = owner;
             _callback = callback;
             _state = state;
+            DueTime = dueTime;
             Period = period;
         }
 

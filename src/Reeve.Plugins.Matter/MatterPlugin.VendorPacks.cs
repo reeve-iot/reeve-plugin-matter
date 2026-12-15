@@ -39,7 +39,7 @@ public sealed partial class MatterPlugin
     internal const int MaxVendorSchemaMessageChars = 300;
 
     private const int MaxNamedSourceChars = 60;
-    private static readonly TimeSpan VendorPackTick = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan VendorPackTick = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan VendorPackRefetch = TimeSpan.FromHours(24);
     private static readonly TimeSpan VendorPackRetry = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan VendorPackRequestTimeout = TimeSpan.FromSeconds(30);
