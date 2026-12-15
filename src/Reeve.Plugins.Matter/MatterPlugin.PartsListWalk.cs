@@ -103,6 +103,8 @@ public sealed partial class MatterPlugin
 
         private int? PastCeilingOrNull => _pastCeiling > 0 ? _pastCeiling : null;
 
+        private bool EveryEndpointRead => !_walkWasDegraded && _noVerdict.Count == 0 && _pastCeiling == 0;
+
         public async Task<PartsListWalkVerdict> RunAsync(CancellationToken ct)
         {
             WarnPastCeiling();
@@ -128,7 +130,7 @@ public sealed partial class MatterPlugin
             else
                 _plugin.ClearBatteryTargets(NodeId);
 
-            if (_batterySource is not null && _batteryTargets.Count == 0)
+            if (_batterySource is not null && _batteryTargets.Count == 0 && EveryEndpointRead)
                 _plugin._nodesWithoutBatteryTarget[NodeId] = 0;
 
             if (_unansweredPowerSourceEndpoint is { } waitingOn && _batteryTargets.Count == 0)

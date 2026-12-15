@@ -181,6 +181,75 @@ public sealed class MatterBootRaceReEmitTests
         harness.Sink.Discovered.Should().BeEmpty("a settled node is not walked again on every poll");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABatteryNodeWhoseCarrierDoesNotAnswer_AfterARestart_StaysUnsettledUntilItAnswers(bool walkedAgain)
+    {
+        var first = MatterStateHarness.Create();
+        const ulong nodeId = 323UL;
+        first.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1]}""");
+        first.Adapter.SetClusterForEndpoint(0, PowerSource, BatteryPowerSourceJson);
+        first.Adapter.SetClusterForEndpoint(1, Descriptor,
+            $$"""{"0":[{"0":{{ThermostatDt}},"1":1}],"1":[{{Descriptor}},{{Thermostat}}]}""");
+        first.Adapter.SetClusterForEndpoint(1, Thermostat, """{"0": 2100}""");
+        var node = first.MakeNode(nodeId) with { UniqueId = "battery-thermostat" };
+        await first.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        await first.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+        MatterPluginTestSeam.NodeBatteryTargets(first.Plugin, nodeId).Should().NotBeNull(
+            "the arrangement depends on the thermostat carrying the root battery");
+
+        var harness = MatterStateHarness.RestartOver(first, new CapturingDeviceEventSink());
+        MatterPluginTestSeam.ClearNodeBatteryTargets(harness.Plugin);
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(1, Thermostat, 100_000);
+        if (walkedAgain)
+            await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Thermostat", CancellationToken.None);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(
+            "the thermostat that carries the root battery answered nothing, so finding no target proves nothing and "
+            + "settling the node would drop its battery reports");
+
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(1, Thermostat, 0);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
+
+        MatterPluginTestSeam.NodeBatteryTargets(harness.Plugin, nodeId).Should().NotBeNull();
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AReconnect_WhereOnlyTheEndpointWithItsOwnPowerSourceAnswers_LeavesTheBatteryNodeUnsettled()
+    {
+        var first = MatterStateHarness.Create();
+        const ulong nodeId = 324UL;
+        first.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":1}],"1":[{{Descriptor}},{{PowerSource}}],"3":[1,2]}""");
+        first.Adapter.SetClusterForEndpoint(0, PowerSource, BatteryPowerSourceJson);
+        first.Adapter.SetClusterForEndpoint(1, Descriptor,
+            $$"""{"0":[{"0":{{ThermostatDt}},"1":1}],"1":[{{Descriptor}},{{Thermostat}}]}""");
+        first.Adapter.SetClusterForEndpoint(1, Thermostat, """{"0": 2100}""");
+        first.Adapter.SetClusterForEndpoint(2, Descriptor,
+            $$"""{"0":[{"0":256,"1":1}],"1":[{{Descriptor}},6,{{PowerSource}}]}""");
+        first.Adapter.SetClusterForEndpoint(2, 6, """{"0": true}""");
+        first.Adapter.SetClusterForEndpoint(2, PowerSource, WiredPowerSourceJson);
+        var node = first.MakeNode(nodeId) with { UniqueId = "battery-thermostat-and-light" };
+        await first.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        await first.Plugin.EmitDiscoveryForNodeAsync(node, "Acme Combo", CancellationToken.None);
+
+        var harness = MatterStateHarness.RestartOver(first, new CapturingDeviceEventSink());
+        MatterPluginTestSeam.ClearNodeBatteryTargets(harness.Plugin);
+        harness.Adapter.SetClusterFailFirstNReadsForEndpoint(1, Thermostat, 100_000);
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
+            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
+
+        MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(
+            "the thermostat, which carries the root battery, answered nothing; the light that answered reports its own "
+            + "power source, which says nothing about where the battery goes");
+    }
+
     [Fact]
     public async Task ReEmit_AllClustersShape_TwoLightsWithTheirOwnPowerSource_Settles()
     {
