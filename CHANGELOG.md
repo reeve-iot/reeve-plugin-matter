@@ -6,6 +6,12 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin, the adapter's `@reeve-iot/workload-client` and the `Reeve.PluginDev` tool move to Reeve SDK 1.9.0, and
+  `minSdkVersion` is 1.9.0. The adapter's secrets are sealed to an X-Wing key, so the plugin needs a Reeve host that
+  provides SDK 1.9.0 or a later 1.x.
+
 ### Fixed
 
 - A node is subscribed once per adapter session. The poll's retry of a node that has not settled subscribed it again
