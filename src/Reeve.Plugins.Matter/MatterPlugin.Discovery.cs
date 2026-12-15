@@ -342,7 +342,8 @@ public sealed partial class MatterPlugin
                     MatterEndpointOutcomes.Device,
                     await _plugin.ProbeManufacturerClustersAsync(NodeId, EndpointId, _advertised, ct)),
             };
-            await _plugin.PersistEndpointInterviewsAsync(_node, toPersist.ToArray(), singleEndpointStructure, ct);
+            await _plugin.PersistEndpointInterviewsAsync(
+                _node, toPersist.ToArray(), singleEndpointStructure, walkComplete: _descriptorSucceeded && _attributes.Count > 0, ct);
         }
     }
 

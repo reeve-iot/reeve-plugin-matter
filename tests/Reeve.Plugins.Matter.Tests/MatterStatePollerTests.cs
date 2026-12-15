@@ -73,6 +73,42 @@ public sealed class MatterStatePollerTests
         host.LastScope.Should().Be(MatterPlugin.ReEmitScope.Unsettled);
     }
 
+    [Fact]
+    public async Task A_tick_during_a_fleet_wide_re_emit_reads_no_node()
+    {
+        var host = new PollHost { Walked = 1, StoredNodesInterviewed = true, FleetSweepInFlight = true };
+        var poller = Poller(host);
+
+        await poller.PollOnceAsync(CancellationToken.None);
+
+        host.Refreshed.Should().Be(0,
+            "the fleet-wide re-emit reads and subscribes every stored node itself; a second walker doubles the reads "
+            + "queued behind an unreachable node and races the re-emit to subscribe each node");
+    }
+
+    [Fact]
+    public async Task Nodes_known_to_be_unreachable_are_refreshed_after_the_others()
+    {
+        var gone = StoredNodeWithId(1);
+        var lamp = StoredNodeWithId(2);
+        var plug = StoredNodeWithId(3);
+        var host = new PollHost
+        {
+            Walked = 1,
+            StoredNodesInterviewed = true,
+            Nodes = [gone, lamp, plug],
+            Unreachable = new HashSet<ulong> { gone.NodeId },
+        };
+        var poller = Poller(host);
+
+        await poller.PollOnceAsync(CancellationToken.None);
+
+        host.RefreshOrder.Should().Equal(lamp.NodeId, plug.NodeId, gone.NodeId);
+    }
+
+    private static StoredNode StoredNodeWithId(ulong nodeId) =>
+        new(Guid.NewGuid(), nodeId, 0x1234, 0x5678, 0x0100u, null, DateTimeOffset.UnixEpoch, UniqueId: "known", Label: null);
+
     private static MatterStatePoller Poller(PollHost host) =>
         new(host, new MatterReconnectReEmitIssue(Substitute.For<IPluginHostServices>(), () => CancellationToken.None,
             NullLogger.Instance, Guid.NewGuid()), TimeSpan.FromSeconds(45), NullLogger.Instance, Guid.NewGuid());
@@ -82,6 +118,10 @@ public sealed class MatterStatePollerTests
         private static readonly StoredNode Node = new(Guid.NewGuid(), 7, 0x1234, 0x5678, 0x0100u,
             null, DateTimeOffset.UnixEpoch, UniqueId: "known", Label: null);
 
+        public IReadOnlyList<StoredNode> Nodes { get; init; } = [Node];
+        public IReadOnlySet<ulong> Unreachable { get; init; } = new HashSet<ulong>();
+        public List<ulong> RefreshOrder { get; } = [];
+        public bool FleetSweepInFlight { get; init; }
         public int Walked { get; init; }
         public int ReEmits { get; private set; }
         public int Drains { get; private set; }
@@ -109,14 +149,16 @@ public sealed class MatterStatePollerTests
 
         public void DrainPendingReconnectReEmit(CancellationToken ct) => Drains++;
 
-        public Task<IReadOnlyList<StoredNode>> SweepStoredNodesAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<StoredNode>>([Node]);
+        public bool KnownUnreachable(ulong nodeId) => Unreachable.Contains(nodeId);
 
-        public IReadOnlyList<StoredNode> LastSweptNodes() => [Node];
+        public Task<IReadOnlyList<StoredNode>> SweepStoredNodesAsync(CancellationToken ct) => Task.FromResult(Nodes);
+
+        public IReadOnlyList<StoredNode> LastSweptNodes() => Nodes;
 
         public Task RefreshNodeStateAsync(StoredNode node, bool memoryMayVouch, CancellationToken ct)
         {
             Refreshed++;
+            RefreshOrder.Add(node.NodeId);
             return Task.CompletedTask;
         }
 

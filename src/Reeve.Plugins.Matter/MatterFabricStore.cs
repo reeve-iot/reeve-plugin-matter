@@ -367,7 +367,8 @@ public sealed partial class MatterFabricStore
             dto.FoldedSwitchEndpoints?.Length > 0 ? dto.FoldedSwitchEndpoints.Order().ToArray() : null,
             dto.MeasurementFold is { Members.Length: > 0 } mf
                 ? new StoredMeasurementFold(mf.Anchor, mf.Members.Order().ToArray(), mf.HumidityEndpoint)
-                : null);
+                : null,
+            dto.WalkComplete);
     }
 
     private static StoredEndpointInterview[]? ToStoredInterviews(NodeDto dto)
@@ -432,7 +433,8 @@ public sealed partial class MatterFabricStore
         node.FoldedSwitchEndpoints?.Length > 0 ? node.FoldedSwitchEndpoints.Order().ToArray() : null,
         node.MeasurementFold is { Members.Length: > 0 } fold
             ? new MeasurementFoldDto(fold.Anchor, fold.Members.Order().ToArray(), fold.HumidityEndpoint)
-            : null);
+            : null,
+        node.WalkComplete);
 
     private static EndpointInterviewDto[]? ToInterviewDtos(StoredNode node)
     {
@@ -653,7 +655,8 @@ public sealed partial class MatterFabricStore
         EndpointStructureDto[]? EndpointStructure = null,
         int? EndpointsPastWalkCeiling = null,
         ushort[]? FoldedSwitchEndpoints = null,
-        MeasurementFoldDto? MeasurementFold = null);
+        MeasurementFoldDto? MeasurementFold = null,
+        bool? WalkComplete = null);
 
     private sealed record MeasurementFoldDto(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
 
@@ -749,6 +752,7 @@ public sealed record StoredNode(
     StoredEndpointStructure[]? EndpointStructure = null,
     int? EndpointsPastWalkCeiling = null,
     ushort[]? FoldedSwitchEndpoints = null,
-    StoredMeasurementFold? MeasurementFold = null);
+    StoredMeasurementFold? MeasurementFold = null,
+    bool? WalkComplete = null);
 
 public sealed record StoredMeasurementFold(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);

@@ -103,6 +103,8 @@ public sealed partial class MatterPlugin
 
         private int? PastCeilingOrNull => _pastCeiling > 0 ? _pastCeiling : null;
 
+        private bool EveryEndpointRead => !_walkWasDegraded && _noVerdict.Count == 0 && _pastCeiling == 0;
+
         public async Task<PartsListWalkVerdict> RunAsync(CancellationToken ct)
         {
             WarnPastCeiling();
@@ -127,6 +129,9 @@ public sealed partial class MatterPlugin
                 _plugin.SetBatteryTargets(NodeId, _batteryTargets, _batterySource?.EndpointId ?? RootEndpointId);
             else
                 _plugin.ClearBatteryTargets(NodeId);
+
+            if (_batterySource is not null && _batteryTargets.Count == 0 && EveryEndpointRead)
+                _plugin._nodesWithoutBatteryTarget[NodeId] = 0;
 
             if (_unansweredPowerSourceEndpoint is { } waitingOn && _batteryTargets.Count == 0)
                 _plugin._nodesAwaitingBatterySource[NodeId] = waitingOn;
@@ -605,6 +610,7 @@ public sealed partial class MatterPlugin
                 MeasurementFold = _measurementFold,
                 EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
                 EndpointsPastWalkCeiling = PastCeilingOrNull,
+                WalkComplete = EveryEndpointRead,
             };
 
         private async Task PersistStructureAsync(CancellationToken ct)
@@ -615,6 +621,7 @@ public sealed partial class MatterPlugin
                 {
                     EndpointStructure = _endpointStructures.ToArray(),
                     EndpointsPastWalkCeiling = PastCeilingOrNull,
+                    WalkComplete = EveryEndpointRead,
                 }, createIfNeverHere: _node, ct: ct);
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))

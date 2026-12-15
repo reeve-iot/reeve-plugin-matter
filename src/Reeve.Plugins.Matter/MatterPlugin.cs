@@ -235,6 +235,7 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodeAnsweredGeneration);
         ForgetAbsent(_nodeBatteryTargets);
         ForgetAbsent(_nodeBatterySourceEndpoints);
+        ForgetAbsent(_nodesWithoutBatteryTarget);
         ForgetAbsent(_foldedAggregatesEmitted);
         ForgetAbsent(_buttonEndpointOrdinals);
         ForgetAbsent(_vendorPlans);
@@ -301,6 +302,7 @@ public sealed partial class MatterPlugin
         lock (_reinterviewDebounceGate)
             if (_reinterviewDebounce.TryRemove(nodeId, out var interview)) interview.Dispose();
         _lastResubscribeAt.TryRemove(nodeId, out _);
+        _subscribeClaims.TryRemove(nodeId, out _);
         _checkinResubscribesWithoutProof.TryRemove(nodeId, out _);
         _lastCheckinResubscribeAt.TryRemove(nodeId, out _);
         _nodeLastRealReadAt.TryRemove(nodeId, out _);
@@ -464,6 +466,7 @@ public sealed partial class MatterPlugin
     private readonly CheckpointMap<ulong, IReadOnlyList<string>> _nodeBatteryTargets;
     private readonly CheckpointMap<ulong, ushort> _nodeBatterySourceEndpoints;
     private readonly ConcurrentDictionary<ulong, ushort> _nodesAwaitingBatterySource = new();
+    private readonly ConcurrentDictionary<ulong, byte> _nodesWithoutBatteryTarget = new();
 
     private static readonly TimeSpan PartsListDebounceWindow = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<ulong, (ITimer Timer, string? LatestValueJson)> _partsListDebounce = new();
@@ -640,6 +643,7 @@ public sealed partial class MatterPlugin
         _sessionReady = true;
         ResetIssueLatchesOnSessionBind();
         Interlocked.Increment(ref _sessionEpoch);
+        _subscribeClaims.Clear();
         ForgetLoadedVendorSchema();
         _statePoller.ResetBootRaceReEmitAttempts();
     }
@@ -749,21 +753,24 @@ public sealed partial class MatterPlugin
         return $"The adapter refused '{commandKind}' [{code}]: {detail} (correlationId={correlationId}).";
     }
 
-    private async Task SendAdapterOpFireAndForgetAsync<TRequest>(
+    private async Task<bool> SendAdapterOpFireAndForgetAsync<TRequest>(
         string commandKind, Guid correlationId, TRequest request, JsonTypeInfo<TRequest> requestType, CancellationToken ct)
     {
         var sender = _commandSender;
         if (!_sessionReady || sender is null)
         {
             _reEmitSweep.NoteAdapterFailure();
-            return;
+            return false;
         }
 
         var command = MatterAdapterSessionFrames.ToCommand(commandKind, request, requestType, correlationId);
         var dispatch = await sender.SendAdapterCommandAsync(WorkloadId, command, ct).ConfigureAwait(false);
 
-        if (dispatch.Outcome is not (WorkloadCommandDispatchOutcome.Delivered or WorkloadCommandDispatchOutcome.PartialDelivered))
-            _reEmitSweep.NoteAdapterFailure();
+        if (dispatch.Outcome is WorkloadCommandDispatchOutcome.Delivered or WorkloadCommandDispatchOutcome.PartialDelivered)
+            return true;
+
+        _reEmitSweep.NoteAdapterFailure();
+        return false;
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => StartAsync(cancellationToken, commandSenderOverride: null);
@@ -2453,22 +2460,22 @@ public sealed partial class MatterPlugin
 
         var now = _timeProvider.GetUtcNow();
 
-        if (trigger != ResubscribeTrigger.IcdCheckin
-            && _nodePushFreshness.TryGetValue(nodeId, out var lastPush)
-            && now - lastPush < FreshnessWindowFor(nodeId))
-        {
+        if (trigger != ResubscribeTrigger.IcdCheckin && PushFresh(nodeId, now))
             return false;
-        }
 
         var throttle = trigger == ResubscribeTrigger.IcdCheckin ? CheckinResubscribeThrottle : ResubscribeThrottle;
         var lastResub = _lastResubscribeAt.TryGetValue(nodeId, out var lr) ? lr : DateTimeOffset.MinValue;
         if (now - lastResub < throttle)
             return false;
 
+        if (DescribingOnly
+            || !TryClaimSubscribe(nodeId, now, replace: trigger == ResubscribeTrigger.IcdCheckin, out var claim))
+            return false;
+
         _lastResubscribeAt[nodeId] = now;
         LogWildcardSubscriptionReestablished(_logger, _instanceId, nodeId, reason);
 
-        await SubscribeNodeAsync(nodeId, ct);
+        await SendSubscribeAsync(nodeId, claim, ct);
         return true;
     }
 
@@ -2505,27 +2512,9 @@ public sealed partial class MatterPlugin
 
     internal async Task SubscribeNodeAsync(ulong nodeId, CancellationToken ct)
     {
-        if (DescribingOnly) return;
-        var correlationId = Guid.NewGuid();
-        var request = new MatterClusterSubscribeRequest(
-            correlationId,
-            nodeId,
-            EndpointId: MatterWildcard.EndpointId,
-            ClusterId: MatterWildcard.ClusterId,
-            AttributeIds: null,
-            MinIntervalFloorSeconds: 1,
-            MaxIntervalCeilingSeconds: 300,
-            IncludeEvents: true);
-        await SendAdapterOpFireAndForgetAsync(
-            MatterAdapterSessionFrames.CommandKinds.ClusterSubscribe, correlationId, request, Wire.MatterClusterSubscribeRequest, ct);
-    }
-
-    internal async Task SubscribeClusterAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct)
-    {
-        var correlationId = Guid.NewGuid();
-        var request = new MatterClusterSubscribeRequest(correlationId, nodeId, endpointId, clusterId);
-        await SendAdapterOpFireAndForgetAsync(
-            MatterAdapterSessionFrames.CommandKinds.ClusterSubscribe, correlationId, request, Wire.MatterClusterSubscribeRequest, ct);
+        if (DescribingOnly || _removedNodeIds.ContainsKey(nodeId)) return;
+        if (!TryClaimSubscribe(nodeId, _timeProvider.GetUtcNow(), replace: false, out var claim)) return;
+        await SendSubscribeAsync(nodeId, claim, ct);
     }
 
     internal async Task<string?> ReadClusterAsync(ulong nodeId, ushort endpointId, uint clusterId, CancellationToken ct)
@@ -3072,7 +3061,7 @@ public sealed partial class MatterPlugin
 
     private async Task PersistEndpointInterviewsAsync(
         StoredNode node, StoredEndpointInterview[] interviews, StoredEndpointStructure[]? structure,
-        CancellationToken ct)
+        bool walkComplete, CancellationToken ct)
     {
         try
         {
@@ -3099,6 +3088,7 @@ public sealed partial class MatterPlugin
                     EndpointInterviews = mergedInterviews,
                     IsIcd = node.IsIcd,
                     EndpointStructure = structure ?? baseNode.EndpointStructure,
+                    WalkComplete = walkComplete,
                 };
             }
 
@@ -3299,7 +3289,11 @@ public sealed partial class MatterPlugin
     bool IMatterDiscoveryReEmitSweepHost.InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now) =>
         InUnreachableBackoffWindow(nodeId, now);
 
+    bool IMatterDiscoveryReEmitSweepHost.KnownUnreachable(ulong nodeId) => NodeKnownUnreachable(nodeId);
+
     bool IMatterDiscoveryReEmitSweepHost.HasBatteryTarget(ulong nodeId) => _nodeBatteryTargets.ContainsKey(nodeId);
+
+    bool IMatterDiscoveryReEmitSweepHost.NeedsNoBatteryTarget(ulong nodeId) => _nodesWithoutBatteryTarget.ContainsKey(nodeId);
 
     bool IMatterDiscoveryReEmitSweepHost.TryGetUnansweredBatterySource(ulong nodeId, out ushort endpointId) =>
         _nodesAwaitingBatterySource.TryGetValue(nodeId, out endpointId);
@@ -3520,8 +3514,11 @@ public sealed partial class MatterPlugin
             ? await ReadRootBatterySourceOnReconnectAsync(node.NodeId, sourceInterviews[0], ct)
             : await ReadUtilityBatterySourcesOnReconnectAsync(node.NodeId, sourceInterviews, ct);
 
-        if (read is not { } source)
+        if (read.Source is not { } source)
+        {
+            if (read.Answered) await SettleWithoutBatteryTargetAsync(node, friendlyName, ct);
             return;
+        }
 
         var candidates = ApplicationInterviews(node, interviews)
             .Where(iv => _stateAccumulator.Snapshot(DeviceSourceId(node.NodeId, iv.EndpointId)).Count > 0)
@@ -3551,17 +3548,39 @@ public sealed partial class MatterPlugin
             SetBatteryTargets(node.NodeId, batteryTargets, source.EndpointId);
             LogBatteryAssociationSelfHealed(_logger, _instanceId, node.NodeId, source.EndpointId, batteryTargets.Count);
         }
+        else
+        {
+            await SettleWithoutBatteryTargetAsync(node, friendlyName, ct);
+        }
     }
 
-    private async Task<BatterySource?> ReadRootBatterySourceOnReconnectAsync(
+    private async Task SettleWithoutBatteryTargetAsync(StoredNode node, string friendlyName, CancellationToken ct)
+    {
+        if (node.WalkComplete == true)
+        {
+            _nodesWithoutBatteryTarget[node.NodeId] = 0;
+            return;
+        }
+
+        LogBatteryTargetNeedsCompleteWalk(_logger, _instanceId, node.NodeId);
+        await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {NodeId}: no application endpoint takes its battery, but the stored interview does not come from a walk that read every endpoint; walking the node again before settling it without a battery target.")]
+    private static partial void LogBatteryTargetNeedsCompleteWalk(ILogger logger, Guid instanceId, ulong nodeId);
+
+    private async Task<UtilityBatteryRead> ReadRootBatterySourceOnReconnectAsync(
         ulong nodeId, StoredEndpointInterview rootInterview, CancellationToken ct)
     {
-        var rootJson = await ReadEp0BatteryPowerSourceAsync(
-            nodeId, rootInterview.ServerList, rootInterview.DeviceTypes, ct);
-        return rootJson is null ? null : new BatterySource(RootEndpointId, rootJson);
+        if (rootInterview.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator))
+            return new UtilityBatteryRead(null, Answered: true);
+
+        var read = await ReadUtilityBatterySourceAsync(nodeId, rootInterview, ct);
+        if (!read.Answered) _nodesAwaitingBatterySource[nodeId] = RootEndpointId;
+        return read;
     }
 
-    private async Task<BatterySource?> ReadUtilityBatterySourcesOnReconnectAsync(
+    private async Task<UtilityBatteryRead> ReadUtilityBatterySourcesOnReconnectAsync(
         ulong nodeId, IReadOnlyList<StoredEndpointInterview> sourceInterviews, CancellationToken ct)
     {
         var utilitySources = new List<BatterySource>();
@@ -3575,7 +3594,7 @@ public sealed partial class MatterPlugin
 
         var read = ChooseBatterySource(utilitySources);
         if (read is null && unansweredEndpoint is { } waitingOn) _nodesAwaitingBatterySource[nodeId] = waitingOn;
-        return read;
+        return new UtilityBatteryRead(read, read is not null || unansweredEndpoint is null);
     }
 
     internal Task PollOnceAsync(CancellationToken ct) => _statePoller.PollOnceAsync(ct);
@@ -3594,6 +3613,10 @@ public sealed partial class MatterPlugin
     bool IMatterStatePollHost.ShouldDriveFleetSweep(WorkloadSessionOwnership ownership) => ShouldDriveFleetSweep(ownership);
 
     bool IMatterStatePollHost.ObservationIncomplete => _observationIncomplete;
+
+    bool IMatterStatePollHost.FleetSweepInFlight => _reEmitSweep.FleetSweepInFlight;
+
+    bool IMatterStatePollHost.KnownUnreachable(ulong nodeId) => NodeKnownUnreachable(nodeId);
 
     void IMatterStatePollHost.DrainPendingReconnectReEmit(CancellationToken ct) => DrainPendingReconnectReEmit(ct);
 

@@ -34,7 +34,7 @@ public sealed class MatterSessionReconnectReEmitTests
         MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin)
             .Should().BeFalse("no session-established re-emit pass has run yet");
 
-        var epoch = MatterPluginTestSeam.SessionEpoch(harness.Plugin);
+        var epoch = MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
         await MatterPluginTestSeam.RunSessionEstablishedReEmit(harness.Plugin, epoch, CancellationToken.None);
 
         harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == nodeId,

@@ -17,7 +17,11 @@ internal interface IMatterDiscoveryReEmitSweepHost
 
     bool InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now);
 
+    bool KnownUnreachable(ulong nodeId);
+
     bool HasBatteryTarget(ulong nodeId);
+
+    bool NeedsNoBatteryTarget(ulong nodeId);
 
     bool TryGetUnansweredBatterySource(ulong nodeId, out ushort endpointId);
 
@@ -207,7 +211,8 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
         foreach (var node in nodes)
             host.RehydrateStoredNode(node);
 
-        var (walked, finished) = await WalkNodesAsync(epoch, scope, nodes, ct).ConfigureAwait(false);
+        var reachableFirst = nodes.OrderBy(node => host.KnownUnreachable(node.NodeId)).ToList();
+        var (walked, finished) = await WalkNodesAsync(epoch, scope, reachableFirst, ct).ConfigureAwait(false);
         if (finished && host.SessionEpoch == epoch)
             await SettleAsync(scope, nodes, observationEpoch, observationRevision).ConfigureAwait(false);
 
@@ -288,7 +293,8 @@ internal sealed partial class MatterDiscoveryReEmitSweep(
         }
 
         var batterySourceUnanswered = host.TryGetUnansweredBatterySource(node.NodeId, out var unansweredEndpoint);
-        if ((isBatteryNode && !host.HasBatteryTarget(node.NodeId)) || batterySourceUnanswered)
+        var batteryTargetMissing = isBatteryNode && !host.HasBatteryTarget(node.NodeId) && !host.NeedsNoBatteryTarget(node.NodeId);
+        if (batteryTargetMissing || batterySourceUnanswered)
         {
             RecordReEmitOutcome(epoch, node.NodeId, ReEmitOutcome.Unreachable);
             LogBatteryTargetNotEstablished(

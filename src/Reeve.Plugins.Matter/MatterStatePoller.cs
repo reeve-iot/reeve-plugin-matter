@@ -13,6 +13,10 @@ internal interface IMatterStatePollHost : IMatterStoredNodeReEmitter
 
     bool ObservationIncomplete { get; }
 
+    bool FleetSweepInFlight { get; }
+
+    bool KnownUnreachable(ulong nodeId);
+
     void DrainPendingReconnectReEmit(CancellationToken ct);
 
     Task<IReadOnlyList<StoredNode>> SweepStoredNodesAsync(CancellationToken ct);
@@ -69,6 +73,12 @@ internal sealed partial class MatterStatePoller(
 
         if (host.StoredNodesInterviewed && unsettledIssue.IsRaised)
             await unsettledIssue.ClearAsync().ConfigureAwait(false);
+
+        if (host.FleetSweepInFlight)
+        {
+            LogStatePollLeftToFleetSweep(logger, instanceId);
+            return;
+        }
 
         var nodes = await LoadStoredNodesAsync(ct);
 
@@ -134,7 +144,7 @@ internal sealed partial class MatterStatePoller(
     private async Task RefreshEachAsync(
         IReadOnlyList<StoredNode> nodes, WorkloadSessionOwnership ownership, CancellationToken ct)
     {
-        foreach (var node in nodes)
+        foreach (var node in nodes.OrderBy(node => host.KnownUnreachable(node.NodeId)))
         {
             ct.ThrowIfCancellationRequested();
             try
@@ -171,6 +181,9 @@ internal sealed partial class MatterStatePoller(
             LogStatePollBackfillFailed(logger, ex, instanceId, backfillTarget.NodeId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: a fleet-wide discovery re-emit is walking every stored node; this tick reads none of them.")]
+    private static partial void LogStatePollLeftToFleetSweep(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] State poll: the retry of the discovery re-emit failed.")]
     private static partial void LogStatePollReEmitRetryFailed(ILogger logger, Exception exception, Guid instanceId);
