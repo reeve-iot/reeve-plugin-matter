@@ -578,14 +578,27 @@ async function establishSubscribe(
   return subscribeSuccess(request, subscription.subscriptionId, startedAt);
 }
 
-function warnWhenNoRoute(deps: ClusterSubscribeDeps, controller: MatterController, request: SubscribeRequest): void {
-  if (controller.holdsNoRoute(request.nodeId) !== true) return;
-  deps.log('warn', 'subscribing to a node matter.js has no route to', {
-    nodeId: request.nodeId.toString(),
-    endpointId: request.endpointId,
-    clusterId: request.clusterId,
-    hint: 'the node is unreachable rather than asleep unless an address resolves shortly',
+function refusalWhenNoRoute(
+  deps: ClusterSubscribeDeps,
+  controller: MatterController,
+  request: SubscribeRequest,
+  startedAt: number,
+): AdapterCommandResponse | undefined {
+  if (controller.holdsNoRoute(request.nodeId) !== true) return undefined;
+  const { correlationId, nodeId, endpointId, clusterId } = request;
+  deps.log('warn', 'refusing a subscribe to a node matter.js has no route to', {
+    nodeId: nodeId.toString(),
+    endpointId,
+    clusterId,
+    hint: 'no session, no address and no reachable service; the plugin subscribes again on its next stale check',
   });
+  return typedFailure(
+    correlationId,
+    { nodeId, endpointId, clusterId, subscriptionId: 0 },
+    HandlerErrorCode.PeerUnreachable,
+    'matter.js holds no session, no address and no reachable service for the node',
+    startedAt,
+  );
 }
 
 function joinKeyOf(request: SubscribeRequest, scopeKey: string): string {
@@ -623,7 +636,8 @@ export function createClusterSubscribeHandler(
       );
     }
 
-    warnWhenNoRoute(deps, controller, request);
+    const refusal = refusalWhenNoRoute(deps, controller, request, startedAt);
+    if (refusal !== undefined) return refusal;
 
     const scopeKey = SubscriptionRegistry.keyFor(nodeId, endpointId, clusterId, attributeIds);
     const joinKey = joinKeyOf(request, scopeKey);

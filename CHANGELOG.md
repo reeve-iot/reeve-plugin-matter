@@ -15,6 +15,9 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 - A node whose root battery powers no application endpoint, such as the all-clusters app whose application endpoints
   report their own power source, settles once its power source has answered. It was walked again every 45 seconds for
   20 passes after each start.
+- The adapter refuses a subscribe to a node matter.js holds no session, no address and no reachable service for at once
+  as `peer_unreachable`, instead of holding its serial command loop for the 30 s establish budget. A node with a route
+  that is not live yet still has the 30 s.
 - One unreachable node delays the others less. The re-emit pass and the state poll walk nodes known to be unreachable
   after all the others, and a poll tick leaves the nodes to a fleet-wide re-emit pass that is already walking them
   instead of reading and subscribing each one a second time.

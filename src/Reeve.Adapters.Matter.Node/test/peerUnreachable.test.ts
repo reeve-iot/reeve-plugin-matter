@@ -115,10 +115,17 @@ describe('holdsNoRoute', () => {
   });
 });
 
-describe('the subscribe warning', () => {
-  async function warningsFor(holdsNoRoute: boolean): Promise<string[]> {
+describe('a subscribe to a node matter.js has no route to', () => {
+  async function subscribeWith(holdsNoRoute: boolean) {
     const warnings: string[] = [];
-    const controller = { ...failing(new Error('boom')), holdsNoRoute: () => holdsNoRoute } as unknown as MatterController;
+    let attempts = 0;
+    const controller = {
+      subscribeCluster: async (): Promise<never> => {
+        attempts += 1;
+        throw new Error('boom');
+      },
+      holdsNoRoute: () => holdsNoRoute,
+    } as unknown as MatterController;
     const handler = createClusterSubscribeHandler(
       {
         getController: () => controller,
@@ -129,20 +136,27 @@ describe('the subscribe warning', () => {
       },
       new SubscriptionRegistry(),
     );
-    await handler(command('matter.cluster.subscribe', {}), signal);
-    return warnings.filter(message => message.includes('no route'));
+    const response = await handler(command('matter.cluster.subscribe', {}), signal);
+    return { response, attempts, warnings: warnings.filter(message => message.includes('no route')) };
   }
 
-  it('does not fire for a node that has a route', async () => {
-    expect(await warningsFor(false)).toEqual([]);
+  it('is refused as peer_unreachable without asking matter.js, so it never holds the client loop', async () => {
+    const { response, attempts, warnings } = await subscribeWith(true);
+    expect(response.success).toBe(false);
+    expect(response.errorCode).toBe('peer_unreachable');
+    expect(attempts).toBe(0);
+    expect(warnings).toHaveLength(1);
   });
 
-  it('fires for a node nothing can reach', async () => {
-    expect(await warningsFor(true)).toHaveLength(1);
+  it('is attempted for a node that has a route, even one that is not live yet', async () => {
+    const { response, attempts, warnings } = await subscribeWith(false);
+    expect(attempts).toBe(1);
+    expect(response.errorCode).toBe('subscribe_failed');
+    expect(warnings).toEqual([]);
   });
 });
 
-describe('the controller lookup behind the subscribe warning', () => {
+describe('the controller lookup behind the subscribe refusal', () => {
   function controllerOver(...peers: unknown[]): MatterController {
     const controller = Object.create(MatterController.prototype) as MatterController;
     Object.assign(controller, { node: { env: { get: () => peers } } });
