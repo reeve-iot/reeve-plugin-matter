@@ -57,7 +57,7 @@ public sealed class MatterOneLiveSubscriptionPerNodeTests
         MatterPluginTestSeam.ClearNodeBatteryTargets(harness.Plugin);
         harness.Adapter.SetClusterFailFirstNReadsForEndpoint(0, PowerSource, 100_000);
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin), CancellationToken.None);
         MatterPluginTestSeam.StoredNodesInterviewed(harness.Plugin).Should().BeFalse(
             "the arrangement depends on a node the poll's retry keeps walking");
         harness.Adapter.SubscribeRequests.Clear();
@@ -107,7 +107,7 @@ public sealed class MatterOneLiveSubscriptionPerNodeTests
     public async Task A_discovery_re_emit_racing_the_state_poll_subscribes_each_node_once()
     {
         var harness = await DiscoveredAsync(Lamp, Plug);
-        var epoch = MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin);
+        var epoch = MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
 
         var polls = new List<Task>();
         var launched = false;
@@ -134,7 +134,7 @@ public sealed class MatterOneLiveSubscriptionPerNodeTests
     public async Task A_state_poll_tick_during_a_fleet_wide_re_emit_subscribes_nothing_itself()
     {
         var harness = await DiscoveredAsync(Lamp, Plug);
-        var epoch = MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin);
+        var epoch = MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
 
         Task? poll = null;
         var readsByPoll = -1;
@@ -187,6 +187,51 @@ public sealed class MatterOneLiveSubscriptionPerNodeTests
     }
 
     [Fact]
+    public async Task An_adapter_restart_while_a_re_emit_pass_runs_subscribes_each_node_once()
+    {
+        var harness = await DiscoveredAsync(Lamp, Plug);
+        var epoch = MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
+        harness.Adapter.SubscribeRequests.Clear();
+
+        Task? announced = null;
+        var launched = false;
+        harness.Adapter.OnCommand = _ =>
+        {
+            if (launched) return;
+            launched = true;
+            announced = harness.Plugin.IngestAdapterDataFrameAsync(
+                MatterAdapterSessionFrames.DataKinds.AdapterStarted,
+                $$"""{"processId":"{{NewProcess}}","version":"1.0.0","startedAtUtc":"2026-01-01T00:00:00Z"}""");
+        };
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(harness.Plugin, epoch, CancellationToken.None);
+        harness.Adapter.OnCommand = null;
+        announced.Should().NotBeNull("the arrangement depends on the announcement arriving while the pass walks");
+        await announced!;
+        await harness.Plugin.LastSessionEstablishedReEmit!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Subscribes(harness, Lamp).Should().Be(1,
+            "the pass that was walking subscribes the node on the new process, so the pass the announcement left "
+            + "pending has nothing to add");
+        Subscribes(harness, Plug).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_removed_node_is_not_subscribed()
+    {
+        var harness = await DiscoveredAsync(Lamp);
+        ((System.Collections.Concurrent.ConcurrentDictionary<ulong, byte>)typeof(MatterPlugin)
+            .GetField("_removedNodeIds", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(harness.Plugin)!).TryAdd(Lamp, 0);
+        MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
+        harness.Adapter.SubscribeRequests.Clear();
+
+        await harness.Plugin.SubscribeNodeAsync(Lamp, CancellationToken.None);
+
+        harness.Adapter.SubscribeRequests.Should().BeEmpty(
+            "a walk still in flight when the node was removed must not subscribe a node that left the fabric");
+    }
+
+    [Fact]
     public async Task A_fleet_re_emit_reads_reachable_nodes_before_one_known_to_be_unreachable()
     {
         var harness = MatterStateHarness.CreateWithTime();
@@ -197,7 +242,7 @@ public sealed class MatterOneLiveSubscriptionPerNodeTests
             await harness.Plugin.FabricStore.SaveNodeAsync(harness.MakeNode(nodeId), CancellationToken.None);
 
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin), CancellationToken.None);
 
         var order = harness.Adapter.ReadRequests.Select(r => r.NodeId).Distinct().ToList();
         order.Should().EndWith(Gone,

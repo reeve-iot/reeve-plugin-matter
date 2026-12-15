@@ -348,7 +348,7 @@ public sealed class MatterPerNodeSettleReEmitTests
     }
 
     [Fact]
-    public async Task TriggerResync_DuringANarrowPollRetry_ReSubscribesEveryNode()
+    public async Task TriggerResync_DuringANarrowPollRetry_WalksEveryNode()
     {
         var (harness, sender) = await AfterRestartAsync(Healthy, Sleepy);
         sender.Silent.Add(Sleepy);

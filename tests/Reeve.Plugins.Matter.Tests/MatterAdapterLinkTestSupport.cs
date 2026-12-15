@@ -442,6 +442,15 @@ internal static class MatterPluginTestSeam
         return next;
     }
 
+    private static readonly MethodInfo StartNewGenerationMethod =
+        typeof(MatterPlugin).GetMethod("StartNewGeneration", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    public static int StartNewAdapterSession(MatterPlugin plugin)
+    {
+        StartNewGenerationMethod.Invoke(plugin, null);
+        return BumpSessionEpoch(plugin);
+    }
+
     private static readonly FieldInfo SessionEstablishedReEmitField =
         typeof(MatterPlugin).GetField("_sessionEstablishedReEmit", BindingFlags.NonPublic | BindingFlags.Instance)!;
 

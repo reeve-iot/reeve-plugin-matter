@@ -6,13 +6,13 @@ namespace Reeve.Plugins.Matter;
 
 public sealed partial class MatterPlugin
 {
-    private readonly record struct SubscribeClaim(int Epoch, DateTimeOffset IssuedAt);
+    private readonly record struct SubscribeClaim(long Generation, DateTimeOffset IssuedAt);
 
     private readonly ConcurrentDictionary<ulong, SubscribeClaim> _subscribeClaims = new();
 
     private bool TryClaimSubscribe(ulong nodeId, DateTimeOffset now, bool replace, out SubscribeClaim claim)
     {
-        claim = new SubscribeClaim(Volatile.Read(ref _sessionEpoch), now);
+        claim = new SubscribeClaim(Interlocked.Read(ref _freshReadGeneration), now);
         while (true)
         {
             if (!_subscribeClaims.TryGetValue(nodeId, out var held))
@@ -32,7 +32,7 @@ public sealed partial class MatterPlugin
     }
 
     private bool ClaimStillCovers(ulong nodeId, SubscribeClaim held, SubscribeClaim attempt) =>
-        held.Epoch == attempt.Epoch
+        held.Generation == attempt.Generation
         && (attempt.IssuedAt - held.IssuedAt < ResubscribeThrottle || PushFresh(nodeId, attempt.IssuedAt));
 
     private bool PushFresh(ulong nodeId, DateTimeOffset now) =>

@@ -89,6 +89,7 @@ public sealed class MatterNeverWithholdsASubscribeTests
     {
         var harness = await AfterOnePassAsync(942UL, ProcessA);
 
+        MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
         MatterPluginTestSeam.SetPendingReconnectReEmit(harness.Plugin, true);
         var epoch = MatterPluginTestSeam.SessionEpoch(harness.Plugin);
         await MatterPluginTestSeam.RunSessionEstablishedReEmit(harness.Plugin, epoch, CancellationToken.None);
@@ -97,7 +98,8 @@ public sealed class MatterNeverWithholdsASubscribeTests
         MatterPluginTestSeam.PendingReconnectReEmit(harness.Plugin).Should().BeFalse(
             "the latch must still be consumed either way — leaving it set would replay it against an unrelated pass");
         harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == 942UL,
-            "the drained latch's pass is a reconnect like any other");
+            "the latch stands for a reconnect seen during a pass, and a reconnect starts a new session that holds none "
+            + "of the earlier subscriptions");
     }
 
     [Fact]
@@ -135,7 +137,7 @@ public sealed class MatterNeverWithholdsASubscribeTests
         await harness.Plugin.EmitDiscoveryForNodeAsync(node, "Lamp", CancellationToken.None);
         harness.Adapter.SubscribeRequests.Clear();
 
-        var epoch = MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin);
+        var epoch = MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin);
         Task? second = null;
         var launched = false;
         harness.Adapter.OnCommand = _ =>

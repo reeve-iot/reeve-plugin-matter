@@ -643,6 +643,7 @@ public sealed partial class MatterPlugin
         _sessionReady = true;
         ResetIssueLatchesOnSessionBind();
         Interlocked.Increment(ref _sessionEpoch);
+        _subscribeClaims.Clear();
         ForgetLoadedVendorSchema();
         _statePoller.ResetBootRaceReEmitAttempts();
     }
@@ -1219,7 +1220,6 @@ public sealed partial class MatterPlugin
         _lastEmitted.Clear();
         _nodePushFreshness.Clear();
         _nodeLivenessAt.Clear();
-        _subscribeClaims.Clear();
         MarkObservationCheckpointChanged();
         MarkSessionHealthDirty();
     }
@@ -2512,7 +2512,7 @@ public sealed partial class MatterPlugin
 
     internal async Task SubscribeNodeAsync(ulong nodeId, CancellationToken ct)
     {
-        if (DescribingOnly) return;
+        if (DescribingOnly || _removedNodeIds.ContainsKey(nodeId)) return;
         if (!TryClaimSubscribe(nodeId, _timeProvider.GetUtcNow(), replace: false, out var claim)) return;
         await SendSubscribeAsync(nodeId, claim, ct);
     }

@@ -72,7 +72,7 @@ public sealed class MatterUnreachableIsNotAsleepTests
         harness.Adapter.SubscribeRequests.Clear();
 
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(
-            MatterPluginTestSeam.BumpSessionEpoch(harness.Plugin), CancellationToken.None);
+            MatterPluginTestSeam.StartNewAdapterSession(harness.Plugin), CancellationToken.None);
 
         harness.Adapter.SubscribeRequests.Should().Contain(r => r.NodeId == OrphanNode);
     }
