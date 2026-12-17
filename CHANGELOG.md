@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-17
+
 ### Added
 
 - A node the adapter holds but Reeve does not list raises the `matter_node_unlisted_in_reeve` warning, naming the node id
