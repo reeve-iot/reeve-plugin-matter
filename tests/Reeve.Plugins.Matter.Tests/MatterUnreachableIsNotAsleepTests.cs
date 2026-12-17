@@ -51,6 +51,7 @@ public sealed class MatterUnreachableIsNotAsleepTests
         (await StatusMarkdownAsync(harness)).Should().Contain("### No operational address");
 
         await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
         await DeliverReachabilityAsync(harness, Orphaned);
         await harness.Plugin.PollOnceAsync(CancellationToken.None);
         await DeliverReachabilityAsync(harness, Orphaned);

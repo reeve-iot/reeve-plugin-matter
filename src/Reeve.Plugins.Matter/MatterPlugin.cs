@@ -201,7 +201,13 @@ public sealed partial class MatterPlugin
     {
         if (nodes.Count == 0 && !allowEmpty) return;
         var present = nodes.Select(n => n.NodeId).ToHashSet();
-        await SettleUnlistedNodesAsync(present, ct).ConfigureAwait(false);
+        var indexed = await _fabricStore.GetNodeIdIndexAsync(ct).ConfigureAwait(false);
+        if (_fabricStore.LastNodeIndexWasReadable)
+        {
+            present.UnionWith(indexed);
+            await SettleUnlistedNodesAsync(present, ct).ConfigureAwait(false);
+        }
+
         var absentIssueNodes = new List<ulong>();
         foreach (var (id, _) in _nodesExposingNothing)
             if (!present.Contains(id)) absentIssueNodes.Add(id);
@@ -1003,6 +1009,7 @@ public sealed partial class MatterPlugin
     {
         if (_lastAnnouncedSweepOwnership == ownership) return;
         _lastAnnouncedSweepOwnership = ownership;
+        ForgetUnlistedSweepHistory();
 
         if (ownership == WorkloadSessionOwnership.Remote)
         {

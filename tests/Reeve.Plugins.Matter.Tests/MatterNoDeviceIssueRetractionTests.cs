@@ -65,7 +65,7 @@ public sealed class MatterNoDeviceIssueRetractionTests
     [Fact]
     public async Task Enrolling_an_unlisted_node_by_address_clears_its_issue_and_its_reports_count_again()
     {
-        var harness = MatterStateHarness.Create();
+        var harness = MatterStateHarness.CreateWithManualTime();
         const ulong nodeId = 0x1122334400000023UL;
         await harness.SaveSettledNodeAsync(nodeId + 1);
         await MakeUnlistedAsync(harness, nodeId);
@@ -118,6 +118,7 @@ public sealed class MatterNoDeviceIssueRetractionTests
         {
             await DeliverReachabilityAsync(harness, nodeId);
             await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
         }
     }
 

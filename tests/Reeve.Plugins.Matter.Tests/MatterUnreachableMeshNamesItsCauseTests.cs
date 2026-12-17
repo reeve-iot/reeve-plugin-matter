@@ -215,6 +215,7 @@ public sealed class MatterUnreachableMeshNamesItsCauseTests
         {
             await DeliverReachabilityAsync(harness, lastKnownAddress: null);
             await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
         }
 
         messages.Clear();

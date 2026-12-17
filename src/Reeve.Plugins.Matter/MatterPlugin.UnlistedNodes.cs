@@ -22,7 +22,8 @@ public sealed partial class MatterPlugin
     private readonly ConcurrentDictionary<ulong, byte> _enrollingNodeIds = new();
     private readonly Lock _unlistedFrameGate = new();
     private HashSet<ulong> _listedAtLastSettle = [];
-    private HashSet<ulong> _unlistedCandidates = [];
+    private Dictionary<ulong, DateTimeOffset> _unlistedCandidates = [];
+    internal static readonly TimeSpan UnlistedCandidateAge = TimeSpan.FromSeconds(90);
     private bool _unlistedLedgerLoaded;
     private DateTimeOffset _lastReachabilityFrameAt;
 
@@ -74,13 +75,14 @@ public sealed partial class MatterPlugin
             return entry.FirstOmittedAt is { } since && _lastReachabilityFrameAt - since >= NodeReachabilityTtl;
     }
 
-    private async Task SettleUnlistedNodesAsync(HashSet<ulong> readable, CancellationToken ct)
+    private void ForgetUnlistedSweepHistory()
     {
-        var indexed = await _fabricStore.GetNodeIdIndexAsync(ct).ConfigureAwait(false);
-        if (!_fabricStore.LastNodeIndexWasReadable) return;
-        var present = new HashSet<ulong>(readable);
-        present.UnionWith(indexed);
+        _unlistedCandidates = [];
+        _listedAtLastSettle = [];
+    }
 
+    private async Task SettleUnlistedNodesAsync(HashSet<ulong> present, CancellationToken ct)
+    {
         await LoadUnlistedLedgerAsync(ct).ConfigureAwait(false);
         foreach (var (nodeId, entry) in _unlistedNodes)
             if (present.Contains(nodeId) || OmittedFromReportsForTheTtl(entry))
@@ -95,14 +97,15 @@ public sealed partial class MatterPlugin
                 await RaiseUnlistedIssueAsync(nodeId, ct).ConfigureAwait(false);
 
         var now = _timeProvider.GetUtcNow();
-        var candidates = new HashSet<ulong>();
+        var candidates = new Dictionary<ulong, DateTimeOffset>();
         foreach (var (nodeId, entry) in _nodeReachability)
         {
             if (present.Contains(nodeId) || _listedAtLastSettle.Contains(nodeId) || IsRemovedOrUnlisted(nodeId)
                 || _enrollingNodeIds.ContainsKey(nodeId) || now - entry.ReceivedAt > NodeReachabilityTtl)
                 continue;
-            if (_unlistedCandidates.Contains(nodeId)) await AdoptUnlistedNodeAsync(nodeId, ct).ConfigureAwait(false);
-            else candidates.Add(nodeId);
+            if (!_unlistedCandidates.TryGetValue(nodeId, out var firstSeenAt)) candidates[nodeId] = now;
+            else if (now - firstSeenAt >= UnlistedCandidateAge) await AdoptUnlistedNodeAsync(nodeId, ct).ConfigureAwait(false);
+            else candidates[nodeId] = firstSeenAt;
         }
 
         _unlistedCandidates = candidates;
@@ -139,6 +142,7 @@ public sealed partial class MatterPlugin
                         + "action. The adapter then decommissions the node and this issue clears.",
                 }, ct).ConfigureAwait(false);
             _unlistedIssueOpen[nodeId] = 0;
+            if (!_unlistedNodes.ContainsKey(nodeId)) await ReleaseUnlistedNodeAsync(nodeId, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
@@ -174,11 +178,7 @@ public sealed partial class MatterPlugin
         try
         {
             foreach (var nodeId in await ReadUnlistedLedgerAsync(ct).ConfigureAwait(false))
-                if (_unlistedNodes.TryAdd(nodeId, new UnlistedNode()))
-                {
-                    _unlistedIssueOpen[nodeId] = 0;
-                    MarkSessionHealthDirty();
-                }
+                if (_unlistedNodes.TryAdd(nodeId, new UnlistedNode())) MarkSessionHealthDirty();
 
             _unlistedLedgerLoaded = true;
         }
