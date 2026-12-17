@@ -201,6 +201,7 @@ public sealed partial class MatterPlugin
     {
         if (nodes.Count == 0 && !allowEmpty) return;
         var present = nodes.Select(n => n.NodeId).ToHashSet();
+        await SettleUnlistedNodesAsync(present, ct).ConfigureAwait(false);
         var absentIssueNodes = new List<ulong>();
         foreach (var (id, _) in _nodesExposingNothing)
             if (!present.Contains(id)) absentIssueNodes.Add(id);
@@ -416,7 +417,7 @@ public sealed partial class MatterPlugin
     {
         if (grantedSeconds == 0) return;
 
-        if (_removedNodeIds.ContainsKey(nodeId)) return;
+        if (IsRemovedOrUnlisted(nodeId)) return;
         var granted = TimeSpan.FromSeconds(grantedSeconds);
         var previous = _nodeGrantedMaxInterval.TryGetValue(nodeId, out var known) ? known : (TimeSpan?)null;
         if (previous != granted) _nodeGrantedMaxInterval[nodeId] = granted;
@@ -2404,6 +2405,7 @@ public sealed partial class MatterPlugin
 
             node = await ResolveIdentityAndDedupeAsync(node, ct, isFreshlyCommissioned: true);
             _removedNodeIds.TryRemove(node.NodeId, out _);
+            await ReleaseUnlistedNodeAsync(node.NodeId, ct);
             await _fabricStore.SaveNodeAsync(node, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -3757,6 +3759,7 @@ public sealed partial class MatterPlugin
                 ? new DateTimeOffset(ticks, TimeSpan.Zero)
                 : null,
             AdapterProcessId = Volatile.Read(ref _lastAdapterProcessId),
+            UnlistedNodes = _unlistedNodes.Keys.Order().Select(id => id.ToString(CultureInfo.InvariantCulture)).ToArray(),
         };
     }
 
@@ -4081,6 +4084,7 @@ public sealed partial class MatterPlugin
     async Task IMatterAdapterFrameHandlers.OnIcdCheckinAsync(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
     {
         ApplyIcdCheckin(checkin, receivedAt);
+        if (_unlistedNodes.ContainsKey(checkin.NodeId)) return;
         if (!_removedNodeIds.ContainsKey(checkin.NodeId))
             CountCheckinWithoutProof(checkin.NodeId, _timeProvider.GetUtcNow());
 
@@ -4310,7 +4314,7 @@ public sealed partial class MatterPlugin
 
     private void ApplyIcdCheckin(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
     {
-        if (_removedNodeIds.ContainsKey(checkin.NodeId)) return;
+        if (IsRemovedOrUnlisted(checkin.NodeId)) return;
         MarkNodeAnswered(checkin.NodeId, Interlocked.Read(ref _freshReadGeneration));
         var wasFresh = LastLivenessAt(checkin.NodeId) is { } previous
             && receivedAt - previous < FreshnessWindowFor(checkin.NodeId);
@@ -4346,7 +4350,12 @@ public sealed partial class MatterPlugin
         var edges = new List<ReachabilityEdge>(reported.Count);
         foreach (var report in reported)
         {
-            if (_removedNodeIds.ContainsKey(report.NodeId)) continue;
+            if (IsRemovedOrUnlisted(report.NodeId))
+            {
+                RecordUnlistedNodeReport(report.NodeId, receivedAt);
+                continue;
+            }
+
             var changed = !_nodeReachability.TryGetValue(report.NodeId, out var previous)
                 || previous.Report.AddressCount != report.AddressCount
                 || previous.Report.IsReachable != report.IsReachable
@@ -5216,6 +5225,15 @@ public sealed partial class MatterPlugin
                 + $"({attempt.Failure ?? "no answer"}). Nothing was changed; try again.");
         }
 
+        if (listed && !attempt.AdapterDroppedNode)
+        {
+            var reason = attempt.AdapterReachable ? attempt.Failure ?? "no answer" : "the adapter could not be reached";
+            return MatterRemoveDeviceOutcome.Refused(
+                $"The Matter adapter did not remove node {nodeId} ({reason}). Nothing was changed: the device "
+                + "stays listed so the adapter does not keep a device this hub has forgotten. Retry once the "
+                + "adapter is running. A fabric reset is the way out if the adapter cannot be repaired.");
+        }
+
         await RemoveNodeLocallyAsync(nodeId, ct);
         await _host.AuditSink.WriteAsync(
             "matter.node.removed",
@@ -5294,6 +5312,7 @@ public sealed partial class MatterPlugin
         try
         {
         await RetractNoUsableEndpointsIssueAsync(nodeId, ct);
+        await ReleaseUnlistedNodeAsync(nodeId, ct);
         var storedNode = await _fabricStore.GetCurrentNodeAsync(nodeId, ct);
         var endpointIds = storedNode?.Endpoints is { Length: > 0 } eps
             ? (IReadOnlyList<ushort>)eps

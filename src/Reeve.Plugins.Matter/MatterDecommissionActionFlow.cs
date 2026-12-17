@@ -37,6 +37,8 @@ public sealed class MatterDecommissionActionFlow : IInstanceActionFlow
         "device list. If the device is ONLINE, its fabric credentials are removed on-device (a clean removal). " +
         "If the device is OFFLINE, it is still removed from this hub, but it will KEEP this hub's fabric " +
         "credentials until it is factory-reset — factory-reset it before pairing it to another ecosystem. " +
+        "If the Matter adapter is not running or does not remove the device, nothing is changed: try again once " +
+        "the adapter is up. " +
         "Continue to pick which device to remove.");
 
     public Task<ConfigFlowResult> SubmitAsync(
@@ -127,11 +129,6 @@ public sealed class MatterDecommissionActionFlow : IInstanceActionFlow
 
             var message = outcome switch
             {
-                { AdapterReachable: false } =>
-                    "The device was removed from this hub, but this hub could not reach the Matter adapter, so " +
-                    "the device was never asked to drop its fabric credentials. Check that the adapter workload " +
-                    "is running. The device still holds this hub's credentials — factory-reset it before " +
-                    "pairing it to another ecosystem.",
                 { RemovedOnDevice: true } =>
                     "The device was removed from this hub and its fabric credentials were removed on-device.",
                 _ =>

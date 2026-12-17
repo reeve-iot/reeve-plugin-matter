@@ -19,6 +19,65 @@ public sealed class MatterStatePollingTests
         dict?.AddOrUpdate(nodeId, value, (_, _) => value);
     }
 
+    [Theory]
+    [InlineData("peer_unreachable")]
+    [InlineData("not_ready")]
+    public async Task RefreshNodeState_ANodeWithoutAnInterview_StopsReadingAtTheFirstAnswerThatSaysNobodyIsThere(string code)
+    {
+        var harness = MatterStateHarness.Create();
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        var node = harness.MakeNode(0x78);
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None);
+        harness.Sink.TypedStates.Clear();
+        harness.Adapter.ReadRequests.Clear();
+        harness.Adapter.ReadFailureCode = code;
+        harness.Adapter.ClearClusters();
+
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None);
+
+        harness.Adapter.ReadRequests.Should().ContainSingle("the other clusters would fail the same way");
+        harness.Sink.TypedStates.Should().ContainSingle().Which.State.Online.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RefreshNodeState_ANodeWithoutAnInterview_KeepsReadingPastAnAnswerThatOnlyMissesTheCluster()
+    {
+        var harness = MatterStateHarness.Create();
+        var node = harness.MakeNode(0x79);
+
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None);
+
+        harness.Adapter.ReadRequests.Should().HaveCount(MatterClusterMapper.MappedClusterIds.Count);
+    }
+
+    [Fact]
+    public async Task RefreshNodeState_AnInterviewedNodeThatIsUnreachable_ReadsOnceAndStillReportsEveryEndpointOffline()
+    {
+        var harness = MatterStateHarness.Create();
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        var node = harness.MakeNode(0x7A) with
+        {
+            Endpoints = new ushort[] { 1, 2 },
+            EndpointInterviews =
+            [
+                new StoredEndpointInterview(1, new uint[] { 0x0100 }, new uint[] { MatterClusterMapper.ClusterOnOff }),
+                new StoredEndpointInterview(2, new uint[] { 0x0100 }, new uint[] { MatterClusterMapper.ClusterOnOff }),
+            ],
+        };
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None);
+        harness.Sink.TypedStates.Clear();
+        harness.Adapter.ReadRequests.Clear();
+        harness.Adapter.ReadFailureCode = MatterClusterReadErrorCodes.PeerUnreachable;
+        harness.Adapter.ClearClusters();
+
+        await harness.Plugin.RefreshNodeStateAsync(node, CancellationToken.None);
+
+        harness.Adapter.ReadRequests.Should().ContainSingle();
+        harness.Sink.TypedStates.Select(s => s.SourceId).Should().BeEquivalentTo(
+            [MatterPlugin.DeviceSourceId(0x7A, 1), MatterPlugin.DeviceSourceId(0x7A, 2)]);
+        harness.Sink.TypedStates.Should().OnlyContain(s => !s.State.Online);
+    }
+
     [Fact]
     public async Task RefreshNodeState_RereadsClusters_AndReemitsTypedState_Online()
     {

@@ -224,6 +224,12 @@ public sealed class MatterFabricVerificationTriggerTests
         MatterClusterReadErrorCodes.NotReady.Should().Be(WireFixtures.Load("cluster-read-error-codes")["notReady"]!.GetValue<string>());
     }
 
+    [Fact]
+    public void The_peer_unreachable_code_the_plugin_reads_is_the_one_the_adapter_fixture_names()
+    {
+        MatterClusterReadErrorCodes.PeerUnreachable.Should().Be(WireFixtures.Load("cluster-read-error-codes")["peerUnreachable"]!.GetValue<string>());
+    }
+
     private static Task RaisedAsync(MatterStateHarness harness, int times) =>
         harness.IssueRegistry.Received(times).RaiseIssueAsync(
             "matter_fabric_unverified", Arg.Any<IssueSeverity>(), Arg.Any<string>(),

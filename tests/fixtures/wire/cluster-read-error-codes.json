@@ -1,3 +1,4 @@
 {
-  "notReady": "not_ready"
+  "notReady": "not_ready",
+  "peerUnreachable": "peer_unreachable"
 }

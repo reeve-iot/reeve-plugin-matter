@@ -211,6 +211,85 @@ public sealed class MatterNodeStatePruningTests
         MapsHolding(harness.Plugin).Should().Contain(StampedBeforeRemoval, "an unreadable index is not a removal");
     }
 
+    [Fact]
+    public async Task A_node_the_store_never_listed_survives_repeated_sweeps_without_re_entering_per_node_state()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        MapsHolding(harness.Plugin).Should().Contain("_nodeReachability");
+
+        for (var round = 0; round < 3; round++)
+        {
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            MapsHolding(harness.Plugin).Should().BeEmpty($"sweep {round} forgets the node's state");
+
+            harness.Time!.Advance(TimeSpan.FromSeconds(30));
+            await DeliverNoAddressAsync(harness);
+            MapsHolding(harness.Plugin).Should().BeEmpty($"the report after sweep {round} is not learned again");
+        }
+
+        var health = harness.Plugin.SnapshotSessionHealth();
+        health.Nodes.Should().NotContainKey(NodeId.ToString());
+        health.UnlistedNodes.Should().Equal(NodeId.ToString());
+        await RaisedUnlistedIssues(harness, 1);
+    }
+
+    [Fact]
+    public async Task A_node_index_that_does_not_read_raises_no_unlisted_issue()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await StampEverySiteAsync(harness);
+        await harness.Storage.PutBytesAsync(MatterFabricStore.NodeIndexKeyFor(harness.InstanceId),
+            "not json"u8.ToArray(), ct: CancellationToken.None);
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(harness, 0);
+    }
+
+    [Fact]
+    public async Task A_node_a_peer_removed_from_the_store_is_not_taken_for_an_unlisted_one()
+    {
+        var storage = new FakeObjectStorage();
+        var instanceId = Guid.NewGuid();
+        var cache = new HealthCache();
+        var holder = MatterStateHarness.CreateWithManualTime(cache, storage, instanceId);
+        var peer = MatterStateHarness.CreateWithManualTime(cache, storage, instanceId);
+        await StampEverySiteAsync(holder);
+        await holder.Plugin.PollOnceAsync(CancellationToken.None);
+        await DeliverNoAddressAsync(holder);
+
+        await peer.Plugin.FabricStore.RemoveNodeAsync(NodeId, CancellationToken.None);
+        await holder.Plugin.PollOnceAsync(CancellationToken.None);
+
+        holder.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(holder, 0);
+    }
+
+    [Fact]
+    public async Task An_unlisted_node_the_adapter_stops_reporting_is_released_and_its_issue_cleared()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().Equal(NodeId.ToString());
+
+        harness.Time!.Advance(TimeSpan.FromMinutes(6));
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await harness.IssueRegistry.Received(1).ClearIssueAsync(
+            "matter_node_unlisted_in_reeve", $"matter-node:{NodeId}", Arg.Any<CancellationToken>());
+    }
+
+    private static Task RaisedUnlistedIssues(MatterStateHarness harness, int times) =>
+        harness.IssueRegistry.Received(times).RaiseIssueAsync(
+            Arg.Is<Reeve.PluginAbstractions.Repairs.IssueReport>(report => report.Code == "matter_node_unlisted_in_reeve"),
+            Arg.Any<CancellationToken>());
+
     private const string UtilityOnlyDescriptor = """{"0":[{"0":19,"1":1}],"1":[29]}""";
 
     private static string EstablishedPayload(MatterStateHarness harness, ushort grantedSeconds) =>

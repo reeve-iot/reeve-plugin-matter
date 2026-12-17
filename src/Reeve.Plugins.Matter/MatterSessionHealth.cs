@@ -15,6 +15,8 @@ public sealed record MatterSessionHealthSnapshot(
     public DateTimeOffset? AdapterHeardAtUtc { get; init; }
 
     public string? AdapterProcessId { get; init; }
+
+    public IReadOnlyList<string> UnlistedNodes { get; init; } = [];
 }
 
 public sealed record MatterNodeHealth(

@@ -51,6 +51,7 @@ internal sealed class MatterStatusPage(
 
         _nodes = await fabricStore.GetNodesAsync(ct).ConfigureAwait(false);
         AppendAddressless();
+        AppendUnlisted();
         await AppendAdapterStoreAsync(ct).ConfigureAwait(false);
         AppendCommissionedDevices();
         await AppendFabricAdminAsync(ct).ConfigureAwait(false);
@@ -180,6 +181,27 @@ internal sealed class MatterStatusPage(
         _sb.AppendLine("| --- | --- | --- | --- | --- |");
         foreach (var (nodeId, node) in addressless)
             _sb.AppendLine(AddresslessRow(nodeId, node, unresolvedSince));
+        _sb.AppendLine();
+    }
+
+    private void AppendUnlisted()
+    {
+        if (_health is not { UnlistedNodes.Count: > 0 } health) return;
+
+        _sb.AppendLine("### Held by the adapter, not listed in Reeve");
+        _sb.AppendLine();
+        _sb.AppendLine(
+            "_The Matter adapter holds these nodes but Reeve has no device for them, so their reachability is not "
+            + "followed. Remove device with the node entered under \"Node ID not listed\" decommissions them._");
+        _sb.AppendLine();
+        _sb.AppendLine("| Node ID |");
+        _sb.AppendLine("| --- |");
+        var ids = health.UnlistedNodes
+            .Select(id => ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : (ulong?)null)
+            .OfType<ulong>()
+            .Order();
+        foreach (var id in ids)
+            _sb.AppendLine($"| `{id}` (`0x{id:x}`) |");
         _sb.AppendLine();
     }
 
