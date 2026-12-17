@@ -239,7 +239,7 @@ Fix: pair child devices through the bridge manufacturer's app, or remove the nod
 
 ### `matter_node_unlisted_in_reeve`
 
-Cause: the Matter adapter holds a node that Reeve's device list does not. It is left over from a removal that never reached the
+Cause: the Matter adapter holds a node that Reeve's device list does not, seen in two consecutive state-poll sweeps. It is left over from a removal that never reached the
 adapter, or from a duplicate that was evicted by an older version. The plugin ignores the node's reachability reports, so it
 creates no device and no "No operational address" warning, and lists the node under "Held by the adapter, not listed in
 Reeve" on the Matter status page. It never removes the node by itself.
@@ -249,10 +249,10 @@ adapter then decommissions the node and the issue clears.
 
 ### Remove device says the adapter did not remove the node
 
-Cause: the adapter is not running, did not answer within the bound or refused. Nothing was changed: the device stays listed, so
-the adapter never keeps a node Reeve has forgotten.
+Cause: the adapter is not running, did not answer within the bound or refused. The device stays listed in Reeve, so the adapter
+never keeps a node Reeve has forgotten, but the adapter may still drop the node after the plugin stopped waiting.
 
-Fix: start the adapter and run Remove device again. A fabric reset is the way out when the adapter cannot be repaired.
+Fix: start the adapter and run Remove device again; it succeeds once the adapter confirms the removal.
 
 ## Firmware updates
 

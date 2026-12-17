@@ -211,8 +211,12 @@ public sealed class MatterUnreachableMeshNamesItsCauseTests
         var messages = new List<string>();
         var harness = MatterStateHarness.CreateWithManualTime(logger: new CapturingLogger(messages));
         await harness.SaveSettledNodeAsync(Node + 1);
-        await DeliverReachabilityAsync(harness, lastKnownAddress: null);
-        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        for (var sweep = 0; sweep < 2; sweep++)
+        {
+            await DeliverReachabilityAsync(harness, lastKnownAddress: null);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        }
+
         messages.Clear();
 
         for (var round = 0; round < 6; round++)

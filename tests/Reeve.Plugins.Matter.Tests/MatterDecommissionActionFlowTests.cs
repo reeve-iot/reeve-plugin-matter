@@ -219,9 +219,9 @@ public sealed class MatterDecommissionActionFlowTests
         var result = await flow.SubmitAsync(StepRun, Empty(), BuildContext(FormAnswer("111")), CancellationToken.None);
 
         var message = result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message;
-        message.Should().Contain("did not remove node 111").And.Contain("E_UNREACHABLE").And.Contain("Retry");
+        message.Should().Contain("did not confirm that it removed node 111").And.Contain("E_UNREACHABLE").And.Contain("Run Remove device again").And.Contain("may still drop");
         message.Should().NotContain("could not be reached", "the adapter answered");
-        (await plugin.FabricStore.GetNodeAsync(111UL)).Should().NotBeNull("a node the adapter still holds must stay listed");
+        (await plugin.FabricStore.GetNodeAsync(111UL)).Should().NotBeNull("the device stays listed until the adapter confirms");
         sink.Removed.Should().BeEmpty();
     }
 
@@ -234,8 +234,8 @@ public sealed class MatterDecommissionActionFlowTests
         var result = await flow.SubmitAsync(StepRun, Empty(), BuildContext(FormAnswer("111")), CancellationToken.None);
 
         var message = result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message;
-        message.Should().Contain("did not remove node 111").And.Contain("adapter could not be reached")
-            .And.Contain("Retry once the adapter is running");
+        message.Should().Contain("did not confirm that it removed node 111").And.Contain("adapter could not be reached")
+            .And.Contain("Run Remove device again");
         (await plugin.FabricStore.GetNodeAsync(111UL)).Should().NotBeNull();
         sink.Removed.Should().BeEmpty();
     }

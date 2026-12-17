@@ -9,7 +9,7 @@ public sealed partial class MatterPlugin
         StoredNode node, CancellationToken ct, bool skipIfFresh = false, bool resubscribeIfUnproven = true,
         bool memoryMayVouch = true, bool ignoreBackoff = false)
     {
-        if (_removedNodeIds.ContainsKey(node.NodeId)) return;
+        if (IsRemovedOrUnlisted(node.NodeId)) return;
         if (!_sessionReady)
         {
             return;
@@ -82,7 +82,7 @@ public sealed partial class MatterPlugin
 
         private bool NodeIsFresh() =>
             skipIfFresh && memoryMayVouch && !_owesFreshRead && plugin.NodeAnsweredThisGeneration(NodeId) &&
-            !plugin._removedNodeIds.ContainsKey(NodeId) &&
+            !plugin.IsRemovedOrUnlisted(NodeId) &&
             plugin.LastLivenessAt(NodeId) is { } lastLive &&
             _now - lastLive < plugin.FreshnessWindowFor(NodeId);
 

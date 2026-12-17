@@ -16,9 +16,10 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ### Changed
 
-- Remove device of a listed node is refused, and changes nothing, when the adapter did not drop the node because it could not
-  be reached, did not answer or refused. The node used to be removed from Reeve while the adapter kept holding it.
-- The state poll stops reading a node's clusters for that tick at the first `peer_unreachable` or `not_ready` answer. A stored
+- Remove device of a listed node is refused, leaving it listed, when the adapter did not confirm dropping the node because it
+  could not be reached, did not answer or refused; running it again succeeds once the adapter confirms. The node used to be
+  removed from Reeve while the adapter kept holding it.
+- The state poll stops reading a node's clusters for that tick at the first `peer_unreachable` or `not_ready` (controller not up yet) answer. A stored
   node without an endpoint interview that did not answer used to cost one read per mapped cluster on every probe.
 
 ## [2.3.0] - 2026-12-15

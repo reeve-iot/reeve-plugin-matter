@@ -210,6 +210,16 @@ internal sealed class MatterStateHarness
         new(Guid.NewGuid(), nodeId, 0x1234, 0x5678, 0x0100u,
             logicalDeviceId, DateTimeOffset.UtcNow, UniqueId: null, Label: label);
 
+    public Task DeliverReachabilityAsync(int addressCount, params ulong[] nodeIds) =>
+        Plugin.IngestAdapterDataFrameAsync(
+            MatterAdapterSessionFrames.DataKinds.NodeReachability,
+            System.Text.Json.JsonSerializer.Serialize(
+                new MatterNodeReachabilityEvent(
+                    nodeIds.Select(id => new MatterNodeReachability(id, addressCount, addressCount > 0, addressCount == 0, 0))
+                        .ToArray(),
+                    Time?.GetUtcNow() ?? DateTimeOffset.UtcNow),
+                MatterAdapterSessionFrames.PayloadOptions));
+
     public async Task SaveSettledNodeAsync(ulong nodeId)
     {
         Adapter.SetCluster(MatterClusterMapper.ClusterDescriptor, """{"0":[{"0":256,"1":2}],"1":[6,29]}""");

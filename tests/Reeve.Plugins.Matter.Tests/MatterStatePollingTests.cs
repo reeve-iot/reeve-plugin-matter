@@ -20,8 +20,8 @@ public sealed class MatterStatePollingTests
     }
 
     [Theory]
-    [InlineData("peer_unreachable")]
-    [InlineData("not_ready")]
+    [InlineData(MatterClusterReadErrorCodes.PeerUnreachable)]
+    [InlineData(MatterClusterReadErrorCodes.NotReady)]
     public async Task RefreshNodeState_ANodeWithoutAnInterview_StopsReadingAtTheFirstAnswerThatSaysNobodyIsThere(string code)
     {
         var harness = MatterStateHarness.Create();
