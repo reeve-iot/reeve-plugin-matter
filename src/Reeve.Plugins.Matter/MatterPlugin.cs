@@ -201,6 +201,13 @@ public sealed partial class MatterPlugin
     {
         if (nodes.Count == 0 && !allowEmpty) return;
         var present = nodes.Select(n => n.NodeId).ToHashSet();
+        var indexed = await _fabricStore.GetNodeIdIndexAsync(ct).ConfigureAwait(false);
+        if (_fabricStore.LastNodeIndexWasReadable)
+        {
+            present.UnionWith(indexed);
+            await SettleUnlistedNodesAsync(present, ct).ConfigureAwait(false);
+        }
+
         var absentIssueNodes = new List<ulong>();
         foreach (var (id, _) in _nodesExposingNothing)
             if (!present.Contains(id)) absentIssueNodes.Add(id);
@@ -416,7 +423,7 @@ public sealed partial class MatterPlugin
     {
         if (grantedSeconds == 0) return;
 
-        if (_removedNodeIds.ContainsKey(nodeId)) return;
+        if (IsRemovedOrUnlisted(nodeId)) return;
         var granted = TimeSpan.FromSeconds(grantedSeconds);
         var previous = _nodeGrantedMaxInterval.TryGetValue(nodeId, out var known) ? known : (TimeSpan?)null;
         if (previous != granted) _nodeGrantedMaxInterval[nodeId] = granted;
@@ -1002,6 +1009,7 @@ public sealed partial class MatterPlugin
     {
         if (_lastAnnouncedSweepOwnership == ownership) return;
         _lastAnnouncedSweepOwnership = ownership;
+        ForgetUnlistedSweepHistory();
 
         if (ownership == WorkloadSessionOwnership.Remote)
         {
@@ -1752,7 +1760,7 @@ public sealed partial class MatterPlugin
 
     internal async Task BackfillIdentityIfUnresolvedAsync(StoredNode node, CancellationToken ct)
     {
-        if (_removedNodeIds.ContainsKey(node.NodeId) || !IdentityIsUnresolved(node)) return;
+        if (IsRemovedOrUnlisted(node.NodeId) || !IdentityIsUnresolved(node)) return;
 
         var now = _timeProvider.GetUtcNow();
         var interval = IdentityBackfillRetryInterval;
@@ -2402,9 +2410,7 @@ public sealed partial class MatterPlugin
                 LogicalDeviceId: null,
                 DateTimeOffset.UtcNow);
 
-            node = await ResolveIdentityAndDedupeAsync(node, ct, isFreshlyCommissioned: true);
-            _removedNodeIds.TryRemove(node.NodeId, out _);
-            await _fabricStore.SaveNodeAsync(node, ct);
+            node = await EnrollNodeAsync(node, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2431,7 +2437,7 @@ public sealed partial class MatterPlugin
 
     private void MarkSubscriptionAlive(ulong nodeId, DateTimeOffset now)
     {
-        if (_removedNodeIds.ContainsKey(nodeId)) return;
+        if (IsRemovedOrUnlisted(nodeId)) return;
         MarkNodeAnswered(nodeId, Interlocked.Read(ref _freshReadGeneration));
         var wasFresh = _nodePushFreshness.TryGetValue(nodeId, out var previous)
             && now - previous < FreshnessWindowFor(nodeId);
@@ -2456,7 +2462,7 @@ public sealed partial class MatterPlugin
     private async Task<bool> ResubscribeIfSubscriptionUnprovenAsync(
         ulong nodeId, string reason, CancellationToken ct, ResubscribeTrigger trigger = ResubscribeTrigger.Poll)
     {
-        if (_removedNodeIds.ContainsKey(nodeId)) return false;
+        if (IsRemovedOrUnlisted(nodeId)) return false;
 
         var now = _timeProvider.GetUtcNow();
 
@@ -2512,7 +2518,7 @@ public sealed partial class MatterPlugin
 
     internal async Task SubscribeNodeAsync(ulong nodeId, CancellationToken ct)
     {
-        if (DescribingOnly || _removedNodeIds.ContainsKey(nodeId)) return;
+        if (DescribingOnly || IsRemovedOrUnlisted(nodeId)) return;
         if (!TryClaimSubscribe(nodeId, _timeProvider.GetUtcNow(), replace: false, out var claim)) return;
         await SendSubscribeAsync(nodeId, claim, ct);
     }
@@ -3757,6 +3763,7 @@ public sealed partial class MatterPlugin
                 ? new DateTimeOffset(ticks, TimeSpan.Zero)
                 : null,
             AdapterProcessId = Volatile.Read(ref _lastAdapterProcessId),
+            UnlistedNodes = _unlistedNodes.Keys.Order().Select(id => id.ToString(CultureInfo.InvariantCulture)).ToArray(),
         };
     }
 
@@ -4081,7 +4088,7 @@ public sealed partial class MatterPlugin
     async Task IMatterAdapterFrameHandlers.OnIcdCheckinAsync(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
     {
         ApplyIcdCheckin(checkin, receivedAt);
-        if (!_removedNodeIds.ContainsKey(checkin.NodeId))
+        if (!IsRemovedOrUnlisted(checkin.NodeId))
             CountCheckinWithoutProof(checkin.NodeId, _timeProvider.GetUtcNow());
 
         if (checkin.SubscriptionReestablishing) return;
@@ -4310,7 +4317,7 @@ public sealed partial class MatterPlugin
 
     private void ApplyIcdCheckin(MatterIcdCheckinEvent checkin, DateTimeOffset receivedAt)
     {
-        if (_removedNodeIds.ContainsKey(checkin.NodeId)) return;
+        if (IsRemovedOrUnlisted(checkin.NodeId)) return;
         MarkNodeAnswered(checkin.NodeId, Interlocked.Read(ref _freshReadGeneration));
         var wasFresh = LastLivenessAt(checkin.NodeId) is { } previous
             && receivedAt - previous < FreshnessWindowFor(checkin.NodeId);
@@ -4344,9 +4351,11 @@ public sealed partial class MatterPlugin
         IReadOnlyList<MatterNodeReachability> reported, DateTimeOffset receivedAt)
     {
         var edges = new List<ReachabilityEdge>(reported.Count);
+        ObserveReachabilityFrameForUnlistedNodes(reported, receivedAt);
         foreach (var report in reported)
         {
-            if (_removedNodeIds.ContainsKey(report.NodeId)) continue;
+            if (IsRemovedOrUnlisted(report.NodeId)) continue;
+
             var changed = !_nodeReachability.TryGetValue(report.NodeId, out var previous)
                 || previous.Report.AddressCount != report.AddressCount
                 || previous.Report.IsReachable != report.IsReachable
@@ -5204,6 +5213,7 @@ public sealed partial class MatterPlugin
 
         if (!listed && attempt.AdapterUnknownNode)
         {
+            await ReleaseUnlistedNodeAsync(nodeId, ct);
             return MatterRemoveDeviceOutcome.Refused(
                 $"Node {nodeId} is not a device of this hub and the Matter adapter does not hold it either. "
                 + "Check the Node ID; nothing was changed.");
@@ -5213,7 +5223,17 @@ public sealed partial class MatterPlugin
         {
             return MatterRemoveDeviceOutcome.Refused(
                 $"Node {nodeId} is not a device of this hub, and the Matter adapter did not remove it "
-                + $"({attempt.Failure ?? "no answer"}). Nothing was changed; try again.");
+                + $"({attempt.Failure ?? "no answer"}). Nothing was changed in Reeve, and the adapter may still drop the node. "
+                + "Run Remove device again.");
+        }
+
+        if (listed && !attempt.AdapterDroppedNode)
+        {
+            var reason = attempt.AdapterReachable ? attempt.Failure ?? "no answer" : "the adapter could not be reached";
+            return MatterRemoveDeviceOutcome.Refused(
+                $"The Matter adapter did not confirm that it removed node {nodeId} ({reason}). The device stays listed "
+                + "in Reeve, and the adapter may still drop it after this answer. Run Remove device again to be sure; "
+                + "it succeeds once the adapter confirms.");
         }
 
         await RemoveNodeLocallyAsync(nodeId, ct);
@@ -5294,6 +5314,7 @@ public sealed partial class MatterPlugin
         try
         {
         await RetractNoUsableEndpointsIssueAsync(nodeId, ct);
+        await ReleaseUnlistedNodeAsync(nodeId, ct);
         var storedNode = await _fabricStore.GetCurrentNodeAsync(nodeId, ct);
         var endpointIds = storedNode?.Endpoints is { Length: > 0 } eps
             ? (IReadOnlyList<ushort>)eps

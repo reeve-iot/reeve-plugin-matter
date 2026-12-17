@@ -210,51 +210,50 @@ public sealed class MatterDecommissionActionFlowTests
     }
 
     [Fact]
-    public async Task Run_DecommissionFails_StillRemovesLocally()
+    public async Task Run_DecommissionFails_IsRefusedAndChangesNothing()
     {
-        var (flow, plugin, _) = BuildFlow();
+        var (flow, plugin, sink) = BuildFlow();
         await SeedNodeAsync(plugin, 111UL);
         InjectDecommissionConnection(plugin, success: false);
 
         var result = await flow.SubmitAsync(StepRun, Empty(), BuildContext(FormAnswer("111")), CancellationToken.None);
 
-        var finish = result.Should().BeOfType<ConfigFlowResult.Finish>().Subject;
-        finish.FinalConfig["RemovedOnDevice"].Should().Be(false);
-        (await plugin.FabricStore.GetNodeAsync(111UL))
-            .Should().BeNull("a dead node the adapter cannot decommission must still be removed from the store");
+        var message = result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message;
+        message.Should().Contain("did not confirm that it removed node 111").And.Contain("E_UNREACHABLE").And.Contain("Run Remove device again").And.Contain("may still drop");
+        message.Should().NotContain("could not be reached", "the adapter answered");
+        (await plugin.FabricStore.GetNodeAsync(111UL)).Should().NotBeNull("the device stays listed until the adapter confirms");
+        sink.Removed.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Run_WhenTheAdapterCannotBeReached_NamesTheAdapter_AndNotTheDevice()
+    public async Task Run_WhenTheAdapterCannotBeReached_NamesTheAdapter_RefusesAndChangesNothing()
     {
-        var (flow, plugin, _) = BuildFlow();
+        var (flow, plugin, sink) = BuildFlow();
         await SeedNodeAsync(plugin, 111UL);
 
         var result = await flow.SubmitAsync(StepRun, Empty(), BuildContext(FormAnswer("111")), CancellationToken.None);
 
-        var finish = result.Should().BeOfType<ConfigFlowResult.Finish>().Subject;
-        finish.FinalConfig["AdapterReachable"].Should().Be(false);
-        finish.FinalConfig["Message"].Should().BeOfType<string>().Which
-            .Should().Contain("could not reach the Matter adapter")
-            .And.NotContain("did not answer", "the device was never asked, so it cannot be offered as a cause");
-        (await plugin.FabricStore.GetNodeAsync(111UL))
-            .Should().BeNull("what gets removed locally is unchanged — only what the operator is told");
+        var message = result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message;
+        message.Should().Contain("did not confirm that it removed node 111").And.Contain("adapter could not be reached")
+            .And.Contain("Run Remove device again");
+        (await plugin.FabricStore.GetNodeAsync(111UL)).Should().NotBeNull();
+        sink.Removed.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Run_WhenTheDeviceDoesNotConfirm_DoesNotBlameTheAdapter()
+    public async Task Run_WhenTheAdapterDroppedTheNodeButTheDeviceDidNotConfirm_RemovesLocallyWithoutBlamingTheAdapter()
     {
         var (flow, plugin, _) = BuildFlow();
         await SeedNodeAsync(plugin, 111UL);
-        InjectDecommissionConnection(plugin, success: false);
+        InjectDecommissionAnswer(plugin, success: false, errorCode: "remove_pending");
 
         var result = await flow.SubmitAsync(StepRun, Empty(), BuildContext(FormAnswer("111")), CancellationToken.None);
 
         var finish = result.Should().BeOfType<ConfigFlowResult.Finish>().Subject;
         finish.FinalConfig["AdapterReachable"].Should().Be(true);
         finish.FinalConfig["Message"].Should().BeOfType<string>().Which
-            .Should().NotContain("could not reach the Matter adapter",
-                "the adapter answered — sending the operator to check the adapter workload wastes the callout");
+            .Should().NotContain("could not reach the Matter adapter");
+        (await plugin.FabricStore.GetNodeAsync(111UL)).Should().BeNull();
     }
 
     [Fact]

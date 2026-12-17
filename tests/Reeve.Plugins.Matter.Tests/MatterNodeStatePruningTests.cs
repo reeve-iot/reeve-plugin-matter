@@ -211,6 +211,334 @@ public sealed class MatterNodeStatePruningTests
         MapsHolding(harness.Plugin).Should().Contain(StampedBeforeRemoval, "an unreadable index is not a removal");
     }
 
+    [Fact]
+    public async Task A_node_the_store_never_listed_survives_repeated_sweeps_without_re_entering_per_node_state()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        MapsHolding(harness.Plugin).Should().Contain("_nodeReachability");
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty("one sweep is not enough to call a node unlisted");
+        await RaisedUnlistedIssues(harness, 0);
+
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        MapsHolding(harness.Plugin).Should().BeEmpty();
+
+        for (var round = 0; round < 3; round++)
+        {
+            harness.Time!.Advance(TimeSpan.FromSeconds(30));
+            await DeliverNoAddressAsync(harness);
+            MapsHolding(harness.Plugin).Should().BeEmpty($"the report in round {round} is not learned");
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            MapsHolding(harness.Plugin).Should().BeEmpty();
+        }
+
+        var health = harness.Plugin.SnapshotSessionHealth();
+        health.Nodes.Should().NotContainKey(NodeId.ToString());
+        health.UnlistedNodes.Should().Equal(NodeId.ToString());
+        await RaisedUnlistedIssues(harness, 1);
+    }
+
+    [Fact]
+    public async Task The_first_sweep_after_this_replica_regains_ownership_adopts_nothing()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        harness.Adapter.Ownership = WorkloadSessionOwnership.Local;
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Adapter.Ownership = WorkloadSessionOwnership.Remote;
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time!.Advance(TimeSpan.FromMinutes(10));
+        harness.Adapter.Ownership = WorkloadSessionOwnership.Local;
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(harness, 0);
+    }
+
+    [Fact]
+    public async Task A_node_is_adopted_only_once_it_has_been_absent_and_reported_for_the_candidate_age()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge - TimeSpan.FromSeconds(1));
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().Equal(NodeId.ToString());
+    }
+
+    [Fact]
+    public async Task A_node_whose_enrollment_stays_in_flight_across_many_sweeps_is_never_adopted()
+    {
+        var messages = new List<string>();
+        var storage = new HookedStorage(new FakeObjectStorage());
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache(), storage, logger: new CapturingLogger(messages));
+        await harness.SaveSettledNodeAsync(0xA1);
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterBasicInformation, """{"2":4660,"4":22136,"18":"MATTER-UNIQUE-1"}""");
+        var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        storage.BeforePut = async key =>
+        {
+            if (!key.EndsWith($"node/{NodeId}", StringComparison.Ordinal)) return;
+            inFlight.TrySetResult();
+            await release.Task;
+        };
+        var enrollment = harness.Plugin.EnrollNodeAsync(harness.MakeNode(NodeId), CancellationToken.None);
+        await inFlight.Task;
+
+        for (var sweep = 0; sweep < 4; sweep++)
+        {
+            await DeliverNoAddressAsync(harness);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        }
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(harness, 0);
+        messages.Should().NotContain(m => m.Contains("which Reeve does not list"));
+        release.SetResult();
+        await enrollment;
+    }
+
+    [Fact]
+    public async Task A_node_released_while_its_issue_is_being_raised_leaves_no_open_issue()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        var raiseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var raiseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var open = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        harness.IssueRegistry.RaiseIssueAsync(Arg.Any<Reeve.PluginAbstractions.Repairs.IssueReport>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                raiseEntered.TrySetResult();
+                await raiseGate.Task;
+                open[((Reeve.PluginAbstractions.Repairs.IssueReport)call[0]!).Subject!] = 0;
+            });
+        harness.IssueRegistry.ClearIssueAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => { open.TryRemove((string)call[1]!, out _); return Task.CompletedTask; });
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        await DeliverNoAddressAsync(harness);
+        var adoption = harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await raiseEntered.Task;
+
+        await harness.DeliverDecommissionResponseAsync(NodeId, success: true);
+        raiseGate.SetResult();
+        await adoption;
+
+        open.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_node_whose_record_does_not_read_keeps_its_per_node_state_through_the_sweep()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await harness.SaveSettledNodeAsync(NodeId);
+        await harness.Storage.PutBytesAsync(MatterFabricStore.NodeKeyFor(harness.InstanceId, NodeId),
+            "not json"u8.ToArray(), ct: CancellationToken.None);
+        await DeliverNoAddressAsync(harness);
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        MapsHolding(harness.Plugin).Should().Contain("_nodeReachability", "the index still lists the node");
+    }
+
+    [Fact]
+    public async Task A_node_reported_before_it_is_saved_is_never_taken_for_an_unlisted_one()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        await harness.SaveSettledNodeAsync(NodeId);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(harness, 0);
+    }
+
+    [Fact]
+    public async Task A_node_whose_record_does_not_read_is_not_taken_for_an_unlisted_one()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await harness.SaveSettledNodeAsync(NodeId);
+        await harness.Storage.PutBytesAsync(MatterFabricStore.NodeKeyFor(harness.InstanceId, NodeId),
+            "not json"u8.ToArray(), ct: CancellationToken.None);
+
+        for (var round = 0; round < 3; round++)
+        {
+            await DeliverNoAddressAsync(harness);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        }
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(harness, 0);
+    }
+
+    [Fact]
+    public async Task A_node_index_that_does_not_read_raises_no_unlisted_issue()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await StampEverySiteAsync(harness);
+        await harness.Storage.PutBytesAsync(MatterFabricStore.NodeIndexKeyFor(harness.InstanceId),
+            "not json"u8.ToArray(), ct: CancellationToken.None);
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(harness, 0);
+    }
+
+    [Fact]
+    public async Task A_node_a_peer_removed_from_the_store_is_not_taken_for_an_unlisted_one()
+    {
+        var storage = new FakeObjectStorage();
+        var instanceId = Guid.NewGuid();
+        var cache = new HealthCache();
+        var holder = MatterStateHarness.CreateWithManualTime(cache, storage, instanceId);
+        var peer = MatterStateHarness.CreateWithManualTime(cache, storage, instanceId);
+        await StampEverySiteAsync(holder);
+        await holder.Plugin.PollOnceAsync(CancellationToken.None);
+        await DeliverNoAddressAsync(holder);
+
+        await peer.Plugin.FabricStore.RemoveNodeAsync(NodeId, CancellationToken.None);
+        await holder.Plugin.PollOnceAsync(CancellationToken.None);
+
+        holder.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await RaisedUnlistedIssues(holder, 0);
+    }
+
+    [Fact]
+    public async Task An_unlisted_node_the_adapter_reports_no_more_is_released_and_its_issue_cleared()
+    {
+        var harness = await UnlistedAsync();
+
+        for (var frame = 0; frame < 12; frame++)
+        {
+            harness.Time!.Advance(TimeSpan.FromSeconds(30));
+            await harness.DeliverReachabilityAsync(1, 0xA1);
+        }
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await harness.IssueRegistry.Received(1).ClearIssueAsync(
+            "matter_node_unlisted_in_reeve", $"matter-node:{NodeId}", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_adapter_outage_does_not_release_an_unlisted_node_or_raise_its_issue_again()
+    {
+        var harness = await UnlistedAsync();
+
+        harness.Time!.Advance(TimeSpan.FromMinutes(30));
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await harness.DeliverReachabilityAsync(1, 0xA1, NodeId);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time.Advance(TimeSpan.FromMinutes(30));
+        await harness.DeliverReachabilityAsync(1, 0xA1);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().Equal(NodeId.ToString());
+        await RaisedUnlistedIssues(harness, 1);
+        await harness.IssueRegistry.DidNotReceive().ClearIssueAsync(
+            "matter_node_unlisted_in_reeve", Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_issue_raised_before_a_restart_is_cleared_when_the_adapter_no_longer_reports_the_node()
+    {
+        var storage = new FakeObjectStorage();
+        var instanceId = Guid.NewGuid();
+        var first = MatterStateHarness.CreateWithManualTime(new HealthCache(), storage, instanceId);
+        await first.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(first);
+        await first.Plugin.PollOnceAsync(CancellationToken.None);
+        first.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        await DeliverNoAddressAsync(first);
+        await first.Plugin.PollOnceAsync(CancellationToken.None);
+        first.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().Equal(NodeId.ToString());
+
+        var restarted = MatterStateHarness.CreateWithManualTime(new HealthCache(), storage, instanceId);
+        await restarted.Plugin.PollOnceAsync(CancellationToken.None);
+        restarted.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().Equal(
+            [NodeId.ToString()], "the ledger carries the node across the restart");
+        for (var frame = 0; frame < 12; frame++)
+        {
+            restarted.Time!.Advance(TimeSpan.FromSeconds(30));
+            await restarted.DeliverReachabilityAsync(1, 0xA1);
+        }
+        await restarted.Plugin.PollOnceAsync(CancellationToken.None);
+
+        restarted.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        await restarted.IssueRegistry.Received(1).ClearIssueAsync(
+            "matter_node_unlisted_in_reeve", $"matter-node:{NodeId}", Arg.Any<CancellationToken>());
+        await RaisedUnlistedIssues(restarted, 1);
+    }
+
+    [Fact]
+    public async Task A_raise_that_failed_is_retried_by_the_next_sweep()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        var failing = true;
+        harness.IssueRegistry.RaiseIssueAsync(Arg.Any<Reeve.PluginAbstractions.Repairs.IssueReport>(), Arg.Any<CancellationToken>())
+            .Returns(_ => failing ? Task.FromException(new InvalidOperationException("registry down")) : Task.CompletedTask);
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await RaisedUnlistedIssues(harness, 1);
+
+        failing = false;
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        await RaisedUnlistedIssues(harness, 2);
+    }
+
+    private static async Task<MatterStateHarness> UnlistedAsync()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime(new HealthCache());
+        await harness.SaveSettledNodeAsync(0xA1);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        await DeliverNoAddressAsync(harness);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().Equal(NodeId.ToString());
+        return harness;
+    }
+
+    private static Task RaisedUnlistedIssues(MatterStateHarness harness, int times) =>
+        harness.IssueRegistry.Received(times).RaiseIssueAsync(
+            Arg.Is<Reeve.PluginAbstractions.Repairs.IssueReport>(report => report.Code == "matter_node_unlisted_in_reeve"),
+            Arg.Any<CancellationToken>());
+
     private const string UtilityOnlyDescriptor = """{"0":[{"0":19,"1":1}],"1":[29]}""";
 
     private static string EstablishedPayload(MatterStateHarness harness, ushort grantedSeconds) =>
@@ -332,6 +660,7 @@ public sealed class MatterNodeStatePruningTests
         : Reeve.PluginAbstractions.ObjectStorage.IObjectStorage
     {
         public Func<Task>? BeforeDelete { get; set; }
+        public Func<string, Task>? BeforePut { get; set; }
 
         public async Task<bool> DeleteAsync(string key, CancellationToken ct = default)
         {
@@ -345,9 +674,12 @@ public sealed class MatterNodeStatePruningTests
         public Task<Reeve.PluginAbstractions.ObjectStorage.ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default)
             => inner.GetMetadataAsync(key, ct);
         public Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default) => inner.GetBytesAsync(key, ct);
-        public Task PutBytesAsync(string key, ReadOnlyMemory<byte> data,
+        public async Task PutBytesAsync(string key, ReadOnlyMemory<byte> data,
             Reeve.PluginAbstractions.ObjectStorage.PutOptions? options = null, CancellationToken ct = default)
-            => inner.PutBytesAsync(key, data, options, ct);
+        {
+            if (BeforePut is { } hook) await hook(key);
+            await inner.PutBytesAsync(key, data, options, ct);
+        }
         public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) => inner.OpenReadAsync(key, ct);
         public Task PutStreamAsync(string key, Stream source, long? sizeHint = null,
             Reeve.PluginAbstractions.ObjectStorage.PutOptions? options = null, CancellationToken ct = default)

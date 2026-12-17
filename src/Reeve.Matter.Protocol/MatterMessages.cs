@@ -443,6 +443,8 @@ public static class MatterThreadSources
 public static class MatterClusterReadErrorCodes
 {
     public const string NotReady = "not_ready";
+
+    public const string PeerUnreachable = "peer_unreachable";
 }
 
 public static class MatterThreadTransports

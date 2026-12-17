@@ -72,6 +72,11 @@ public sealed class MatterNodePickerTests
     {
         var plugin = BuildPlugin();
         await SeedNodeAsync(plugin, 9999UL, label: "Hall Lamp");
+        MatterPluginTestSeam.InjectAutoResponder(plugin, command =>
+            command.CommandKind == MatterAdapterSessionFrames.CommandKinds.Decommission
+                ? TestWire.Serialize(new MatterDecommissionResponse(
+                    command.CorrelationId, Success: true, NodeId: 9999UL, Confirmed: true))
+                : null);
         var flow = plugin.InstanceActionFlows.Single(f => f.ActionId == "decommission");
 
         await flow.SubmitAsync(

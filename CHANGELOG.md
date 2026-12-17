@@ -6,6 +6,22 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Added
+
+- A node the adapter holds but Reeve does not list raises the `matter_node_unlisted_in_reeve` warning, naming the node id
+  and Remove device with "Node ID not listed" as the fix, and is listed on the status page under "Held by the adapter, not
+  listed in Reeve". Such a node used to log "has no operational address" every 30 to 60 seconds and flicker in and out of the
+  status page's "No operational address" table, because every reachability report created state that the next sweep
+  forgot.
+
+### Changed
+
+- Remove device of a listed node is refused, leaving it listed, when the adapter did not confirm dropping the node because it
+  could not be reached, did not answer or refused; running it again succeeds once the adapter confirms. The node used to be
+  removed from Reeve while the adapter kept holding it.
+- The state poll stops reading a node's clusters for that tick at the first `peer_unreachable` or `not_ready` (controller not up yet) answer. A stored
+  node without an endpoint interview that did not answer used to cost one read per mapped cluster on every probe.
+
 ## [2.3.0] - 2026-12-15
 
 Built on Reeve SDK 1.9.0, so it needs a Reeve host that provides SDK 1.9.0 or a later 1.x.

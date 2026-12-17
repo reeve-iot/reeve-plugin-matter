@@ -43,6 +43,41 @@ public sealed class MatterUnreachableIsNotAsleepTests
     }
 
     [Fact]
+    public async Task A_node_the_store_does_not_list_leaves_the_unreachable_table_for_its_own_section()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime();
+        await harness.SaveSettledNodeAsync(OrphanNode + 1);
+        await DeliverReachabilityAsync(harness, Orphaned);
+        (await StatusMarkdownAsync(harness)).Should().Contain("### No operational address");
+
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        await DeliverReachabilityAsync(harness, Orphaned);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await DeliverReachabilityAsync(harness, Orphaned);
+
+        var markdown = await StatusMarkdownAsync(harness);
+        markdown.Should().NotContain("### No operational address");
+        markdown.Should().Contain("### Held by the adapter, not listed in Reeve");
+        markdown.Should().Contain($"`{OrphanNode}` (`0x{OrphanNode:x}`)");
+    }
+
+    [Fact]
+    public async Task A_stored_node_without_an_address_stays_in_the_unreachable_table_and_out_of_the_unlisted_section()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime();
+        await harness.SaveSettledNodeAsync(OrphanNode);
+        await DeliverReachabilityAsync(harness, Orphaned);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        await DeliverReachabilityAsync(harness, Orphaned);
+
+        var markdown = await StatusMarkdownAsync(harness);
+
+        markdown.Should().Contain("### No operational address");
+        markdown.Should().NotContain("not listed in Reeve");
+    }
+
+    [Fact]
     public async Task A_node_with_addresses_is_not_listed_as_unreachable()
     {
         var harness = MatterStateHarness.Create();

@@ -20,6 +20,116 @@ public sealed class MatterNoDeviceIssueRetractionTests
     private const string OnOffChild = """{"0":[{"0":256,"1":2}],"1":[6,29]}""";
     private const string GenericSwitchChild = """{"0":[{"0":15,"1":1}],"1":[29,59]}""";
 
+    private const string UnlistedIssueCode = "matter_node_unlisted_in_reeve";
+
+    [Fact]
+    public async Task An_unlisted_node_raises_one_issue_however_many_sweeps_and_reports_follow()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime();
+        const ulong nodeId = 0x1122334400000021UL;
+        await harness.SaveSettledNodeAsync(nodeId + 1);
+
+        for (var round = 0; round < 4; round++)
+        {
+            await DeliverReachabilityAsync(harness, nodeId);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            harness.Time!.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        await harness.IssueRegistry.Received(1).RaiseIssueAsync(
+            Arg.Is<IssueReport>(report => report.Code == UnlistedIssueCode && report.Subject == Subject(nodeId)
+                && report.Message.Contains(nodeId.ToString(CultureInfo.InvariantCulture))
+                && report.FixHint!.Contains("Node ID not listed")),
+            Arg.Any<CancellationToken>());
+        harness.IssueRegistry.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(IPluginIssueRegistry.RaiseIssueAsync))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Removing_an_unlisted_node_by_its_id_clears_its_issue()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime();
+        const ulong nodeId = 0x1122334400000022UL;
+        await harness.SaveSettledNodeAsync(nodeId + 1);
+        await MakeUnlistedAsync(harness, nodeId);
+        harness.IssueRegistry.ClearReceivedCalls();
+
+        await harness.DeliverDecommissionResponseAsync(nodeId, success: true);
+
+        await harness.IssueRegistry.Received(1).ClearIssueAsync(
+            UnlistedIssueCode, Subject(nodeId), Arg.Any<CancellationToken>());
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().NotContain(nodeId.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task Enrolling_an_unlisted_node_by_address_clears_its_issue_and_its_reports_count_again()
+    {
+        var harness = MatterStateHarness.CreateWithManualTime();
+        const ulong nodeId = 0x1122334400000023UL;
+        await harness.SaveSettledNodeAsync(nodeId + 1);
+        await MakeUnlistedAsync(harness, nodeId);
+        harness.IssueRegistry.ClearReceivedCalls();
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterBasicInformation,
+            """{"2":4660,"4":22136,"18":"MATTER-UNIQUE-ONBOARD-2"}""");
+        MatterPluginTestSeam.InjectAutoResponder(harness.Plugin, command =>
+            command.CommandKind == MatterAdapterSessionFrames.CommandKinds.CommissionByAddress
+                ? TestWire.Serialize(new MatterCommissionByAddressResponse(
+                    command.CorrelationId, Success: true, NodeId: nodeId, VendorId: 0, ProductId: 0, DeviceTypeId: 0))
+                : harness.Adapter.Handle(command));
+
+        var result = await ((Reeve.PluginAbstractions.Onboarding.IDeviceOnboardingProvider)harness.Plugin).CompleteOnboardingAsync(
+            new Reeve.PluginAbstractions.Onboarding.OnboardingResult(
+                new Reeve.PluginAbstractions.Onboarding.NetworkLocation("192.0.2.10", 5540), "20202021",
+                new Reeve.PluginAbstractions.Onboarding.DeviceDescriptor(VendorId: 0, ProductId: 0, DeviceType: 0)),
+            new Reeve.PluginAbstractions.Onboarding.OnboardingContext(), CancellationToken.None);
+        await DeliverReachabilityAsync(harness, nodeId);
+
+        result.Status.Should().Be(Reeve.PluginAbstractions.Onboarding.CommissionStatus.Commissioned);
+        await harness.IssueRegistry.Received(1).ClearIssueAsync(
+            UnlistedIssueCode, Subject(nodeId), Arg.Any<CancellationToken>());
+        harness.Plugin.SnapshotSessionHealth().UnlistedNodes.Should().BeEmpty();
+        harness.Plugin.SnapshotSessionHealth().Nodes.Should().ContainKey(nodeId.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task Removing_a_node_by_its_id_clears_an_unlisted_issue_this_replica_never_held()
+    {
+        var storage = new FakeObjectStorage();
+        var harness = MatterStateHarness.CreateWithManualTime(storage: storage);
+        const ulong nodeId = 0x1122334400000024UL;
+        harness.Adapter.SetClusterForEndpoint(0, MatterClusterMapper.ClusterBasicInformation, """{"0":1}""");
+        MatterPluginTestSeam.InjectAutoResponder(harness.Plugin, command =>
+            command.CommandKind == MatterAdapterSessionFrames.CommandKinds.Decommission
+                ? TestWire.Serialize(new MatterDecommissionResponse(
+                    command.CorrelationId, Success: false, NodeId: nodeId, ErrorCode: "unknown_node"))
+                : harness.Adapter.Handle(command));
+
+        var outcome = await harness.Plugin.RemoveDeviceAsync(nodeId, CancellationToken.None);
+
+        outcome.Refusal.Should().NotBeNull();
+        await harness.IssueRegistry.Received(1).ClearIssueAsync(
+            UnlistedIssueCode, Subject(nodeId), Arg.Any<CancellationToken>());
+    }
+
+    private static async Task MakeUnlistedAsync(MatterStateHarness harness, ulong nodeId)
+    {
+        for (var sweep = 0; sweep < 2; sweep++)
+        {
+            await DeliverReachabilityAsync(harness, nodeId);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        }
+    }
+
+    private static Task DeliverReachabilityAsync(MatterStateHarness harness, ulong nodeId) =>
+        harness.Plugin.IngestAdapterDataFrameAsync(
+            MatterAdapterSessionFrames.DataKinds.NodeReachability,
+            JsonSerializer.Serialize(
+                new MatterNodeReachabilityEvent(
+                    [new MatterNodeReachability(nodeId, 1, true, false, 0)], harness.Time?.GetUtcNow() ?? DateTimeOffset.UtcNow),
+                MatterAdapterSessionFrames.PayloadOptions));
+
     [Fact]
     public async Task Two_silent_nodes_raise_separate_issues_with_distinct_subjects()
     {

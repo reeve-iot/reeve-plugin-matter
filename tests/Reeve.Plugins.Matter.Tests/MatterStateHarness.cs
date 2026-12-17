@@ -210,6 +210,24 @@ internal sealed class MatterStateHarness
         new(Guid.NewGuid(), nodeId, 0x1234, 0x5678, 0x0100u,
             logicalDeviceId, DateTimeOffset.UtcNow, UniqueId: null, Label: label);
 
+    public Task DeliverReachabilityAsync(int addressCount, params ulong[] nodeIds) =>
+        Plugin.IngestAdapterDataFrameAsync(
+            MatterAdapterSessionFrames.DataKinds.NodeReachability,
+            System.Text.Json.JsonSerializer.Serialize(
+                new MatterNodeReachabilityEvent(
+                    nodeIds.Select(id => new MatterNodeReachability(id, addressCount, addressCount > 0, addressCount == 0, 0))
+                        .ToArray(),
+                    Time?.GetUtcNow() ?? DateTimeOffset.UtcNow),
+                MatterAdapterSessionFrames.PayloadOptions));
+
+    public async Task SaveSettledNodeAsync(ulong nodeId)
+    {
+        Adapter.SetCluster(MatterClusterMapper.ClusterDescriptor, """{"0":[{"0":256,"1":2}],"1":[6,29]}""");
+        Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        await Plugin.FabricStore.SaveNodeAsync(MakeNode(nodeId) with { UniqueId = "resolved" }, CancellationToken.None);
+        MatterPluginTestSeam.SetStoredNodesInterviewed(Plugin, true);
+    }
+
     public Task DeliverSubscribeEventAsync(ulong nodeId, ushort endpointId, uint clusterId, uint attribute, string valueJson,
         uint subscriptionId = 1)
     {
@@ -342,6 +360,7 @@ internal sealed class FakeMatterAdapter
     public List<MatterClusterInvokeRequest> InvokeRequests { get; } = new();
     public List<MatterClusterSubscribeRequest> SubscribeRequests { get; } = new();
     public List<MatterClusterReadRequest> ReadRequests { get; } = new();
+    public string? ReadFailureCode { get; set; }
     public List<MatterDecommissionRequest> DecommissionRequests { get; } = new();
     public bool DecommissionSucceeds { get; set; } = true;
     public List<MatterForgetNodeRequest> ForgetRequests { get; } = new();
@@ -477,7 +496,7 @@ internal sealed class FakeMatterAdapter
                     _clusterAttributes.TryGetValue(req.ClusterId, out json);
                 var present = !forceFail && json is not null;
                 var response = new MatterClusterReadResponse(req.CorrelationId, present, req.NodeId, req.EndpointId, req.ClusterId,
-                    AttributeValuesJson: present ? json : null, ErrorCode: present ? null : "CLUSTER_NOT_FOUND");
+                    AttributeValuesJson: present ? json : null, ErrorCode: present ? null : ReadFailureCode ?? "CLUSTER_NOT_FOUND");
                 return TestWire.Serialize(response);
             }
             case MatterAdapterSessionFrames.CommandKinds.ClusterWrite:

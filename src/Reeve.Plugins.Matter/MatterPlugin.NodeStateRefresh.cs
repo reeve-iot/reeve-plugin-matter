@@ -1,3 +1,4 @@
+using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.Matter;
@@ -8,7 +9,7 @@ public sealed partial class MatterPlugin
         StoredNode node, CancellationToken ct, bool skipIfFresh = false, bool resubscribeIfUnproven = true,
         bool memoryMayVouch = true, bool ignoreBackoff = false)
     {
-        if (_removedNodeIds.ContainsKey(node.NodeId)) return;
+        if (IsRemovedOrUnlisted(node.NodeId)) return;
         if (!_sessionReady)
         {
             return;
@@ -36,6 +37,7 @@ public sealed partial class MatterPlugin
         private bool _anyProbe;
         private bool _stripAnswered;
         private bool _stripReports;
+        private bool _peerNotAnswering;
 
         private ulong NodeId => node.NodeId;
 
@@ -80,7 +82,7 @@ public sealed partial class MatterPlugin
 
         private bool NodeIsFresh() =>
             skipIfFresh && memoryMayVouch && !_owesFreshRead && plugin.NodeAnsweredThisGeneration(NodeId) &&
-            !plugin._removedNodeIds.ContainsKey(NodeId) &&
+            !plugin.IsRemovedOrUnlisted(NodeId) &&
             plugin.LastLivenessAt(NodeId) is { } lastLive &&
             _now - lastLive < plugin.FreshnessWindowFor(NodeId);
 
@@ -195,6 +197,7 @@ public sealed partial class MatterPlugin
             var answered = false;
             foreach (var clusterId in clustersToRead)
             {
+                if (_peerNotAnswering) break;
                 _anyProbe = true;
                 var attrJson = await ReadForPollAsync(endpointId, clusterId, ct);
                 if (!MatterClusterMapper.HasAnyAttribute(attrJson)) continue;
@@ -211,7 +214,10 @@ public sealed partial class MatterPlugin
         {
             try
             {
-                return await plugin.ReadClusterAsync(NodeId, endpointId, clusterId, ct);
+                var response = await plugin.ReadClusterResponseAsync(NodeId, endpointId, clusterId, ct);
+                if (response is { ErrorCode: MatterClusterReadErrorCodes.PeerUnreachable or MatterClusterReadErrorCodes.NotReady })
+                    _peerNotAnswering = true;
+                return response is { Success: true } ? response.AttributeValuesJson : null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { return null; }
@@ -219,7 +225,8 @@ public sealed partial class MatterPlugin
 
         private async Task<bool> ReadFoldedHumidityAsync(ushort epId, string epSourceId, CancellationToken ct)
         {
-            if (!plugin._measurementFolds.TryGetValue(NodeId, out var polledFold) || polledFold.Anchor != epId)
+            if (_peerNotAnswering
+                || !plugin._measurementFolds.TryGetValue(NodeId, out var polledFold) || polledFold.Anchor != epId)
                 return false;
 
             _anyProbe = true;

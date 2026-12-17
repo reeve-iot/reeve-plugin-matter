@@ -205,6 +205,58 @@ public sealed class MatterUnreachableMeshNamesItsCauseTests
         CauseLines(messages).Should().BeGreaterThan(first);
     }
 
+    [Fact]
+    public async Task A_node_the_store_does_not_list_is_named_once_and_never_again_by_the_reports_that_keep_coming()
+    {
+        var messages = new List<string>();
+        var harness = MatterStateHarness.CreateWithManualTime(logger: new CapturingLogger(messages));
+        await harness.SaveSettledNodeAsync(Node + 1);
+        for (var sweep = 0; sweep < 2; sweep++)
+        {
+            await DeliverReachabilityAsync(harness, lastKnownAddress: null);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+            harness.Time!.Advance(MatterPlugin.UnlistedCandidateAge);
+        }
+
+        messages.Clear();
+
+        for (var round = 0; round < 6; round++)
+        {
+            harness.Time!.Advance(TimeSpan.FromSeconds(30));
+            await DeliverReachabilityAsync(harness, lastKnownAddress: null);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        }
+
+        messages.Should().NotContain(m => IsNoAddressWarning(m));
+        messages.Should().NotContain(m => m.Contains("Could not record the first-unresolved stamp"));
+        (await StatusMarkdownAsync(harness)).Should().NotContain("address unknown");
+    }
+
+    [Fact]
+    public async Task A_stored_node_without_an_address_is_named_once_and_not_again_by_later_sweeps()
+    {
+        var messages = new List<string>();
+        var harness = MatterStateHarness.CreateWithManualTime(logger: new CapturingLogger(messages));
+        await harness.SaveSettledNodeAsync(Node);
+        harness.Adapter.ClearClusters();
+        await DeliverReachabilityAsync(harness, lastKnownAddress: null);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        var named = messages.Count(IsNoAddressWarning);
+        named.Should().BeGreaterThan(0);
+
+        for (var round = 0; round < 6; round++)
+        {
+            harness.Time!.Advance(TimeSpan.FromSeconds(30));
+            await DeliverReachabilityAsync(harness, lastKnownAddress: null);
+            await harness.Plugin.PollOnceAsync(CancellationToken.None);
+        }
+
+        messages.Count(IsNoAddressWarning).Should().Be(named);
+    }
+
+    private static bool IsNoAddressWarning(string message) =>
+        message.Contains("has no operational address — the adapter can reach it nowhere");
+
     private static int CauseLines(List<string> messages) =>
         messages.Count(m => m.Contains("no route to its Thread mesh"));
 
