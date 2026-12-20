@@ -471,12 +471,14 @@ public sealed partial class MatterPlugin
 
         private IReadOnlyDictionary<ushort, ushort> _bridgedNodeOwners = new Dictionary<ushort, ushort>();
 
+        private bool _stampsRunningBuild;
+
         private async Task ComposeEndpointsAsync(CancellationToken ct)
         {
             _bridgedNodeOwners = MatterComposition.BridgedNodeOwners(_bridgedNodeParts);
             var groupingKnown = !_bridgeSeen || _noVerdict.All(ep =>
                 _answeredButUnread.Contains(ep) || _bridgedNodeOwners.TryGetValue(ep, out var owner) && owner != ep);
-            _compositions = await _plugin.PublishHeldEndpointsAsync(
+            (_compositions, _stampsRunningBuild) = await _plugin.PublishHeldEndpointsAsync(
                 _node, _held, GroupOf, groupingKnown, _noVerdict, _partsList, ct);
 
             var members = MatterComposition.RetiredEndpoints(_compositions);
@@ -592,6 +594,7 @@ public sealed partial class MatterPlugin
                 await _plugin._fabricStore.UpdateNodeAsync(
                     NodeId, baseNode => WalkResult(baseNode, keptEndpoints, keptInterviews), createIfNeverHere: _node,
                     ct: ct);
+                if (_stampsRunningBuild && _compositions.Count > 0) _plugin._compositionBuilds[NodeId] = RunningBuild;
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
             {
@@ -612,6 +615,7 @@ public sealed partial class MatterPlugin
                 KnownPartsList = _resolvedEndpoints.Count > 0 ? _resolvedEndpoints.ToArray() : null,
                 FoldedButtonEndpoints = _foldedButtonEndpoints ?? baseNode.FoldedButtonEndpoints,
                 Compositions = _compositions.Count > 0 ? _compositions.ToArray() : null,
+                CompositionBuild = _compositions.Count == 0 ? null : _stampsRunningBuild ? MatterPlugin.RunningBuild : baseNode.CompositionBuild,
                 EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
                 EndpointsPastWalkCeiling = PastCeilingOrNull,
                 WalkComplete = EveryEndpointRead,

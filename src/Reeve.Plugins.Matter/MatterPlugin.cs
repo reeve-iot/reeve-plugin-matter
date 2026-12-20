@@ -339,6 +339,7 @@ public sealed partial class MatterPlugin
         _stripStoreRetryAt.TryRemove(nodeId, out _);
         _compositions.TryRemove(nodeId, out _);
         _compositionVerifiedAt.TryRemove(nodeId, out _);
+        _compositionBuilds.TryRemove(nodeId, out _);
         _compositionRetryAt.TryRemove(nodeId, out _);
         ForgetVendorPackStateFor(nodeId);
         ForgetSweptNode(nodeId);
