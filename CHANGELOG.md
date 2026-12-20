@@ -9,7 +9,7 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 ### Added
 
 - A Thermostat or Room Air Conditioner is a Climate device. It shows the running state from the thermostat's relay
-  bits, the active preset and the active preset and a choice of the preset scenarios the device supports, and the fan mode of a Fan Control on the same
+  bits, the active preset and a choice of the preset scenarios the device supports, and the fan mode of a Fan Control on the same
   endpoint, each only when the device serves it. A preset is offered where its scenario is Occupied, Unoccupied or Sleep.
 - A Fan or Air purifier shows and sets oscillating from Rock Support and Rock Setting, and the sleep and natural wind modes from
   Wind Support and Wind Setting.

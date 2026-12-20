@@ -267,6 +267,15 @@ public sealed class MatterClimateFanValveMembersTests
     }
 
     [Fact]
+    public void The_active_preset_is_reported_only_when_its_scenario_is_one_the_device_declares_as_supported()
+    {
+        var types = """[{"0":2,"1":1},{"0":3,"1":1}]""";
+        var json = "{\"0\":2100,\"28\":4,\"65532\":259,\"72\":" + types + ",\"78\":\"0a\",\"80\":" + PresetList + "}";
+
+        ClimateState(Clusters((Thermostat, json))).Preset.Should().BeNull();
+    }
+
+    [Fact]
     public void A_thermostat_whose_own_read_failed_and_has_no_fan_declares_and_reports_no_fan_mode()
     {
         var clusters = Clusters((MatterClusterMapper.ClusterRelativeHumidityMeasurement, """{"0":4000}"""));

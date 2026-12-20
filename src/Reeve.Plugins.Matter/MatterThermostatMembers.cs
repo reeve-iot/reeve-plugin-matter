@@ -99,7 +99,7 @@ internal static class MatterThermostatMembers
         && active.ValueKind == JsonValueKind.String
             ? PresetEntries(thermostat)
                 .Where(entry => string.Equals(entry.Handle, active.GetString(), StringComparison.OrdinalIgnoreCase))
-                .Select(entry => entry.Token).FirstOrDefault()
+                .Select(entry => entry.Token).FirstOrDefault(token => token is not null && OfferedPresets(thermostat).Contains(token))
             : null;
 
     public static string? PresetHandleFor(JsonElement thermostat, string token) =>
