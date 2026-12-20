@@ -203,6 +203,12 @@ public static class MatterStateTranslator
                 BuildFan(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.AirPurifier =>
                 BuildAirPurifier(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+            MatterClusterMapper.DeviceClass.Appliance => MatterClusterMapper.AppliancePublishes(snapshot, deviceTypeId)
+                ? BuildAppliance(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, deviceTypeId)
+                : null,
+            MatterClusterMapper.DeviceClass.WaterHeater => MatterClusterMapper.WaterHeaterPublishes(snapshot)
+                ? BuildWaterHeater(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped)
+                : null,
             MatterClusterMapper.DeviceClass.Valve =>
                 BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.Speaker =>
@@ -270,6 +276,91 @@ public static class MatterStateTranslator
             SelectedAreas = reported is null ? null : areas.TokensFor(reported),
             CurrentArea = currentAreaId is null ? null : areas.TokenFor(currentAreaId.Value),
         };
+    }
+
+    private static readonly IReadOnlyDictionary<int, string> ApplianceOperationalStateToken = new Dictionary<int, string>
+    {
+        [0x00] = ApplianceOperationalStateTokens.Stopped,
+        [0x01] = ApplianceOperationalStateTokens.Running,
+        [0x02] = ApplianceOperationalStateTokens.Paused,
+        [0x03] = ApplianceOperationalStateTokens.Error,
+    };
+
+    private static readonly IReadOnlyDictionary<int, string> OperationalErrorName = new Dictionary<int, string>
+    {
+        [0x01] = "UnableToStartOrResume",
+        [0x02] = "UnableToCompleteOperation",
+        [0x03] = "CommandInvalidInState",
+    };
+
+    private const int ManufacturerErrorFirst = 0x80;
+    private const int ManufacturerErrorLast = 0xBF;
+    private const int SystemModeHeat = 4;
+
+    private static ApplianceDevice BuildAppliance(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId)
+    {
+        var operational = MatterClusterMapper.ClusterOperationalState;
+        var modeCluster = MatterClusterMapper.ApplianceModeCluster(deviceTypeId);
+        var countdown = ReadNumber(snapshot, operational, MatterClusterMapper.OperationalStateAttrCountdownTime);
+        return new ApplianceDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
+            DeviceClass: MatterClusterMapper.ApplianceClassToken(deviceTypeId),
+            OperationalState: ReadEnum(snapshot, operational,
+                MatterClusterMapper.OperationalStateAttrOperationalState, ApplianceOperationalStateToken),
+            Command: null,
+            Mode: modeCluster is { } cluster ? ReadSelectedModeLabel(snapshot, cluster) : null,
+            Phase: ReadCurrentPhase(snapshot),
+            RemainingTime: countdown is { } seconds ? (int)Math.Round(seconds) : null,
+            Error: ReadOperationalError(snapshot),
+            IsOn: snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+                ? ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff)
+                : null,
+            UnmappedProperties: unmapped);
+    }
+
+    private static string? ReadCurrentPhase(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var operational = MatterClusterMapper.ClusterOperationalState;
+        if (ReadNumber(snapshot, operational, MatterClusterMapper.OperationalStateAttrCurrentPhase) is not { } phase) return null;
+        if (!TryGetArrayAttribute(snapshot, operational, MatterClusterMapper.OperationalStateAttrPhaseList, out var phases)) return null;
+        var index = (int)phase;
+        if (index < 0 || index >= phases.GetArrayLength()) return null;
+        var entry = phases[index];
+        return entry.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(entry.GetString()) ? entry.GetString() : null;
+    }
+
+    private static string? ReadOperationalError(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var operational = MatterClusterMapper.ClusterOperationalState;
+        if (ReadStructNumber(snapshot, operational, MatterClusterMapper.OperationalStateAttrOperationalError, "0") is not { } raw)
+            return null;
+        var errorId = (int)raw;
+        if (OperationalErrorName.TryGetValue(errorId, out var name)) return name;
+        if (errorId < ManufacturerErrorFirst || errorId > ManufacturerErrorLast) return null;
+        if (!TryGetAttribute(snapshot, operational, MatterClusterMapper.OperationalStateAttrOperationalError, out var error)
+            || !error.TryGetProperty("1", out var label)
+            || label.ValueKind != JsonValueKind.String) return null;
+        return string.IsNullOrWhiteSpace(label.GetString()) ? null : label.GetString();
+    }
+
+    private static WaterHeaterDevice BuildWaterHeater(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var systemMode = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrSystemMode);
+        var isOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff)
+            ?? (systemMode is { } mode && (int)mode == SystemModeHeat);
+        var current = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrLocalTemperature);
+        var target = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrThermostatHeatingSetpoint);
+        return new WaterHeaterDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn,
+            CurrentTemperature: current is { } c ? c / CentiDegreePerDegree : null,
+            TargetTemperature: target is { } t ? t / CentiDegreePerDegree : null,
+            Mode: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode),
+            AwayMode: null,
+            UnmappedProperties: unmapped);
     }
 
     private readonly record struct BooleanStateReading(

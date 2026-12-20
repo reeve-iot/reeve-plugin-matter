@@ -21,6 +21,8 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | DoorLock | `0x000A` | Lock |
 | Fan | `0x002B` | Fan |
 | AirPurifier | `0x002D` | Air purifier; see "Air purifier" below |
+| LaundryWasher / LaundryDryer / Dishwasher / MicrowaveOven | `0x0073`,`0x007C`,`0x0075`,`0x0079` | Appliance; see "Appliances" below |
+| WaterHeater | `0x050F` | Water heater, ahead of the Thermostat it carries; see "Water heater" below |
 | WaterValve | `0x0042` | Valve |
 | Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
@@ -168,6 +170,31 @@ An AirPurifier endpoint with neither OnOff nor Fan Control is refused: it is pub
 - `airpurifier.command` offers `reset_hepa_filter` and `reset_carbon_filter` for each filter cluster whose AcceptedCommandList names `ResetCondition 0x00` (or that has no list), and sends `ResetCondition` to that cluster on the purifier's endpoint. A reset of a filter cluster the device does not have is refused and nothing is sent.
 
 A purifier's separate sensor endpoints join it through the rule in "Measurement endpoints of one physical device": a reading that the purifier shows as a field it does not show yet moves onto it. A reading whose only form on a Sensor is an untyped property also moves onto a device that has a field for it, which is how the AirQuality cluster of a separate Air Quality Sensor endpoint reaches the purifier.
+
+### Appliances
+
+An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven device type is an Appliance device whose `deviceClass` is `laundry_washer`, `laundry_dryer`, `dishwasher` or `microwave_oven`. A member is declared only when its cluster, attribute or command is on the device. An endpoint that serves none of them is published as an Unknown device. Refrigerators, cooktops, ovens and their cabinets and cook surfaces are not Appliance devices.
+
+| Member | Source | Notes |
+|---|---|---|
+| `appliance.operationalState` | OperationalState `0x0060` `OperationalState` `0x0004` | Stopped, Running, Paused and Error read as `stopped`, `running`, `paused` and `error`; any other state reads empty |
+| `appliance.command` | OperationalState commands | `start` (Start `0x02`), `pause` (Pause `0x00`), `resume` (Resume `0x03`) and `stop` (Stop `0x01`), each offered only when the AcceptedCommandList names it, and sent to the endpoint's OperationalState cluster |
+| `appliance.mode` | Mode cluster of the device type: LaundryWasherMode `0x0051` for a washer and a dryer, DishwasherMode `0x0059`, MicrowaveOvenMode `0x005E` | The device's own `SupportedModes` labels are the tokens; choosing one sends `ChangeToMode` with the mode number the device reports for it. Read-only when `ChangeToMode` is not accepted |
+| `appliance.phase` | `PhaseList` `0x0000` entry at `CurrentPhase` `0x0001` | Declared when both are served; empty while `CurrentPhase` is null |
+| `appliance.remainingTime` | `CountdownTime` `0x0002` | Seconds |
+| `appliance.error` | `OperationalError` `0x0005` | `NoError` reads empty; the other base errors read `UnableToStartOrResume`, `UnableToCompleteOperation` and `CommandInvalidInState`; a manufacturer error (`0x80`–`0xBF`) reads its `ErrorStateLabel`; any other id reads empty |
+| `appliance.isOn` | OnOff `0x0006` | Writes On or Off |
+
+A command the device refuses in its response, or whose command or mode the lists do not name, is refused and the cause is reported.
+
+### Water heater
+
+An endpoint with the WaterHeater device type `0x050F` is a Water heater device, even though it carries a Thermostat. An endpoint with neither OnOff nor a Thermostat `SystemMode` is published as an Unknown device.
+
+- `waterheater.isOn` follows OnOff `0x0006` when the endpoint has it. Without OnOff it reads true while Thermostat `SystemMode` `0x001C` is Heat (4) and false otherwise, and writes Heat or Off (0).
+- `currentTemperature` reads `LocalTemperature` `0x0000` and `targetTemperature` reads and writes `OccupiedHeatingSetpoint` `0x0012`, in hundredths of a degree. Each is declared only when the attribute is served. The target's range is `MinHeatSetpointLimit` to `MaxHeatSetpointLimit`, else `AbsMinHeatSetpointLimit` to `AbsMaxHeatSetpointLimit`, else open.
+- `waterheater.mode` is the `SupportedModes` labels of WaterHeaterMode `0x009E`, with `CurrentMode` read back and `ChangeToMode` sent for a choice.
+- A boost, an away mode, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement or the WaterHeaterManagement cluster are not mapped.
 
 ### Valve `0x0081`
 

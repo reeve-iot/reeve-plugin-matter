@@ -288,6 +288,11 @@ internal sealed partial class MatterTypedCommandSender(
                 && MatterRvcResponses.IsAlreadyInThatState(responseJson) => null,
         MatterClusterMapper.ClusterRvcOperationalState
             => MatterRvcResponses.ReadOperationalFailure(responseJson),
+        MatterClusterMapper.ClusterOperationalState
+            => MatterRvcResponses.ReadBaseOperationalFailure(responseJson),
+        MatterClusterMapper.ClusterLaundryWasherMode or MatterClusterMapper.ClusterDishwasherMode
+            or MatterClusterMapper.ClusterMicrowaveOvenMode or MatterClusterMapper.ClusterWaterHeaterMode
+            => MatterRvcResponses.ReadBaseModeChangeFailure(responseJson),
         _ => null,
     };
 

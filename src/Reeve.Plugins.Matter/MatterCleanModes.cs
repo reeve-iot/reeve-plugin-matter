@@ -31,7 +31,11 @@ public static class MatterCleanModes
         [0x4003] = VacuumCleanModeSemanticTokens.VacuumThenMop,
     };
 
-    public static IReadOnlyList<CapabilityOption> Read(string? clusterJson)
+    public static IReadOnlyList<CapabilityOption> Read(string? clusterJson) => Read(clusterJson, withMeaning: true);
+
+    public static IReadOnlyList<CapabilityOption> ReadLabels(string? clusterJson) => Read(clusterJson, withMeaning: false);
+
+    private static IReadOnlyList<CapabilityOption> Read(string? clusterJson, bool withMeaning)
     {
         if (string.IsNullOrEmpty(clusterJson)) return [];
         try
@@ -49,7 +53,7 @@ public static class MatterCleanModes
                 var token = label.GetString();
                 if (string.IsNullOrWhiteSpace(token) || !seen.Add(token)) continue;
 
-                options.Add(new CapabilityOption(token, ModeNumber(entry), Meaning(entry)));
+                options.Add(new CapabilityOption(token, ModeNumber(entry), withMeaning ? Meaning(entry) : null));
             }
             return options;
         }

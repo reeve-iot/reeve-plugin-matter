@@ -149,6 +149,12 @@ public static class MatterCommandTranslator
             case DeviceType.Chime:
                 TranslateChime(command, writes, deviceSnapshot);
                 break;
+            case DeviceType.Appliance:
+                TranslateAppliance(command, writes);
+                break;
+            case DeviceType.WaterHeater:
+                TranslateWaterHeater(command, writes, deviceSnapshot);
+                break;
 
             default:
                 break;
@@ -266,6 +272,16 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.Climate)
         {
             return (TranslateClimateInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.Appliance)
+        {
+            return (TranslateApplianceInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.WaterHeater)
+        {
+            return (TranslateWaterHeaterInvokes(command, deviceSnapshot), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
@@ -813,6 +829,79 @@ public static class MatterCommandTranslator
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, MatterFanMembers.WindSettingAttributeId, Int(wind)));
         }
+    }
+
+    private static void TranslateAppliance(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, "appliance.isOn", out var isOn))
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
+    }
+
+    private static void TranslateWaterHeater(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (TryGetBool(command, "waterheater.isOn", out var isOn))
+        {
+            if (snapshot is null || snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff))
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
+            else
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrSystemMode,
+                    Int(isOn ? WaterHeaterSystemModeHeat : WaterHeaterSystemModeOff)));
+        }
+
+        if (TryGetNumber(command, "waterheater.targetTemperature", out var targetC))
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrOccupiedHeatingSetpoint,
+                Int(CelsiusToCentiDegrees(targetC))));
+    }
+
+    private const int WaterHeaterSystemModeOff = 0;
+    private const int WaterHeaterSystemModeHeat = 4;
+
+    private static IReadOnlyList<ClusterInvoke> TranslateApplianceInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (snapshot is null) return [];
+        var invokes = new List<ClusterInvoke>();
+
+        if (TryGetToken(command, "appliance.command", out var verb)
+            && snapshot.ContainsKey(MatterClusterMapper.ClusterOperationalState)
+            && MatterClusterMapper.ApplianceCommandVerbs
+                .Where(known => known.Verb == verb.Trim())
+                .Select(known => (uint?)known.CommandId)
+                .FirstOrDefault() is { } commandId)
+        {
+            invokes.Add(new ClusterInvoke(
+                MatterClusterMapper.ClusterOperationalState, commandId, MatterWriteCommandMapping.EmptyCommandPayload));
+        }
+
+        if (TryGetOpenEnum(command, "appliance.mode", out var label))
+        {
+            foreach (var modeCluster in MatterClusterMapper.ApplianceModeClusters.Where(snapshot.ContainsKey))
+            {
+                if (ChangeToModeByLabel(snapshot, modeCluster, label) is { } change) invokes.Add(change);
+            }
+        }
+
+        return invokes;
+    }
+
+    private static IReadOnlyList<ClusterInvoke> TranslateWaterHeaterInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (snapshot is null || !TryGetOpenEnum(command, "waterheater.mode", out var label)
+            || !snapshot.ContainsKey(MatterClusterMapper.ClusterWaterHeaterMode)
+            || ChangeToModeByLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode, label) is not { } change)
+            return [];
+        return [change];
+    }
+
+    private static ClusterInvoke? ChangeToModeByLabel(
+        IReadOnlyDictionary<uint, string> snapshot, uint modeCluster, string label)
+    {
+        var mode = MatterStateTranslator.FindModeOrdinalByLabel(snapshot, modeCluster, label);
+        return mode is null
+            ? null
+            : new ClusterInvoke(modeCluster, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}");
     }
 
     private static IReadOnlyList<ClusterInvoke> TranslateClimateInvokes(

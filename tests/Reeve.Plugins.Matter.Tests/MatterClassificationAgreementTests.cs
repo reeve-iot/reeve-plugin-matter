@@ -30,6 +30,9 @@ public sealed class MatterClassificationAgreementTests
         MatterClusterMapper.ClusterHepaFilterMonitoring,
         MatterClusterMapper.ClusterActivatedCarbonFilterMonitoring,
         MatterClusterMapper.ClusterAirQuality,
+        MatterClusterMapper.ClusterOperationalState,
+        MatterClusterMapper.ClusterLaundryWasherMode,
+        MatterClusterMapper.ClusterWaterHeaterMode,
     ];
 
     private static readonly uint[] DeviceTypes =
@@ -60,6 +63,11 @@ public sealed class MatterClassificationAgreementTests
         MatterClusterMapper.DeviceTypeDoorLock,
         MatterClusterMapper.DeviceTypeFan,
         MatterClusterMapper.DeviceTypeAirPurifier,
+        MatterClusterMapper.DeviceTypeLaundryWasher,
+        MatterClusterMapper.DeviceTypeLaundryDryer,
+        MatterClusterMapper.DeviceTypeDishwasher,
+        MatterClusterMapper.DeviceTypeMicrowaveOven,
+        MatterClusterMapper.DeviceTypeWaterHeater,
         MatterClusterMapper.DeviceTypeWaterValve,
         MatterClusterMapper.DeviceTypeContactSensor,
         MatterClusterMapper.DeviceTypeWaterLeakDetector,

@@ -100,6 +100,21 @@ public static class MatterClusterMapper
     public const uint ClusterRvcRunMode          = 0x0054;
     public const uint ClusterRvcCleanMode        = 0x0055;
     public const uint ClusterRvcOperationalState = 0x0061;
+    public const uint ClusterOperationalState    = 0x0060;
+    public const uint ClusterLaundryWasherMode   = 0x0051;
+    public const uint ClusterDishwasherMode      = 0x0059;
+    public const uint ClusterMicrowaveOvenMode   = 0x005E;
+    public const uint ClusterWaterHeaterMode     = 0x009E;
+    internal const string OperationalStateAttrPhaseList = "0";
+    internal const string OperationalStateAttrCurrentPhase = "1";
+    internal const string OperationalStateAttrCountdownTime = "2";
+    internal const string OperationalStateAttrOperationalState = "4";
+    internal const string OperationalStateAttrOperationalError = "5";
+    internal const uint OperationalStateCommandPause = 0x00;
+    internal const uint OperationalStateCommandStop = 0x01;
+    internal const uint OperationalStateCommandStart = 0x02;
+    internal const uint OperationalStateCommandResume = 0x03;
+    internal const uint ModeCommandChangeToMode = 0x00;
     public const uint ClusterServiceArea         = 0x0150;
 
     internal const string CameraAttrTwoWayTalkSupport      = "9";
@@ -236,6 +251,11 @@ public static class MatterClusterMapper
     public const uint DeviceTypeDimmablePlugInUnit   = 0x010B;
     public const uint DeviceTypeFan                  = 0x002B;
     public const uint DeviceTypeAirPurifier          = 0x002D;
+    public const uint DeviceTypeLaundryWasher        = 0x0073;
+    public const uint DeviceTypeLaundryDryer         = 0x007C;
+    public const uint DeviceTypeDishwasher           = 0x0075;
+    public const uint DeviceTypeMicrowaveOven        = 0x0079;
+    public const uint DeviceTypeWaterHeater          = 0x050F;
     public const uint DeviceTypeDoorLock             = 0x000A;
     public const uint DeviceTypeWindowCovering       = 0x0202;
     public const uint DeviceTypeClosure              = 0x0230;
@@ -278,11 +298,16 @@ public static class MatterClusterMapper
             [DeviceTypeDoorLock]              = DeviceClass.Lock,
             [DeviceTypeFan]                   = DeviceClass.Fan,
             [DeviceTypeAirPurifier]           = DeviceClass.AirPurifier,
+            [DeviceTypeLaundryWasher]         = DeviceClass.Appliance,
+            [DeviceTypeLaundryDryer]          = DeviceClass.Appliance,
+            [DeviceTypeDishwasher]            = DeviceClass.Appliance,
+            [DeviceTypeMicrowaveOven]         = DeviceClass.Appliance,
+            [DeviceTypeWaterHeater]           = DeviceClass.WaterHeater,
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
             [DeviceTypeChime]                 = DeviceClass.Chime,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet, Appliance, WaterHeater }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -426,6 +451,11 @@ public static class MatterClusterMapper
         ClusterRvcCleanMode,
         ClusterRvcOperationalState,
         ClusterServiceArea,
+        ClusterOperationalState,
+        ClusterLaundryWasherMode,
+        ClusterDishwasherMode,
+        ClusterMicrowaveOvenMode,
+        ClusterWaterHeaterMode,
     ];
 
     public static bool HasAnyAttribute(string? attrJson)
@@ -550,6 +580,11 @@ public static class MatterClusterMapper
         ClusterRvcCleanMode                         => true,
         ClusterRvcOperationalState                  => true,
         ClusterServiceArea                          => true,
+        ClusterOperationalState                     => true,
+        ClusterLaundryWasherMode                    => true,
+        ClusterDishwasherMode                       => true,
+        ClusterMicrowaveOvenMode                    => true,
+        ClusterWaterHeaterMode                      => true,
         _ => false,
     };
 
@@ -832,7 +867,7 @@ public static class MatterClusterMapper
         if (resolvedClass is { } declared)
         {
             return MapAsDeviceClass(declared, sourceId, friendlyName, clusterAttributeJsonByClusterId,
-                IsClosureDeviceType(primaryDeviceTypeId));
+                IsClosureDeviceType(primaryDeviceTypeId), primaryDeviceTypeId);
         }
 
         return Map(sourceId, friendlyName, clusterAttributeJsonByClusterId, primaryDeviceTypeId);
@@ -847,7 +882,7 @@ public static class MatterClusterMapper
         if (DeviceTypeTable.TryGetValue(deviceTypeId, out var declaredClass))
         {
             return MapAsDeviceClass(declaredClass, sourceId, friendlyName, clusterAttributeJsonByClusterId,
-                IsClosureDeviceType(deviceTypeId));
+                IsClosureDeviceType(deviceTypeId), deviceTypeId);
         }
 
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
@@ -1067,7 +1102,8 @@ public static class MatterClusterMapper
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
-        bool declaresClosureDeviceType = false)
+        bool declaresClosureDeviceType = false,
+        uint deviceTypeId = 0)
     {
         if (deviceClass == DeviceClass.Light)
             return MapAsLight(sourceId, friendlyName, clusterAttributeJsonByClusterId);
@@ -1097,6 +1133,8 @@ public static class MatterClusterMapper
             DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.AirPurifier => MapAsAirPurifier(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.Appliance => MapAsAppliance(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, deviceTypeId),
+            DeviceClass.WaterHeater => MapAsWaterHeater(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
@@ -1614,6 +1652,164 @@ public static class MatterClusterMapper
 
     private static DiscoveredEnumFeature? WindPresetFeature(JsonElement fan) =>
         MatterFanMembers.WindTokens(fan) is { Count: > 0 } tokens ? new DiscoveredEnumFeature("wind_setting", "Wind", true, tokens) : null;
+
+    internal static string? ApplianceClassToken(uint deviceTypeId) => deviceTypeId switch
+    {
+        DeviceTypeLaundryWasher => ApplianceDeviceClassTokens.LaundryWasher,
+        DeviceTypeLaundryDryer => ApplianceDeviceClassTokens.LaundryDryer,
+        DeviceTypeDishwasher => ApplianceDeviceClassTokens.Dishwasher,
+        DeviceTypeMicrowaveOven => ApplianceDeviceClassTokens.MicrowaveOven,
+        _ => null,
+    };
+
+    internal static uint? ApplianceModeCluster(uint deviceTypeId) => deviceTypeId switch
+    {
+        DeviceTypeLaundryWasher or DeviceTypeLaundryDryer => ClusterLaundryWasherMode,
+        DeviceTypeDishwasher => ClusterDishwasherMode,
+        DeviceTypeMicrowaveOven => ClusterMicrowaveOvenMode,
+        _ => null,
+    };
+
+    internal static readonly IReadOnlyList<uint> ApplianceModeClusters =
+        [ClusterLaundryWasherMode, ClusterDishwasherMode, ClusterMicrowaveOvenMode];
+
+    internal static readonly IReadOnlyList<(uint CommandId, string Verb)> ApplianceCommandVerbs =
+    [
+        (OperationalStateCommandStart, ApplianceCommandTokens.Start),
+        (OperationalStateCommandPause, ApplianceCommandTokens.Pause),
+        (OperationalStateCommandResume, ApplianceCommandTokens.Resume),
+        (OperationalStateCommandStop, ApplianceCommandTokens.Stop),
+    ];
+
+    internal static List<string> AcceptedApplianceVerbs(string? operationalStateJson) =>
+        ApplianceCommandVerbs
+            .Where(v => ClusterAcceptsCommand(operationalStateJson, v.CommandId))
+            .Select(v => v.Verb)
+            .ToList();
+
+    internal static bool AppliancePublishes(IReadOnlyDictionary<uint, string> clusters, uint deviceTypeId)
+    {
+        if (ApplianceClassToken(deviceTypeId) is null) return false;
+        var operationalJson = clusters.GetValueOrDefault(ClusterOperationalState);
+        var modeJson = ApplianceModeCluster(deviceTypeId) is { } modeCluster ? clusters.GetValueOrDefault(modeCluster) : null;
+        return clusters.ContainsKey(ClusterOnOff)
+            || ClusterExposesAttribute(operationalJson, OperationalStateAttrOperationalState)
+            || AcceptedApplianceVerbs(operationalJson).Count > 0
+            || MatterCleanModes.ReadLabels(modeJson).Count > 0;
+    }
+
+    internal static bool WaterHeaterPublishes(IReadOnlyDictionary<uint, string> clusters) =>
+        clusters.ContainsKey(ClusterOnOff)
+        || ClusterExposesAttribute(clusters.GetValueOrDefault(ClusterThermostat), ThermostatAttrSystemMode);
+
+    private static TypedDiscoveredDevice MapAsAppliance(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        List<DiscoveredUnmappedProperty> unmapped,
+        uint deviceTypeId)
+    {
+        var classToken = ApplianceClassToken(deviceTypeId);
+        var operationalJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterOperationalState);
+        var modeCluster = ApplianceModeCluster(deviceTypeId);
+        var modeJson = modeCluster is { } mc ? clusterAttributeJsonByClusterId.GetValueOrDefault(mc) : null;
+        var hasOnOff = clusterAttributeJsonByClusterId.ContainsKey(ClusterOnOff);
+
+        var modeOptions = MatterCleanModes.ReadLabels(modeJson);
+        DiscoveredEnumFeature? mode = modeOptions.Count > 0
+            ? new DiscoveredEnumFeature("mode", "Mode", ClusterAcceptsCommand(modeJson, ModeCommandChangeToMode),
+                [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }
+            : null;
+
+        var verbs = AcceptedApplianceVerbs(operationalJson);
+        var servesState = ClusterExposesAttribute(operationalJson, OperationalStateAttrOperationalState);
+        var servesPhase = ClusterExposesAttribute(operationalJson, OperationalStateAttrPhaseList)
+            && ClusterExposesAttribute(operationalJson, OperationalStateAttrCurrentPhase);
+
+        if (!AppliancePublishes(clusterAttributeJsonByClusterId, deviceTypeId) || classToken is null)
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+
+        return new DiscoveredApplianceDevice(sourceId, friendlyName, null,
+            DeviceClass: new DiscoveredEnumFeature("device_class", "Device Class", false, [classToken]),
+            OperationalState: servesState
+                ? new DiscoveredEnumFeature("operational_state", "Operational State", false, ApplianceOperationalStateTokens.All)
+                : null,
+            Command: verbs.Count == 0 ? null : new DiscoveredEnumFeature("command", "Command", true, verbs),
+            Mode: mode,
+            Phase: servesPhase ? new DiscoveredTextFeature("phase", "Phase", false) : null,
+            RemainingTime: ClusterExposesAttribute(operationalJson, OperationalStateAttrCountdownTime)
+                ? new DiscoveredNumericFeature("countdown_time", "Remaining Time", false, 0, null, 1, "s")
+                : null,
+            Error: ClusterExposesAttribute(operationalJson, OperationalStateAttrOperationalError)
+                ? new DiscoveredTextFeature("operational_error", "Error", false)
+                : null,
+            IsOn: hasOnOff ? new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true) : null,
+            UnmappedProperties: FilterUnmapped(unmapped));
+    }
+
+    private const string ThermostatAttrLocalTemperature = "0";
+    private const string ThermostatAttrAbsMinHeatSetpointLimit = "3";
+    private const string ThermostatAttrAbsMaxHeatSetpointLimit = "4";
+    private const string ThermostatAttrMinHeatSetpointLimit = "21";
+    private const string ThermostatAttrMaxHeatSetpointLimit = "22";
+    private const string ThermostatAttrSystemMode = "28";
+
+    private static TypedDiscoveredDevice MapAsWaterHeater(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        var thermostatJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterThermostat);
+        var hasOnOff = clusterAttributeJsonByClusterId.ContainsKey(ClusterOnOff);
+        if (!WaterHeaterPublishes(clusterAttributeJsonByClusterId))
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+
+        var isOn = hasOnOff
+            ? new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true)
+            : new DiscoveredToggleFeature("system_mode_heat", "Heating", true);
+
+        var current = ClusterExposesAttribute(thermostatJson, ThermostatAttrLocalTemperature)
+            ? new DiscoveredNumericFeature("local_temperature", "Current Temperature", false, null, null, 0.01, "°C")
+            : null;
+
+        DiscoveredNumericFeature? target = null;
+        if (ClusterExposesAttribute(thermostatJson, ThermostatAttrOccupiedHeatingSetpoint))
+        {
+            var (min, max) = HeatSetpointRange(thermostatJson);
+            target = new DiscoveredNumericFeature("occupied_heating_setpoint", "Target Temperature", true, min, max, 0.1, "°C");
+        }
+
+        var modeJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterWaterHeaterMode);
+        var modeOptions = MatterCleanModes.ReadLabels(modeJson);
+        DiscoveredEnumFeature? mode = modeOptions.Count > 0
+            ? new DiscoveredEnumFeature("water_heater_mode", "Mode", ClusterAcceptsCommand(modeJson, ModeCommandChangeToMode),
+                [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }
+            : null;
+
+        return new DiscoveredWaterHeaterDevice(sourceId, friendlyName, null, isOn, current, target, mode,
+            AwayMode: null, UnmappedProperties: FilterUnmapped(unmapped));
+    }
+
+    private static (double? Min, double? Max) HeatSetpointRange(string? thermostatJson)
+    {
+        var min = ReadCentiDegrees(thermostatJson, ThermostatAttrMinHeatSetpointLimit)
+            ?? ReadCentiDegrees(thermostatJson, ThermostatAttrAbsMinHeatSetpointLimit);
+        var max = ReadCentiDegrees(thermostatJson, ThermostatAttrMaxHeatSetpointLimit)
+            ?? ReadCentiDegrees(thermostatJson, ThermostatAttrAbsMaxHeatSetpointLimit);
+        return min is { } lo && max is { } hi && lo < hi ? (lo, hi) : (null, null);
+    }
+
+    private static double? ReadCentiDegrees(string? clusterJson, string attrKey)
+    {
+        var root = MatterJson.Root(clusterJson);
+        return root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty(attrKey, out var element)
+            && element.ValueKind == JsonValueKind.Number
+            && element.TryGetDouble(out var centi)
+                ? centi / 100.0
+                : null;
+    }
 
     private static DiscoveredNumericFeature? FilterLife(string? clusterJson, string key, string label) =>
         ClusterExposesAttribute(clusterJson, FilterMonitoringAttrCondition)
