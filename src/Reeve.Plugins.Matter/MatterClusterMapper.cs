@@ -1670,10 +1670,13 @@ public static class MatterClusterMapper
         _ => null,
     };
 
-    private static readonly IReadOnlySet<uint> ApplianceAndWaterHeaterClusters = new HashSet<uint>
-    {
-        ClusterOperationalState, ClusterLaundryWasherMode, ClusterDishwasherMode, ClusterMicrowaveOvenMode, ClusterWaterHeaterMode,
-    };
+    private static readonly IReadOnlySet<uint> ApplianceAndWaterHeaterClusters =
+        new uint[] { DeviceTypeLaundryWasher, DeviceTypeLaundryDryer, DeviceTypeDishwasher, DeviceTypeMicrowaveOven }
+            .Select(ApplianceModeCluster)
+            .OfType<uint>()
+            .Append(ClusterOperationalState)
+            .Append(ClusterWaterHeaterMode)
+            .ToHashSet();
 
     internal static IReadOnlyList<uint> ClustersUsedBy(IEnumerable<uint> clusters, IReadOnlyCollection<uint> deviceTypeIds)
     {

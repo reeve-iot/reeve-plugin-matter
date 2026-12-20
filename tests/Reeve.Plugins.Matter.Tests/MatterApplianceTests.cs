@@ -248,6 +248,19 @@ public sealed class MatterApplianceTests
     }
 
     [Fact]
+    public void A_vacuums_clusters_are_still_read()
+    {
+        uint[] clusters =
+        [
+            MatterClusterMapper.ClusterRvcRunMode, MatterClusterMapper.ClusterRvcCleanMode,
+            MatterClusterMapper.ClusterRvcOperationalState, MatterClusterMapper.ClusterServiceArea, OnOff,
+        ];
+
+        MatterClusterMapper.ClustersUsedBy(clusters, [MatterClusterMapper.DeviceTypeRoboticVacuumCleaner])
+            .Should().Equal(clusters);
+    }
+
+    [Fact]
     public void A_null_phase_list_declares_no_phase()
     {
         Discover(Appliance((OperationalState, """{"0":null,"1":null,"4":0}"""))).Phase.Should().BeNull();
