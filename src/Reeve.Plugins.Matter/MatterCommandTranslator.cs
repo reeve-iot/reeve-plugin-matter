@@ -132,10 +132,10 @@ public static class MatterCommandTranslator
                 TranslateClimate(command, writes, deviceSnapshot);
                 break;
             case DeviceType.Fan:
-                TranslateFan(command, writes, "fan", null, deviceSnapshot);
+                TranslateFan(command, writes, "fan", deviceSnapshot, followsOnOff: false);
                 break;
             case DeviceType.AirPurifier:
-                TranslateFan(command, writes, "airpurifier", deviceSnapshot, deviceSnapshot);
+                TranslateFan(command, writes, "airpurifier", deviceSnapshot, followsOnOff: true);
                 break;
             case DeviceType.Valve:
                 TranslateValve(command, writes);
@@ -766,17 +766,17 @@ public static class MatterCommandTranslator
     }
 
     private static JsonElement ClusterRoot(IReadOnlyDictionary<uint, string>? snapshot, uint clusterId) =>
-        snapshot is not null && snapshot.TryGetValue(clusterId, out var json) ? MatterFanMembers.Root(json) : default;
+        snapshot is not null && snapshot.TryGetValue(clusterId, out var json) ? MatterJson.Root(json) : default;
 
     private static void TranslateFan(
         DeviceCommand command, List<ClusterWrite> writes, string root, IReadOnlyDictionary<uint, string>? snapshot,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        bool followsOnOff)
     {
-        TranslateFanMembers(command, writes, root, deviceSnapshot);
+        TranslateFanMembers(command, writes, root, snapshot);
 
         if (TryGetBool(command, $"{root}.isOn", out var isOn))
         {
-            writes.Add(snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+            writes.Add(followsOnOff && snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
                 ? new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn))
                 : new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(isOn ? (byte)4 : (byte)0)));
         }

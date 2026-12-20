@@ -52,7 +52,6 @@ public sealed class MatterClassificationAgreementTests
         MatterClusterMapper.DeviceTypeMountedOnOffControl,
         MatterClusterMapper.DeviceTypeMountedDimmableLoadControl,
         MatterClusterMapper.DeviceTypeThermostat,
-        MatterClusterMapper.DeviceTypeHeatPump,
         MatterClusterMapper.DeviceTypeRoomAirConditioner,
         MatterClusterMapper.DeviceTypeSmokeCoAlarm,
         MatterClusterMapper.DeviceTypeWindowCovering,

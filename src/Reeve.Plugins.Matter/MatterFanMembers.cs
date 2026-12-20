@@ -15,20 +15,6 @@ internal static class MatterFanMembers
 
     private static readonly (int Bit, string Token)[] WindBits = [(0b01, "sleep_wind"), (0b10, "natural_wind")];
 
-    public static JsonElement Root(string? clusterJson)
-    {
-        if (string.IsNullOrEmpty(clusterJson)) return default;
-        try
-        {
-            using var doc = JsonDocument.Parse(clusterJson);
-            return doc.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return default;
-        }
-    }
-
     public static bool ServesRocking(JsonElement fan) => RockSupport(fan) != 0;
 
     public static IReadOnlyList<string> WindTokens(JsonElement fan)

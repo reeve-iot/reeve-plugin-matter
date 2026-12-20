@@ -226,7 +226,6 @@ public static class MatterClusterMapper
     internal const uint ColorControlFeatureMapCT = 0x10;
 
     public const uint DeviceTypeThermostat = 0x0301;
-    public const uint DeviceTypeHeatPump = 0x0309;
     public const uint DeviceTypeRoomAirConditioner = 0x0072;
 
     public const uint DeviceTypeOnOffLight           = 0x0100;
@@ -271,7 +270,6 @@ public static class MatterClusterMapper
             [DeviceTypeMountedOnOffControl]   = DeviceClass.Switch,
             [DeviceTypeMountedDimmableLoadControl] = DeviceClass.Switch,
             [DeviceTypeThermostat]            = DeviceClass.Climate,
-            [DeviceTypeHeatPump]              = DeviceClass.Climate,
             [DeviceTypeRoomAirConditioner]    = DeviceClass.Climate,
             [DeviceTypeSmokeCoAlarm]          = DeviceClass.SmokeCoAlarm,
             [DeviceTypeWindowCovering]        = DeviceClass.Cover,
@@ -1273,11 +1271,14 @@ public static class MatterClusterMapper
         var currentTemp = new DiscoveredNumericFeature("local_temperature", "Current Temperature", false, null, null, 0.01, "°C");
         var targetTemp = new DiscoveredNumericFeature("occupied_heating_setpoint", "Target Temperature", true, null, null, 0.1, "°C");
 
+        var fanFeature = ClimateFanModeFeature(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterFanControl));
+
         if (!clusterIds.Contains(ClusterThermostat))
         {
             return new DiscoveredClimateDevice(sourceId, friendlyName, null,
                 currentTemp, targetTemp,
                 new DiscoveredEnumFeature("system_mode", "System Mode", true, NarrowClimateSystemModes(null, clusterIds)),
+                FanMode: fanFeature,
                 HeatingSetpoint: null,
                 CoolingSetpoint: null,
                 UnmappedProperties: FilterUnmapped(unmapped, ClusterThermostat, ClusterThermostatUserInterfaceConfiguration, ClusterRelativeHumidityMeasurement),
@@ -1313,30 +1314,24 @@ public static class MatterClusterMapper
             childLock = new DiscoveredEnumFeature("keypad_lockout", "Child Lock", true, ChildLockTokens.All);
         }
 
-        var thermostat = MatterFanMembers.Root(thermostatJson);
-        var fan = MatterFanMembers.Root(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterFanControl));
+        var thermostat = MatterJson.Root(thermostatJson);
 
         DiscoveredEnumFeature? runningState = MatterThermostatMembers.ServesRunningState(thermostat)
             ? new DiscoveredEnumFeature("thermostat_running_state", "Running State", false, MatterThermostatMembers.RunningStateTokens)
             : null;
 
-        var presets = MatterThermostatMembers.Presets(thermostat);
-        DiscoveredEnumFeature? preset = presets.Count > 0
+        var offeredPresets = MatterThermostatMembers.OfferedPresets(thermostat);
+        DiscoveredEnumFeature? preset = offeredPresets.Count > 0
             ? new DiscoveredEnumFeature("active_preset", "Preset",
                 ClusterAcceptsCommand(thermostatJson, MatterThermostatMembers.CommandSetActivePreset),
-                presets.Select(known => known.Token).ToList())
-            : null;
-
-        var fanModes = MatterThermostatMembers.FanModeTokens(fan);
-        DiscoveredEnumFeature? climateFanMode = fanModes.Count > 0
-            ? new DiscoveredEnumFeature("climate_fan_mode", "Fan Mode", true, fanModes)
+                offeredPresets)
             : null;
 
         return new DiscoveredClimateDevice(sourceId, friendlyName, null,
             currentTemp, targetTemp, mode,
             RunningState: runningState,
             Preset: preset,
-            FanMode: climateFanMode,
+            FanMode: fanFeature,
             ChildLock: childLock,
             HeatingSetpoint: heatingSetpoint,
             CoolingSetpoint: coolingSetpoint,
@@ -1538,7 +1533,7 @@ public static class MatterClusterMapper
                 [FanDirectionTokens.Forward, FanDirectionTokens.Reverse]);
         }
 
-        var fan = MatterFanMembers.Root(fanJson);
+        var fan = MatterJson.Root(fanJson);
         return new DiscoveredFanDevice(sourceId, friendlyName, null, state, fanMode,
             Oscillating: OscillatingFeature(fan),
             PresetMode: WindPresetFeature(fan),
@@ -1585,7 +1580,7 @@ public static class MatterClusterMapper
         if (ClusterAcceptsCommand(hepaJson, FilterMonitoringCommandResetCondition)) verbs.Add(AirPurifierCommandTokens.ResetHepaFilter);
         if (ClusterAcceptsCommand(carbonJson, FilterMonitoringCommandResetCondition)) verbs.Add(AirPurifierCommandTokens.ResetCarbonFilter);
 
-        var fan = MatterFanMembers.Root(fanJson);
+        var fan = MatterJson.Root(fanJson);
         return new DiscoveredAirPurifierDevice(sourceId, friendlyName, null, state,
             FanMode: fanMode,
             Oscillating: OscillatingFeature(fan),
@@ -1608,6 +1603,11 @@ public static class MatterClusterMapper
             Command: verbs.Count == 0 ? null : new DiscoveredEnumFeature("command", "Command", true, verbs),
             UnmappedProperties: FilterUnmapped(unmapped));
     }
+
+    private static DiscoveredEnumFeature? ClimateFanModeFeature(string? fanClusterJson) =>
+        MatterThermostatMembers.FanModeTokens(MatterJson.Root(fanClusterJson)) is { Count: > 0 } tokens
+            ? new DiscoveredEnumFeature("climate_fan_mode", "Fan Mode", true, tokens)
+            : null;
 
     private static DiscoveredToggleFeature? OscillatingFeature(JsonElement fan) =>
         MatterFanMembers.ServesRocking(fan) ? new DiscoveredToggleFeature("rock_setting", "Oscillating", true) : null;

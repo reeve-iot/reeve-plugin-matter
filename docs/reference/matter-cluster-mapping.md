@@ -14,7 +14,7 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Outlet, not a light; see "Outlet" below |
 | GenericSwitch | `0x000F` | Scene controller |
 | Pump / MountedOnOffControl / MountedDimmableLoadControl | `0x0303`,`0x010F`,`0x0110` | Switch, not a light, even with LevelControl |
-| Thermostat / HeatPump / RoomAirConditioner | `0x0301`,`0x0309`,`0x0072` | Climate, even when the cluster read timed out |
+| Thermostat / RoomAirConditioner | `0x0301`,`0x0072` | Climate, even when the cluster read timed out |
 | SmokeCoAlarm | `0x0076` | Smoke/CO detector, even when the cluster read timed out |
 | WindowCovering | `0x0202` | Cover |
 | Closure / Closure Panel | `0x0230`,`0x0231` | Cover; see "Closure `0x0104` and Closure Dimension `0x0105`" |
@@ -127,12 +127,12 @@ A Thermostat serves further members; each is declared only when the device serve
 | Member | Source | Tokens |
 |---|---|---|
 | `climate.runningState` | `ThermostatRunningState` `0x0029`, a relay bitmap | `heat` for Heat (bit 0) or HeatStage2 (bit 3), `cool` for Cool (bit 1) or CoolStage2 (bit 4), `fan` for Fan (bit 2), FanStage2 (bit 5) or FanStage3 (bit 6), else `idle` |
-| `climate.preset` | `Presets` `0x0050` and `ActivePresetHandle` `0x004E`, with the Presets feature (FeatureMap bit 8) | see the table below |
+| `climate.preset` | `PresetTypes` `0x0048`, `Presets` `0x0050` and `ActivePresetHandle` `0x004E`, with the Presets feature (FeatureMap bit 8) | see the table below |
 | `climate.fanMode` | `FanMode` `0x0000` of FanControl `0x0202` on the same endpoint, offered by its `FanModeSequence` | `low`, `medium`, `high`, `auto` |
 
 The running state is read in the order heat, cool, fan, idle, so a fan that runs while the unit heats reads `heat`. Spec bits that have no running-state token are not shown, and `drying`, `defrosting` and `preheating` are never produced.
 
-A preset is offered when its `PresetScenario` means the same as a catalog token. The first preset of a scenario is the one offered.
+The tokens offered are those of the scenarios the device lists in `PresetTypes`, which the device fixes, so editing the `Presets` list does not change them.
 
 | `PresetScenarioEnum` | Token |
 |---|---|
@@ -141,7 +141,7 @@ A preset is offered when its `PresetScenario` means the same as a catalog token.
 | Sleep `3` | `sleep` |
 | Wake `4`, Vacation `5`, GoingToSleep `6`, UserDefined `254` | not offered |
 
-`ActivePresetHandle` reads as the token of the preset with that handle, and empty when no preset is active or its scenario is not offered. Choosing a preset sends `SetActivePresetRequest 0x06` with that preset's handle; the preset is declared read-only when the cluster's AcceptedCommandList does not name the command. The tokens `comfort`, `eco`, `boost`, `manual` and `activity` have no Matter scenario and are never offered.
+`ActivePresetHandle` reads as the token of the scenario of the preset with that handle, and empty when no preset is active or its scenario has no token. Choosing a preset sends `SetActivePresetRequest 0x06` with the handle of the first preset of that scenario in the device's `Presets` list, and sends nothing when the list holds none; the preset is declared read-only when the cluster's AcceptedCommandList does not name the command. The tokens `comfort`, `eco`, `boost`, `manual` and `activity` have no Matter scenario and are never offered.
 
 The fan mode sequences offer `low`, `medium`, `high` for `OffLowMedHigh`, `low`, `high` for `OffLowHigh`, `low`, `medium`, `high`, `auto` for `OffLowMedHighAuto`, `low`, `high`, `auto` for `OffLowHighAuto`, `high`, `auto` for `OffHighAuto` and `high` for `OffHigh`. `FanMode` reads `1` low, `2` medium, `3` high, `4` high, `5` auto, and Off (0) and Smart (6) read empty. A token the sequence does not offer is not sent. `climate.targetHumidity` is never filled, because Thermostat has no humidity setpoint.
 
@@ -404,5 +404,5 @@ The same key consults different clusters depending on the verb: `start` resolves
 - `AirQualityIndex`. Matter's AirQuality cluster (`0x005B`) is a categorical enum (ordinals 1–6), and the canonical slot is a 0 to 500 US-AQI numeric scale that other producers fill. On a Sensor the enum is surfaced as the raw property `matter_air_quality_enum` instead; an Air purifier has the typed `airQuality` for it.
 - `Noise`, `UvIndex`, `PresenceDetected`, `VibrationDetected` and `TamperDetected`. No cluster in the mapping table feeds them, so they stay unfilled.
 - Valve `state` as a reading. `valve.state` is a command in the catalog, and Matter's `Transitioning` does not say whether the valve is opening or closing, so no motion is reported. `IsOpen` is derived directly.
-- Thermostat `Occupancy` `0x0002`. Climate has no occupancy member, and a device is one endpoint, so the reading is not shown on any device.
+- Thermostat `Occupancy` `0x0002`. Climate has no occupancy member, and the Sensor device that would carry it would need the source id of the thermostat endpoint, which the Climate device already has. The reading is not shown on any device.
 - Fan `SpeedSetting` and the `Step` command.

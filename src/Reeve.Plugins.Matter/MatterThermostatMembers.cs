@@ -8,6 +8,8 @@ internal static class MatterThermostatMembers
     public const string AttrRunningState = "41";
     public const string AttrActivePresetHandle = "78";
     public const string AttrPresets = "80";
+    public const string AttrPresetTypes = "72";
+    private const string PresetTypeScenarioField = "0";
     public const string AttrFeatureMap = "65532";
     public const uint CommandSetActivePreset = 0x06;
     public const string PresetHandleField = "0";
@@ -77,36 +79,54 @@ internal static class MatterThermostatMembers
         return ClimateRunningStateTokens.Idle;
     }
 
-    public static IReadOnlyList<(string Handle, string Token)> Presets(JsonElement thermostat)
+    public static IReadOnlyList<string> OfferedPresets(JsonElement thermostat)
     {
-        var presets = new List<(string Handle, string Token)>();
+        var tokens = new List<string>();
         if (!ServesPresets(thermostat)
-            || !thermostat.TryGetProperty(AttrPresets, out var list)
-            || list.ValueKind != JsonValueKind.Array) return presets;
-        foreach (var entry in list.EnumerateArray())
+            || !thermostat.TryGetProperty(AttrPresetTypes, out var types)
+            || types.ValueKind != JsonValueKind.Array) return tokens;
+        foreach (var type in types.EnumerateArray())
         {
-            if (entry.ValueKind != JsonValueKind.Object
-                || !entry.TryGetProperty(PresetHandleField, out var handle) || handle.ValueKind != JsonValueKind.String
-                || !entry.TryGetProperty(PresetScenarioField, out var scenario) || !scenario.TryGetInt32(out var scenarioId)
-                || !PresetTokenOfScenario.TryGetValue(scenarioId, out var token)
-                || presets.Any(known => known.Token == token)) continue;
-            presets.Add((handle.GetString()!, token));
+            if (ScenarioToken(type, PresetTypeScenarioField) is { } token && !tokens.Contains(token)) tokens.Add(token);
         }
 
-        return presets;
+        return tokens;
     }
 
     public static string? ActivePreset(JsonElement thermostat) =>
-        thermostat.ValueKind == JsonValueKind.Object
+        ServesPresets(thermostat)
         && thermostat.TryGetProperty(AttrActivePresetHandle, out var active)
         && active.ValueKind == JsonValueKind.String
-            ? Presets(thermostat).Where(preset => string.Equals(preset.Handle, active.GetString(), StringComparison.OrdinalIgnoreCase))
-                .Select(preset => preset.Token).FirstOrDefault()
+            ? PresetEntries(thermostat)
+                .Where(entry => string.Equals(entry.Handle, active.GetString(), StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.Token).FirstOrDefault()
             : null;
 
     public static string? PresetHandleFor(JsonElement thermostat, string token) =>
-        Presets(thermostat).Where(preset => string.Equals(preset.Token, token.Trim(), StringComparison.OrdinalIgnoreCase))
-            .Select(preset => preset.Handle).FirstOrDefault();
+        OfferedPresets(thermostat).Contains(token.Trim(), StringComparer.OrdinalIgnoreCase)
+            ? PresetEntries(thermostat)
+                .Where(entry => string.Equals(entry.Token, token.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.Handle).FirstOrDefault()
+            : null;
+
+    private static IEnumerable<(string Handle, string? Token)> PresetEntries(JsonElement thermostat)
+    {
+        if (!thermostat.TryGetProperty(AttrPresets, out var list) || list.ValueKind != JsonValueKind.Array) yield break;
+        foreach (var entry in list.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty(PresetHandleField, out var handle) && handle.ValueKind == JsonValueKind.String)
+                yield return (handle.GetString()!, ScenarioToken(entry, PresetScenarioField));
+        }
+    }
+
+    private static string? ScenarioToken(JsonElement entry, string scenarioField) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(scenarioField, out var scenario)
+        && scenario.TryGetInt32(out var scenarioId)
+        && PresetTokenOfScenario.TryGetValue(scenarioId, out var token)
+            ? token
+            : null;
 
     public static IReadOnlyList<string> FanModeTokens(JsonElement fan) =>
         Has(fan, AttrFanMode) && Number(fan, AttrFanModeSequence) is { } sequence

@@ -17,11 +17,13 @@ public sealed class MatterClimateFanValveMembersTests
     private const string PresetList =
         """[{"0":"0a","1":1,"2":"Home","5":true},{"0":"0b","1":2,"2":"Away","5":true},{"0":"0c","1":3,"2":"Night","5":false},{"0":"0d","1":4,"2":"Wake","5":false},{"0":"0e","1":254,"2":"Mine","5":false}]""";
 
+    private const string PresetTypes = """[{"0":1,"1":2},{"0":2,"1":1},{"0":3,"1":1},{"0":4,"1":1},{"0":254,"1":1}]""";
+
     private static string ThermostatJson(string extra = "") =>
         "{\"0\":2100,\"28\":4,\"65532\":3" + (extra.Length == 0 ? "" : "," + extra) + "}";
 
     private static string PresetThermostat(string active = "null", string accepted = "[0,6]") =>
-        "{\"0\":2100,\"28\":4,\"65532\":" + (3 + 256) + ",\"78\":" + active + ",\"80\":" + PresetList + ",\"65529\":" + accepted + "}";
+        "{\"0\":2100,\"28\":4,\"65532\":" + (3 + 256) + ",\"72\":" + PresetTypes + ",\"78\":" + active + ",\"80\":" + PresetList + ",\"65529\":" + accepted + "}";
 
     private static string FanJson(string sequence, string mode = "0") => "{\"0\":" + mode + ",\"1\":" + sequence + ",\"2\":0,\"3\":0}";
 
@@ -36,15 +38,25 @@ public sealed class MatterClimateFanValveMembersTests
 
     private static DeviceCommand Climate(DeviceCommandValue value) => new(DeviceType.Climate, [value]);
 
-    [Theory]
-    [InlineData(MatterClusterMapper.DeviceTypeHeatPump)]
-    [InlineData(MatterClusterMapper.DeviceTypeRoomAirConditioner)]
-    public void A_heat_pump_and_a_room_air_conditioner_are_climate_devices(uint type)
+    [Fact]
+    public void A_room_air_conditioner_is_a_climate_device()
     {
         var clusters = Clusters((Thermostat, ThermostatJson()));
 
-        DiscoverClimate(clusters, type).Should().NotBeNull();
-        ClimateState(clusters, type).Should().NotBeNull();
+        DiscoverClimate(clusters, MatterClusterMapper.DeviceTypeRoomAirConditioner).Should().NotBeNull();
+        ClimateState(clusters, MatterClusterMapper.DeviceTypeRoomAirConditioner).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(new uint[] { 0x0309, 0x0510 })]
+    [InlineData(new uint[] { 0x0510, 0x0309 })]
+    public void A_heat_pump_endpoint_that_carries_its_electrical_sensor_stays_a_sensor(uint[] types)
+    {
+        var clusters = Clusters(
+            (MatterClusterMapper.ClusterElectricalPowerMeasurement, """{"0":2,"1":1,"2":[],"4":230000,"5":1000,"8":230000}"""),
+            (MatterClusterMapper.ClusterElectricalEnergyMeasurement, """{"0":{"0":1000},"1":{"0":5000}}"""));
+
+        MatterClusterMapper.Map(SourceId, "HP", clusters, types).Should().BeOfType<DiscoveredSensorDevice>();
     }
 
     [Theory]
@@ -103,7 +115,7 @@ public sealed class MatterClimateFanValveMembersTests
     [Fact]
     public void A_thermostat_without_the_presets_feature_declares_no_preset_even_when_it_serves_a_list()
     {
-        var json = "{\"0\":2100,\"28\":4,\"65532\":3,\"78\":\"0a\",\"80\":" + PresetList + "}";
+        var json = "{\"0\":2100,\"28\":4,\"65532\":3,\"72\":" + PresetTypes + ",\"78\":\"0a\",\"80\":" + PresetList + "}";
         var clusters = Clusters((Thermostat, json));
 
         DiscoverClimate(clusters).Preset.Should().BeNull();
@@ -201,6 +213,67 @@ public sealed class MatterClimateFanValveMembersTests
         var clusters = Clusters((Thermostat, ThermostatJson()), (FanControl, FanJson("0")));
 
         MatterCommandTranslator.Translate(Climate(DeviceCommandValue.Enum("climate.fanMode", token)), clusters).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_presets_offered_are_the_scenarios_the_device_supports_whatever_its_editable_list_holds()
+    {
+        var emptied = "{\"0\":2100,\"28\":4,\"65532\":259,\"72\":" + PresetTypes + ",\"78\":null,\"80\":[]}";
+
+        DiscoverClimate(Clusters((Thermostat, emptied))).Preset!.AllowedValues
+            .Should().Equal(ClimatePresetTokens.Home, ClimatePresetTokens.Away, ClimatePresetTokens.Sleep);
+    }
+
+    [Fact]
+    public void The_active_preset_reads_as_its_own_scenario_even_when_it_is_not_the_first_of_that_scenario()
+    {
+        var presets = """[{"0":"0a","1":1,"2":"Home","5":true},{"0":"0f","1":1,"2":"Home evening","5":false}]""";
+        var json = "{\"0\":2100,\"28\":4,\"65532\":259,\"72\":" + PresetTypes + ",\"78\":\"0f\",\"80\":" + presets + ",\"65529\":[0,6]}";
+
+        ClimateState(Clusters((Thermostat, json))).Preset.Should().Be(ClimatePresetTokens.Home);
+    }
+
+    [Fact]
+    public void A_scenario_with_several_presets_is_set_through_the_first_one_the_device_lists()
+    {
+        var presets = """[{"0":"0f","1":1},{"0":"0a","1":1}]""";
+        var json = "{\"0\":2100,\"28\":4,\"65532\":259,\"72\":" + PresetTypes + ",\"80\":" + presets + "}";
+
+        MatterCommandTranslator.TranslateInvokes(
+            Climate(DeviceCommandValue.Enum("climate.preset", ClimatePresetTokens.Home)), Clusters((Thermostat, json)))
+            .Should().ContainSingle().Which.CommandJson.Should().Be("{\"0\":\"0f\"}");
+    }
+
+    [Fact]
+    public void A_supported_scenario_with_no_preset_in_the_list_is_not_sent()
+    {
+        var json = "{\"0\":2100,\"28\":4,\"65532\":259,\"72\":" + PresetTypes + ",\"80\":[]}";
+
+        MatterCommandTranslator.TranslateInvokes(
+            Climate(DeviceCommandValue.Enum("climate.preset", ClimatePresetTokens.Home)), Clusters((Thermostat, json)))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_thermostat_whose_own_read_failed_declares_the_fan_mode_that_state_fills()
+    {
+        var clusters = Clusters((FanControl, FanJson("2", "3")));
+
+        var discovered = MatterClusterMapper.Map(SourceId, "T", clusters, [MatterClusterMapper.DeviceTypeThermostat])
+            .Should().BeOfType<DiscoveredClimateDevice>().Subject;
+
+        discovered.FanMode!.AllowedValues.Should().Equal("low", "medium", "high", "auto");
+        ClimateState(clusters).FanMode.Should().Be(ClimateFanModeTokens.High);
+    }
+
+    [Fact]
+    public void A_thermostat_whose_own_read_failed_and_has_no_fan_declares_and_reports_no_fan_mode()
+    {
+        var clusters = Clusters((MatterClusterMapper.ClusterRelativeHumidityMeasurement, """{"0":4000}"""));
+
+        MatterClusterMapper.Map(SourceId, "T", clusters, [MatterClusterMapper.DeviceTypeThermostat])
+            .Should().BeOfType<DiscoveredClimateDevice>().Which.FanMode.Should().BeNull();
+        ClimateState(clusters).FanMode.Should().BeNull();
     }
 
     [Fact]
@@ -353,9 +426,9 @@ public sealed class MatterClimateFanValveMembersTests
     }
 
     [Theory]
-    [InlineData(ValveStateTokens.Opening, "1")]
-    [InlineData(ValveStateTokens.Closing, "0")]
-    public void Commanding_a_valve_motion_targets_open_or_closed(string token, string target)
+    [InlineData(ValveStateTokens.Opening, "1", 0x00u)]
+    [InlineData(ValveStateTokens.Closing, "0", 0x01u)]
+    public void Commanding_a_valve_motion_sends_open_or_close(string token, string target, uint command)
     {
         var write = MatterCommandTranslator.Translate(
             new DeviceCommand(DeviceType.Valve, [DeviceCommandValue.Enum("valve.state", token)]))
@@ -363,6 +436,9 @@ public sealed class MatterClimateFanValveMembersTests
 
         write.ClusterId.Should().Be(Valve);
         write.ValueJson.Should().Be(target);
+        MatterWriteCommandMapping.TryMap(write.ClusterId, write.AttributeId, write.ValueJson, out var commandId, out _)
+            .Should().BeTrue();
+        commandId.Should().Be(command);
     }
 
     [Fact]
