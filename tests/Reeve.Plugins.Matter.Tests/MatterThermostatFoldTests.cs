@@ -3,7 +3,6 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter;
 using Xunit;
-using Fold = Reeve.Plugins.Matter.MatterMeasurementFold;
 
 namespace Reeve.Plugins.Matter.Tests;
 
@@ -18,67 +17,6 @@ public sealed class MatterThermostatFoldTests
     private const uint Identify = 0x0003;
     private const uint AggregatorType = 14;
     private const ulong NodeId = 900UL;
-
-    private static Fold.Endpoint Hot(ushort ep, bool humidity = false) => new(ep, Fold.Role.Thermostat, humidity);
-    private static Fold.Endpoint Sensor(ushort ep, bool humidity) => new(ep, Fold.Role.Measurement, humidity);
-
-    [Fact]
-    public void AThermostatBesideOneHumidityEndpoint_Folds_AndTakesTheTemperatureOnlyEndpointsAlong()
-    {
-        var fold = Fold.Decide(false, [Hot(1), Sensor(2, humidity: true), Sensor(3, humidity: false)]);
-
-        fold.Should().NotBeNull();
-        (fold!.Anchor, fold.HumidityEndpoint).Should().Be(((ushort)1, (ushort)2));
-        fold.Members.Should().Equal((ushort)2, (ushort)3);
-    }
-
-    [Fact]
-    public void TheDecisionDoesNotDependOnTheOrderTheEndpointsWereRead()
-    {
-        var one = Fold.Decide(false, [Hot(1), Sensor(2, true), Sensor(3, false)]);
-        var other = Fold.Decide(false, [Sensor(3, false), Sensor(2, true), Hot(1)]);
-
-        other.Should().BeEquivalentTo(one);
-    }
-
-    [Fact]
-    public void ABridgeNeverFolds()
-        => Fold.Decide(bridgeSeen: true, [Hot(1), Sensor(2, true)]).Should().BeNull();
-
-    [Fact]
-    public void TwoThermostats_AreNotFolded_BecauseTheMeasurementHasNoOwner()
-        => Fold.Decide(false, [Hot(1), Hot(2), Sensor(3, true)]).Should().BeNull();
-
-    [Fact]
-    public void ANodeWithoutAThermostat_IsLeftAlone()
-        => Fold.Decide(false, [Sensor(1, true), Sensor(2, false)]).Should().BeNull();
-
-    [Fact]
-    public void AThermostatThatAlreadyCarriesHumidity_IsNotGivenASecondSource()
-        => Fold.Decide(false, [Hot(1, humidity: true), Sensor(2, true)]).Should().BeNull();
-
-    [Fact]
-    public void WithNoHumidityEndpointOrTwoOfThem_TheCapabilityHasNoUnambiguousSource()
-    {
-        Fold.Decide(false, [Hot(1), Sensor(2, false)]).Should().BeNull();
-        Fold.Decide(false, [Hot(1), Sensor(2, true), Sensor(3, true)]).Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData(new[] { Humidity }, true)]
-    [InlineData(new[] { Humidity, Temperature }, true)]
-    [InlineData(new[] { Humidity, OnOff }, false)]
-    [InlineData(new uint[0], false)]
-    public void AnEndpointIsAMeasurementOnlyWhenNothingElseMakesItADevice(uint[] functional, bool isMeasurement)
-        => (Fold.Classify(false, false, false, functional) == Fold.Role.Measurement).Should().Be(isMeasurement);
-
-    [Fact]
-    public void ABridgedOrVendorBoundEndpoint_IsNeverAMeasurementComponent()
-    {
-        Fold.Classify(false, bridged: true, false, [Humidity]).Should().Be(Fold.Role.Other);
-        Fold.Classify(false, false, hasManufacturerClusters: true, [Humidity]).Should().Be(Fold.Role.Other);
-        Fold.Classify(mapsToClimate: true, bridged: true, false, [Thermostat]).Should().Be(Fold.Role.Other);
-    }
 
     private static void Parts(MatterStateHarness h, params ushort[] endpoints) =>
         h.Adapter.SetClusterForEndpoint(0, Descriptor,
@@ -162,7 +100,7 @@ public sealed class MatterThermostatFoldTests
     }
 
     [Fact]
-    public async Task TwoThermostatsOnOneNode_StayAsTheyAre()
+    public async Task TwoThermostatsOnOneNode_GiveTheHumidityToTheFirst()
     {
         var h = MatterStateHarness.Create();
         Parts(h, 1, 2, 3);
@@ -175,10 +113,10 @@ public sealed class MatterThermostatFoldTests
         h.Sink.Discovered.Select(d => (d.SourceId, d.GetType())).Should().BeEquivalentTo(new[]
         {
             (Source(1), typeof(DiscoveredClimateDevice)), (Source(2), typeof(DiscoveredClimateDevice)),
-            (Source(3), typeof(DiscoveredSensorDevice)),
         });
-        LastClimate(h, 1).CurrentHumidity.Should().BeNull();
-        (await Stored(h))!.MeasurementFold.Should().BeNull();
+        LastClimate(h, 1).CurrentHumidity.Should().NotBeNull("the first device that can hold the reading takes it");
+        LastClimate(h, 2).CurrentHumidity.Should().BeNull();
+        (await Stored(h))!.Compositions.Should().ContainSingle().Which.Anchor.Should().Be(1);
     }
 
     [Fact]
@@ -193,7 +131,7 @@ public sealed class MatterThermostatFoldTests
         await Discover(h);
 
         h.Sink.Discovered.Select(d => d.SourceId).Should().BeEquivalentTo(new[] { Source(2), Source(3) });
-        (await Stored(h))!.MeasurementFold.Should().BeNull();
+        (await Stored(h))!.Compositions.Should().BeNull();
     }
 
     [Fact]
@@ -258,7 +196,7 @@ public sealed class MatterThermostatFoldTests
     }
 
     [Fact]
-    public async Task ANodeAlreadySplit_LosesItsSensorDeviceOnTheFirstWalkThatReadsItWhole()
+    public async Task ANodeAlreadySplit_RetiresItsSensorSourceOnTheFirstWalkThatReadsItWhole()
     {
         var h = SplitShapedNode();
         Parts(h, 1, 2, 3);
@@ -270,8 +208,8 @@ public sealed class MatterThermostatFoldTests
         Parts(h, 1, 2);
         await Discover(h);
 
-        h.Sink.Removed.Should().Contain(Source(2));
-        h.Sink.Removed.Should().NotContain(Source(1));
+        h.Sink.Removed.Should().BeEmpty("the old member source is retired by the host, never deleted");
+        LastClimate(h, 1).Replacements.Should().ContainSingle().Which.OldSourceId.Should().Be(Source(2));
         LastClimate(h, 1).CurrentHumidity.Should().NotBeNull();
         (await Stored(h))!.Endpoints.Should().Equal((ushort)1);
     }
@@ -290,7 +228,7 @@ public sealed class MatterThermostatFoldTests
         sink.Discovered.Select(d => d.SourceId).Should().Equal(Source(1));
         sink.Discovered.OfType<DiscoveredClimateDevice>().Single().CurrentHumidity.Should()
             .NotBeNull("the humidity endpoint went unread; that is no evidence it is gone");
-        (await Stored(restarted))!.MeasurementFold.Should().NotBeNull();
+        (await Stored(restarted))!.Compositions.Should().NotBeNull();
     }
 
     [Fact]
@@ -305,7 +243,7 @@ public sealed class MatterThermostatFoldTests
         await Discover(h);
 
         LastClimate(h, 1).CurrentHumidity.Should().BeNull();
-        (await Stored(h))!.MeasurementFold.Should().BeNull();
+        (await Stored(h))!.Compositions.Should().BeNull();
     }
 
     [Fact]
@@ -320,7 +258,7 @@ public sealed class MatterThermostatFoldTests
         await h.Plugin.HandlePartsListChangeAsync(NodeId, "[1]", CancellationToken.None);
 
         LastClimate(h, 1).CurrentHumidity.Should().BeNull();
-        (await Stored(h))!.MeasurementFold.Should().BeNull();
+        (await Stored(h))!.Compositions.Should().BeNull();
     }
 
     [Fact]
@@ -349,8 +287,9 @@ public sealed class MatterThermostatFoldTests
         var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
         await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
 
-        h.Sink.Removed.Should().Contain(Source(2));
-        (await Stored(h))!.MeasurementFold.Should().NotBeNull();
+        h.Sink.Removed.Should().BeEmpty();
+        LastClimate(h, 1).Replacements.Should().ContainSingle().Which.OldSourceId.Should().Be(Source(2));
+        (await Stored(h))!.Compositions.Should().NotBeNull();
     }
 
     [Fact]
@@ -367,7 +306,7 @@ public sealed class MatterThermostatFoldTests
         await Discover(h);
 
         LastClimate(h, 1).CurrentHumidity.Should().NotBeNull("an unread humidity cluster is no evidence the endpoint changed");
-        (await Stored(h))!.MeasurementFold.Should().NotBeNull();
+        (await Stored(h))!.Compositions.Should().NotBeNull();
         h.Sink.Discovered.Select(d => d.SourceId).Should().NotContain(Source(2));
 
         h.Sink.TypedStates.Clear();
@@ -377,19 +316,19 @@ public sealed class MatterThermostatFoldTests
     }
 
     [Fact]
-    public async Task ARediscoverOfASplitNode_RetractsTheSensorDeviceItself()
+    public async Task ARediscoverOfASplitNode_NamesTheSensorSourceAsReplaced()
     {
         var h = SplitShapedNode();
         Parts(h, 1, 2, 3);
         await Discover(h);
-        h.Sink.Removed.Should().NotContain(Source(2));
-
         Parts(h, 1, 2);
         var result = await h.Plugin.RedescribeDeviceAsync(Source(1), new RedescribeOptions(), CancellationToken.None);
 
         result.Should().BeOfType<RedescribeResult.Described>().Which.Devices.Single()
             .Should().BeOfType<DiscoveredClimateDevice>().Which.CurrentHumidity.Should().NotBeNull();
-        h.Sink.Removed.Should().Contain(Source(2), "no later walk would: the interviews already lack the endpoint");
+        h.Sink.Removed.Should().BeEmpty();
+        ((DiscoveredClimateDevice)result.Should().BeOfType<RedescribeResult.Described>().Subject.Devices.Single())
+            .Replacements.Should().ContainSingle().Which.OldSourceId.Should().Be(Source(2));
     }
 
     [Fact]

@@ -65,7 +65,8 @@ public sealed partial class MatterPlugin
         private readonly List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> _buttonEndpoints = [];
         private readonly HashSet<ushort> _answeredButUnread = [];
         private readonly List<StripCandidate> _switchCandidates = [];
-        private readonly List<MeasurementWalkEndpoint> _measurementEndpoints = [];
+        private readonly List<WalkedEndpoint> _held = [];
+        private readonly Dictionary<ushort, IReadOnlyList<ushort>> _bridgedNodeParts = [];
 
         private bool _walkWasDegraded;
         private bool _ep1CarriesNoDevice;
@@ -74,7 +75,7 @@ public sealed partial class MatterPlugin
         private ushort[] _stripBefore = [];
         private ushort[]? _foldedButtonEndpoints;
         private HashSet<ushort> _noVerdict = [];
-        private StoredMeasurementFold? _measurementFold;
+        private IReadOnlyList<StoredComposition> _compositions = [];
         private ushort[]? _switchMembers;
         private bool _keepExistingAggregate;
 
@@ -109,7 +110,7 @@ public sealed partial class MatterPlugin
         {
             WarnPastCeiling();
             await _plugin.EnsureStripLoadedAsync(NodeId, ct, current: true);
-            await _plugin.EnsureMeasurementFoldLoadedAsync(NodeId, ct, current: true);
+            await _plugin.EnsureCompositionLoadedAsync(NodeId, ct, current: true);
             _stripBefore = _plugin.KnownStrip(_node);
 
             await WalkEndpointsAsync(ct);
@@ -117,7 +118,7 @@ public sealed partial class MatterPlugin
             var resolvedSet = _resolvedEndpoints.ToHashSet();
             _noVerdict = _partsList.Where(ep => !resolvedSet.Contains(ep) || _answeredButUnread.Contains(ep)).ToHashSet();
 
-            await FoldMeasurementEndpointsAsync(ct);
+            await ComposeEndpointsAsync(ct);
             await FoldSwitchEndpointsAsync(ct);
             await SettleSceneControllerAsync(ct);
             RestoreLastVerdictsOfUnreadEndpoints();
@@ -304,6 +305,8 @@ public sealed partial class MatterPlugin
             var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
                 || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
             _bridgeSeen |= isBridged;
+            if (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode))
+                _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
             var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
             var friendlyName = isBridged ? EndpointFriendlyName(_friendlyName, bridgedName) : _friendlyName;
 
@@ -382,20 +385,13 @@ public sealed partial class MatterPlugin
 
             RegisterDevice(endpoint);
 
-            if (HoldForMeasurementFold(endpoint)) return;
-
             if (endpoint.Discovered is DiscoveredSwitchDevice { Channels.Count: 1 } singleSwitch && !endpoint.ReachedThroughBridge)
             {
                 _switchCandidates.Add(new StripCandidate(endpoint.Id, singleSwitch, endpoint.Advertised));
                 return;
             }
 
-            await _plugin.PublishDiscoveredAsync(endpoint.Discovered, ct);
-            if (Logger.IsEnabled(LogLevel.Information))
-            {
-                LogMultiEndpointDiscovered(
-                    Logger, InstanceId, NodeId, endpoint.Id, endpoint.Discovered.GetType().Name, endpoint.SourceId);
-            }
+            _held.Add(endpoint);
         }
 
         private async Task RecordPowerSourceEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
@@ -449,37 +445,24 @@ public sealed partial class MatterPlugin
             _endpointStructures.Add(endpoint.Structure(MatterEndpointOutcomes.Device));
         }
 
-        private bool HoldForMeasurementFold(WalkedEndpoint endpoint)
+        private ushort GroupOf(ushort endpointId) =>
+            !_bridgeSeen ? RootEndpointId
+            : _bridgedNodeOwners.TryGetValue(endpointId, out var owner) ? owner
+            : endpointId;
+
+        private IReadOnlyDictionary<ushort, ushort> _bridgedNodeOwners = new Dictionary<ushort, ushort>();
+
+        private async Task ComposeEndpointsAsync(CancellationToken ct)
         {
-            var functionalClusters = (endpoint.AdvertisedSet is { } advertisedSet
-                    ? MatterClusterMapper.MappedClusterIds.Where(advertisedSet.Contains)
-                    : endpoint.Attributes.Keys)
-                .Where(id => id is not (MatterClusterMapper.ClusterDescriptor or MatterClusterMapper.ClusterPowerSource))
-                .ToHashSet();
-            var foldRole = MatterMeasurementFold.Classify(
-                endpoint.Discovered is DiscoveredClimateDevice, endpoint.ReachedThroughBridge,
-                endpoint.Advertised.Any(MatterClusterClassification.IsManufacturerCluster), functionalClusters);
-            if (foldRole == MatterMeasurementFold.Role.Other) return false;
+            _bridgedNodeOwners = MatterComposition.BridgedNodeOwners(_bridgedNodeParts);
+            _compositions = await _plugin.PublishHeldEndpointsAsync(
+                _node, _held, GroupOf, _noVerdict, _partsList, _batteryTargets, ct);
 
-            _measurementEndpoints.Add(new MeasurementWalkEndpoint(
-                endpoint.Id, foldRole,
-                functionalClusters.Contains(MatterClusterMapper.ClusterRelativeHumidityMeasurement),
-                endpoint.Discovered, endpoint.Attributes,
-                input => MapEndpoint(
-                    endpoint.SourceId, endpoint.FriendlyName, input, endpoint.AllDeviceTypes, endpoint.DeviceTypeId)));
-            return true;
-        }
-
-        private async Task FoldMeasurementEndpointsAsync(CancellationToken ct)
-        {
-            _measurementFold = await _plugin.PublishMeasurementEndpointsAsync(
-                _node, _measurementEndpoints, _bridgeSeen, _noVerdict, _partsList, _batteryTargets, ct);
-            if (_measurementFold is not { } fold) return;
-
-            _applicationEndpoints.RemoveAll(ep => fold.Members.Contains(ep));
-            _endpointInterviews.RemoveAll(iv => fold.Members.Contains(iv.EndpointId));
+            var members = _compositions.SelectMany(c => c.Members.Select(m => m.EndpointId)).ToHashSet();
+            _applicationEndpoints.RemoveAll(members.Contains);
+            _endpointInterviews.RemoveAll(iv => members.Contains(iv.EndpointId));
             Reclassify(
-                row => fold.Members.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device,
+                row => members.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device,
                 MatterEndpointOutcomes.Component);
         }
 
@@ -607,7 +590,7 @@ public sealed partial class MatterPlugin
                     : null,
                 KnownPartsList = _resolvedEndpoints.Count > 0 ? _resolvedEndpoints.ToArray() : null,
                 FoldedButtonEndpoints = _foldedButtonEndpoints ?? baseNode.FoldedButtonEndpoints,
-                MeasurementFold = _measurementFold,
+                Compositions = _compositions.Count > 0 ? _compositions.ToArray() : null,
                 EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
                 EndpointsPastWalkCeiling = PastCeilingOrNull,
                 WalkComplete = EveryEndpointRead,

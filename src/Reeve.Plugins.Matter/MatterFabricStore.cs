@@ -365,10 +365,28 @@ public sealed partial class MatterFabricStore
             ToStoredStructure(dto),
             dto.EndpointsPastWalkCeiling > 0 ? dto.EndpointsPastWalkCeiling : null,
             dto.FoldedSwitchEndpoints?.Length > 0 ? dto.FoldedSwitchEndpoints.Order().ToArray() : null,
-            dto.MeasurementFold is { Members.Length: > 0 } mf
-                ? new StoredMeasurementFold(mf.Anchor, mf.Members.Order().ToArray(), mf.HumidityEndpoint)
-                : null,
+            ToStoredCompositions(dto),
             dto.WalkComplete);
+    }
+
+    private static StoredComposition[]? ToStoredCompositions(NodeDto dto)
+    {
+        if (dto.Compositions is { Length: > 0 } compositions)
+            return compositions
+                .Select(c => new StoredComposition(
+                    c.Anchor,
+                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters)).OrderBy(m => m.EndpointId).ToArray()))
+                .OrderBy(c => c.Anchor)
+                .ToArray();
+
+        return dto.MeasurementFold is { Members.Length: > 0 } legacy
+            ? [new StoredComposition(
+                legacy.Anchor,
+                legacy.Members.Order()
+                    .Select(m => new StoredComposedMember(
+                        m, m == legacy.HumidityEndpoint ? [MatterClusterMapper.ClusterRelativeHumidityMeasurement] : []))
+                    .ToArray())]
+            : null;
     }
 
     private static StoredEndpointInterview[]? ToStoredInterviews(NodeDto dto)
@@ -431,10 +449,14 @@ public sealed partial class MatterFabricStore
         ToStructureDtos(node),
         node.EndpointsPastWalkCeiling > 0 ? node.EndpointsPastWalkCeiling : null,
         node.FoldedSwitchEndpoints?.Length > 0 ? node.FoldedSwitchEndpoints.Order().ToArray() : null,
-        node.MeasurementFold is { Members.Length: > 0 } fold
-            ? new MeasurementFoldDto(fold.Anchor, fold.Members.Order().ToArray(), fold.HumidityEndpoint)
-            : null,
-        node.WalkComplete);
+        null,
+        node.WalkComplete,
+        node.Compositions is { Length: > 0 } compositions
+            ? compositions
+                .Select(c => new CompositionDto(
+                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters)).ToArray()))
+                .ToArray()
+            : null);
 
     private static EndpointInterviewDto[]? ToInterviewDtos(StoredNode node)
     {
@@ -656,9 +678,14 @@ public sealed partial class MatterFabricStore
         int? EndpointsPastWalkCeiling = null,
         ushort[]? FoldedSwitchEndpoints = null,
         MeasurementFoldDto? MeasurementFold = null,
-        bool? WalkComplete = null);
+        bool? WalkComplete = null,
+        CompositionDto[]? Compositions = null);
 
     private sealed record MeasurementFoldDto(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
+
+    private sealed record ComposedMemberDto(ushort EndpointId, uint[] Clusters);
+
+    private sealed record CompositionDto(ushort Anchor, ComposedMemberDto[] Members);
 
     [JsonSourceGenerationOptions(
         PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -752,7 +779,9 @@ public sealed record StoredNode(
     StoredEndpointStructure[]? EndpointStructure = null,
     int? EndpointsPastWalkCeiling = null,
     ushort[]? FoldedSwitchEndpoints = null,
-    StoredMeasurementFold? MeasurementFold = null,
+    StoredComposition[]? Compositions = null,
     bool? WalkComplete = null);
 
-public sealed record StoredMeasurementFold(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
+public sealed record StoredComposedMember(ushort EndpointId, uint[] Clusters);
+
+public sealed record StoredComposition(ushort Anchor, StoredComposedMember[] Members);

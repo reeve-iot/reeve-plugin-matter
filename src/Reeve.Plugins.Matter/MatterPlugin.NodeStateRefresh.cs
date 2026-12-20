@@ -16,7 +16,7 @@ public sealed partial class MatterPlugin
         }
 
         await EnsureStripLoadedAsync(node.NodeId, ct);
-        await EnsureMeasurementFoldLoadedAsync(node.NodeId, ct);
+        await EnsureCompositionLoadedAsync(node.NodeId, ct);
 
         await new NodeStateRefresh(this, node, skipIfFresh, resubscribeIfUnproven, memoryMayVouch, ignoreBackoff)
             .RunAsync(ct);
@@ -163,7 +163,7 @@ public sealed partial class MatterPlugin
             }
 
             var epAnyRead = await ReadClustersAsync(epId, epSourceId, clustersToRead, ct);
-            if (await ReadFoldedHumidityAsync(epId, epSourceId, ct))
+            if (await ReadComposedClustersAsync(epId, epSourceId, ct))
                 epAnyRead = true;
 
             var reportsOffline = epAnyRead
@@ -223,27 +223,24 @@ public sealed partial class MatterPlugin
             catch { return null; }
         }
 
-        private async Task<bool> ReadFoldedHumidityAsync(ushort epId, string epSourceId, CancellationToken ct)
+        private async Task<bool> ReadComposedClustersAsync(ushort epId, string epSourceId, CancellationToken ct)
         {
-            if (_peerNotAnswering
-                || !plugin._measurementFolds.TryGetValue(NodeId, out var polledFold) || polledFold.Anchor != epId)
-                return false;
+            if (_peerNotAnswering || plugin.CompositionAnchoredAt(NodeId, epId) is not { } composition) return false;
 
-            _anyProbe = true;
             var answered = false;
-            try
+            foreach (var (member, cluster) in composition.Members.SelectMany(m => m.Clusters.Select(c => (m.EndpointId, c))))
             {
-                var humidityJson = await plugin.ReadClusterAsync(
-                    NodeId, polledFold.HumidityEndpoint, MatterClusterMapper.ClusterRelativeHumidityMeasurement, ct);
-                if (MatterClusterMapper.HasAnyAttribute(humidityJson))
+                _anyProbe = true;
+                try
                 {
+                    var json = await plugin.ReadClusterAsync(NodeId, member, cluster, ct);
+                    if (!MatterClusterMapper.HasAnyAttribute(json)) continue;
                     answered = _anyRead = true;
-                    plugin._stateAccumulator.SeedCluster(
-                        epSourceId, MatterClusterMapper.ClusterRelativeHumidityMeasurement, humidityJson!);
+                    plugin._stateAccumulator.SeedCluster(epSourceId, cluster, json!);
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) { LogComposedPollReadFailed(plugin._logger, ex, plugin._instanceId, NodeId); }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) { LogHumidityPollReadFailed(plugin._logger, ex, plugin._instanceId, NodeId); }
 
             return answered;
         }

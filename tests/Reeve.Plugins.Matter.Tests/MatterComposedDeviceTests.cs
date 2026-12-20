@@ -1,0 +1,184 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.Plugins.Matter;
+using Xunit;
+
+namespace Reeve.Plugins.Matter.Tests;
+
+public sealed class MatterComposedDeviceTests
+{
+    private const uint Descriptor = MatterClusterMapper.ClusterDescriptor;
+    private const uint Thermostat = MatterClusterMapper.ClusterThermostat;
+    private const uint Humidity = MatterClusterMapper.ClusterRelativeHumidityMeasurement;
+    private const uint Temperature = MatterClusterMapper.ClusterTemperatureMeasurement;
+    private const uint Illuminance = MatterClusterMapper.ClusterIlluminanceMeasurement;
+    private const ulong NodeId = 910UL;
+
+    private static string Source(ushort ep) => MatterPlugin.DeviceSourceId(NodeId, ep);
+
+    private static void Parts(MatterStateHarness h, params ushort[] endpoints) =>
+        h.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":22,"1":1}],"1":[{{Descriptor}}],"3":[{{string.Join(",", endpoints)}}]}""");
+
+    private static void Sensor(MatterStateHarness h, ushort ep, params (uint Cluster, string Json)[] clusters)
+    {
+        h.Adapter.SetClusterForEndpoint(ep, Descriptor,
+            $$"""{"0":[{"0":770,"1":1}],"1":[{{Descriptor}}{{string.Concat(clusters.Select(c => "," + c.Cluster))}}]}""");
+        foreach (var (cluster, json) in clusters) h.Adapter.SetClusterForEndpoint(ep, cluster, json);
+    }
+
+    private static void ThermostatEndpoint(MatterStateHarness h, ushort ep)
+    {
+        h.Adapter.SetClusterForEndpoint(ep, Descriptor,
+            $$"""{"0":[{"0":769,"1":1}],"1":[{{Descriptor}},{{Thermostat}}]}""");
+        h.Adapter.SetClusterForEndpoint(ep, Thermostat, """{"0": 2100}""");
+    }
+
+    private static Task Discover(MatterStateHarness h) =>
+        h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+    private static async Task<StoredNode> Stored(MatterStateHarness h) => (await h.Plugin.FabricStore.GetNodeAsync(NodeId))!;
+
+    private static MatterStateHarness SeveralSensorEndpoints()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3);
+        Sensor(h, 1, (Temperature, """{"0": 2050}"""));
+        Sensor(h, 2, (Humidity, """{"0": 4000}"""));
+        Sensor(h, 3, (Illuminance, """{"0": 12000}"""));
+        return h;
+    }
+
+    [Fact]
+    public async Task SeveralMeasurementEndpoints_ArePublishedAsOneSensorThatRetiresTheOtherSources()
+    {
+        var h = SeveralSensorEndpoints();
+
+        await Discover(h);
+
+        var sensor = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        sensor.SourceId.Should().Be(Source(1));
+        new object?[] { sensor.Temperature, sensor.Humidity, sensor.Illuminance }.Should().NotContainNulls();
+        sensor.Replacements!.Select(r => r.OldSourceId).Should().BeEquivalentTo(Source(2), Source(3));
+        sensor.Replacements!.Should().OnlyContain(r => r.NewSourceId == Source(1) && r.OldChannelSourceId == null && r.OldChannelNumber == null);
+        h.Sink.Removed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheStateOfAComposedDevice_UnionsTheReadingsOfItsEndpoints()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+
+        var state = h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<SensorDevice>().Subject;
+        new object?[] { state.Temperature, state.Humidity, state.Illuminance }.Should().NotContainNulls();
+    }
+
+    [Fact]
+    public async Task AReportFromAMemberEndpoint_ReEmitsTheStateOfItsDevice()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        h.Sink.TypedStates.Clear();
+
+        await h.DeliverSubscribeEventAsync(NodeId, 3, Illuminance, 0, "20000");
+
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
+    }
+
+    [Fact]
+    public async Task ACompositionSurvivesARestart_AndStillRoutesMemberReports()
+    {
+        var first = SeveralSensorEndpoints();
+        await Discover(first);
+
+        var sink = new CapturingDeviceEventSink();
+        var restarted = MatterStateHarness.RestartOver(first, sink);
+        await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "5000");
+
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
+        (await Stored(restarted)).Compositions.Should().ContainSingle().Which.Members.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task APartialWalk_KeepsTheComposition_AndNeverBringsTheMemberBack()
+    {
+        var first = SeveralSensorEndpoints();
+        await Discover(first);
+
+        var sink = new CapturingDeviceEventSink();
+        var restarted = MatterStateHarness.RestartOver(first, sink);
+        foreach (var cluster in new[] { Descriptor, Illuminance }) restarted.Adapter.RemoveClusterForEndpoint(3, cluster);
+        await Discover(restarted);
+
+        sink.Discovered.Select(d => d.SourceId).Should().Equal(Source(1));
+        sink.Discovered.OfType<DiscoveredSensorDevice>().Single().Illuminance.Should().NotBeNull();
+        (await Stored(restarted)).Compositions.Should().ContainSingle().Which.Members.Select(m => m.EndpointId)
+            .Should().Equal((ushort)2, (ushort)3);
+    }
+
+    [Fact]
+    public async Task ARecordFromABuildThatKnewOnlyTheThermostatFold_IsReadAsTheEquivalentComposition()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        ThermostatEndpoint(h, 1);
+        Sensor(h, 2, (Humidity, """{"0": 3500}"""));
+        await Discover(h);
+
+        var key = MatterFabricStore.NodeKeyFor(h.InstanceId, NodeId);
+        var record = JsonNode.Parse(await h.Storage.GetBytesAsync(key))!.AsObject();
+        record.Remove("compositions");
+        record["measurementFold"] = new JsonObject
+        {
+            ["anchor"] = 1, ["members"] = new JsonArray(2), ["humidityEndpoint"] = 2,
+        };
+        await h.Storage.PutBytesAsync(key, Encoding.UTF8.GetBytes(record.ToJsonString()), options: null);
+        h.Plugin.FabricStore.ClearNodeCache();
+
+        var node = await Stored(h);
+
+        var composition = node.Compositions.Should().ContainSingle().Subject;
+        composition.Anchor.Should().Be(1);
+        composition.Members.Should().ContainSingle().Which.Should().BeEquivalentTo(new StoredComposedMember(2, [Humidity]));
+    }
+
+    [Fact]
+    public async Task EveryPublishOfTheAnchor_CarriesTheReplacements()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        h.Sink.Discovered.Clear();
+
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        h.Sink.Discovered.Should().NotBeEmpty().And.OnlyContain(d => d.SourceId == Source(1))
+            .And.OnlyContain(d => d.Replacements!.Count == 2);
+    }
+
+    [Fact]
+    public async Task ABridgedNode_ComposesOnlyTheEndpointsItsOwnPartsListNames()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3, 4, 5, 6, 7);
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, $$"""{"0":[{"0":14,"1":1}],"1":[{{Descriptor}}],"3":[2,3,4,5,6,7]}""");
+        foreach (var (node, children) in new[] { ((ushort)2, new ushort[] { 3, 4 }), ((ushort)5, new ushort[] { 6, 7 }) })
+        {
+            h.Adapter.SetClusterForEndpoint(node, Descriptor,
+                $$"""{"0":[{"0":19,"1":1}],"1":[{{Descriptor}},57],"3":[{{string.Join(",", children)}}]}""");
+            h.Adapter.SetClusterForEndpoint(node, MatterClusterMapper.ClusterBridgedDeviceBasicInformation,
+                $$"""{"3":"Probe {{node}}","5":"Probe {{node}}","17":true}""");
+            Sensor(h, children[0], (Temperature, """{"0": 2050}"""));
+            Sensor(h, children[1], (Humidity, """{"0": 4000}"""));
+        }
+
+        await Discover(h);
+
+        h.Sink.Discovered.Select(d => d.SourceId).Should().BeEquivalentTo(Source(3), Source(6));
+        h.Sink.Discovered.OfType<DiscoveredSensorDevice>().Should().OnlyContain(d => d.Temperature != null && d.Humidity != null);
+    }
+}

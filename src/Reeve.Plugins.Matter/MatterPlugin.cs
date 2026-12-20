@@ -337,9 +337,9 @@ public sealed partial class MatterPlugin
         _stripEndpoints.TryRemove(nodeId, out _);
         _stripStoreVerifiedAt.TryRemove(nodeId, out _);
         _stripStoreRetryAt.TryRemove(nodeId, out _);
-        _measurementFolds.TryRemove(nodeId, out _);
-        _measurementFoldVerifiedAt.TryRemove(nodeId, out _);
-        _measurementFoldRetryAt.TryRemove(nodeId, out _);
+        _compositions.TryRemove(nodeId, out _);
+        _compositionVerifiedAt.TryRemove(nodeId, out _);
+        _compositionRetryAt.TryRemove(nodeId, out _);
         ForgetVendorPackStateFor(nodeId);
         ForgetSweptNode(nodeId);
         MarkSessionHealthDirty();
@@ -1881,6 +1881,7 @@ public sealed partial class MatterPlugin
 
     private async Task PublishDiscoveredAsync(TypedDiscoveredDevice discovered, CancellationToken ct)
     {
+        discovered = WithMemberReplacements(discovered);
         if (_describeCapture.Value is { } capture)
         {
             var (described, describedSignature) = await DecorateWithVendorPacksAsync(discovered, ct);
@@ -3397,7 +3398,7 @@ public sealed partial class MatterPlugin
         }
 
         await EnsureStripLoadedAsync(node.NodeId, ct, current: true);
-        await EnsureMeasurementFoldLoadedAsync(node.NodeId, ct, current: true);
+        await EnsureCompositionLoadedAsync(node.NodeId, ct, current: true);
         if (!unreachable && StoredInterviewIsStale(node, appInterviews))
         {
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
@@ -3438,7 +3439,7 @@ public sealed partial class MatterPlugin
 
     private bool StoredInterviewIsStale(StoredNode node, StoredEndpointInterview[] appInterviews)
     {
-        if (InterviewsFoldSwitches(node, appInterviews) || InterviewsFoldMeasurements(node, appInterviews))
+        if (InterviewsFoldSwitches(node, appInterviews) || InterviewsCompose(node, appInterviews))
             return true;
 
         if (!appInterviews.Any(iv => IsBridged(iv) && iv.BridgedName is null))
@@ -3458,7 +3459,7 @@ public sealed partial class MatterPlugin
             var deviceTypes = interview.DeviceTypes;
             var deviceTypeId = deviceTypes.Length > 0 ? deviceTypes[0] : node.DeviceTypeId;
 
-            var snapshot = WithFoldedHumidity(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
+            var snapshot = WithComposedClusters(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
 
             _deviceFriendlyNames[sourceId] = endpointName;
@@ -3543,7 +3544,7 @@ public sealed partial class MatterPlugin
             batteryTargets.Add(sourceId);
 
             var deviceTypes = interview.DeviceTypes;
-            var refreshed = WithFoldedHumidity(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
+            var refreshed = WithComposedClusters(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
             var discovered = deviceTypes.Length > 0
                 ? MatterClusterMapper.Map(sourceId, endpointName, refreshed, deviceTypes)
@@ -4634,9 +4635,9 @@ public sealed partial class MatterPlugin
         if (evt.ClusterId == MatterClusterMapper.ClusterDescriptor && evt.AttributeId == DescriptorAttrServerList)
             return new ClusterReportRouting(ClusterReportRoute.ServerList, []);
 
-        var foldedTargets = await FoldedMeasurementTargetsAsync(evt, ct);
-        var targets = foldedTargets is not null
-            ? foldedTargets
+        var composedTargets = await ComposedTargetsAsync(evt, ct);
+        var targets = composedTargets is not null
+            ? composedTargets
             : evt.ClusterId == MatterClusterMapper.ClusterPowerSource
             && evt.EndpointId == BatterySourceEndpointOf(evt.NodeId)
             && _nodeBatteryTargets.TryGetValue(evt.NodeId, out var powerSourceTargets)
@@ -4777,7 +4778,7 @@ public sealed partial class MatterPlugin
 
         var vanished = currentEndpoints.Except(newPartsSet).Where(ep => ep != RootEndpointId).ToList();
         SyncStoredStrip(storedNode);
-        SyncStoredMeasurementFold(storedNode);
+        SyncStoredCompositions(storedNode);
         var strip = KnownStrip(storedNode);
         await ForgetVanishedEndpointsAsync(nodeId, vanished, strip, ct);
 
@@ -4792,8 +4793,8 @@ public sealed partial class MatterPlugin
             .Select(iv => iv.EndpointId)
             .ToHashSet();
         var lostChannel = vanished.Any(strip.Contains);
-        var lostFoldPart = KnownMeasurementFold(storedNode) is { } measurementFold
-            && measurementFold.Members.Append(measurementFold.Anchor).Any(ep => !newPartsSet.Contains(ep));
+        var lostFoldPart = KnownCompositions(storedNode)
+            .Any(c => c.Members.Select(m => m.EndpointId).Append(c.Anchor).Any(ep => !newPartsSet.Contains(ep)));
         if (added.Count > 0 || lostChannel || lostFoldPart)
         {
             LogPartsListEndpointsAdded(_logger, _instanceId, added.Count, nodeId);

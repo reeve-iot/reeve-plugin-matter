@@ -105,9 +105,6 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Scene-controller fold: node {NodeId} button endpoint {EndpointId} collected for aggregate {AggregateNodeId}:0 (not emitted per-endpoint).")]
     private static partial void LogSceneControllerButtonFolded(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId, ulong aggregateNodeId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Multi-endpoint: node {NodeId} endpoint {EndpointId} discovered as {DeviceType} ({SourceId}).")]
-    private static partial void LogMultiEndpointDiscovered(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId, string deviceType, string sourceId);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {NodeId} exposes no device on endpoint 1 ({Cause}) — emitting removal for {SourceId}.")]
     private static partial void LogEndpointOneRemoval(ILogger logger, Guid instanceId, ulong nodeId, string cause, string sourceId);
 
@@ -234,8 +231,8 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to resolve a device id; using a derived id.")]
     private static partial void LogDeviceIdLoadFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] The humidity read for node {NodeId} failed; the poll goes on without it.")]
-    private static partial void LogHumidityPollReadFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] A read for a composed device of node {NodeId} failed; the poll goes on without it.")]
+    private static partial void LogComposedPollReadFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] The fabric probe of node {NodeId} failed; the next node is tried.")]
     private static partial void LogFabricProbeFailed(ILogger logger, Exception exception, Guid instanceId, ulong nodeId);
