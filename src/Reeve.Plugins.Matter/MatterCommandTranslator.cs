@@ -107,7 +107,8 @@ public static class MatterCommandTranslator
     public static IReadOnlyList<ClusterWrite> Translate(
         DeviceCommand command,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
+        uint deviceTypeId = 0)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -165,13 +166,14 @@ public static class MatterCommandTranslator
 
     public static IReadOnlyCollection<uint> ClustersConsultedBy(
         DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
+        uint deviceTypeId = 0)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         var probe = new MatterSnapshotProbe(snapshot);
-        Translate(command, probe, coverFlavour);
-        TranslateInvokes(command, probe);
+        Translate(command, probe, coverFlavour, deviceTypeId);
+        TranslateInvokes(command, probe, deviceTypeId);
         ColorIsTemperatureOnly(command, probe);
         return probe.GetConsulted();
     }
@@ -213,17 +215,16 @@ public static class MatterCommandTranslator
         DeviceType deviceType,
         DeviceCommandValue value,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
+        uint deviceTypeId = 0)
     {
         var single = new DeviceCommand(deviceType, [value]);
-        return Translate(single, deviceSnapshot, coverFlavour).Count > 0 || TranslateInvokes(single, deviceSnapshot).Count > 0;
+        return Translate(single, deviceSnapshot, coverFlavour, deviceTypeId).Count > 0
+            || TranslateInvokes(single, deviceSnapshot, deviceTypeId).Count > 0;
     }
 
     public readonly record struct ClusterInvoke(uint ClusterId, uint CommandId, string CommandJson);
 
-    private const uint CommandChangeToMode = 0x00;
-    internal const uint CommandOperationalPause  = 0x00;
-    private const uint CommandOperationalResume = 0x03;
     internal const uint CommandOperationalGoHome = 0x80;
     private const uint CommandIdentify = 0x00;
     private const int IdentifySeconds = 15;
@@ -235,17 +236,20 @@ public static class MatterCommandTranslator
 
     public static IReadOnlyList<ClusterInvoke> TranslateInvokes(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
-        => PlanInvokes(command, deviceSnapshot).Invokes;
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        uint deviceTypeId = 0)
+        => PlanInvokes(command, deviceSnapshot, deviceTypeId).Invokes;
 
     public static IReadOnlyList<WithheldValue> ValuesWithheldFromTheWire(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
-        => PlanInvokes(command, deviceSnapshot).Withheld;
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        uint deviceTypeId = 0)
+        => PlanInvokes(command, deviceSnapshot, deviceTypeId).Withheld;
 
     private static (IReadOnlyList<ClusterInvoke> Invokes, IReadOnlyList<WithheldValue> Withheld) PlanInvokes(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        uint deviceTypeId)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -276,7 +280,7 @@ public static class MatterCommandTranslator
 
         if (command.DeviceType == DeviceType.Appliance)
         {
-            return (TranslateApplianceInvokes(command, deviceSnapshot), []);
+            return (TranslateApplianceInvokes(command, deviceSnapshot, deviceTypeId), []);
         }
 
         if (command.DeviceType == DeviceType.WaterHeater)
@@ -363,7 +367,7 @@ public static class MatterCommandTranslator
         if (mode is not null)
         {
             invokes.Add(new ClusterInvoke(
-                MatterClusterMapper.ClusterRvcCleanMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
+                MatterClusterMapper.ClusterRvcCleanMode, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
         }
     }
 
@@ -414,7 +418,7 @@ public static class MatterCommandTranslator
                 if (MatterStateTranslator.IsVacuumPaused(snapshot))
                 {
                     return new ClusterInvoke(
-                        MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalResume, "{}");
+                        MatterClusterMapper.ClusterRvcOperationalState, MatterClusterMapper.OperationalStateCommandResume, "{}");
                 }
 
                 return ChangeToTaggedMode(snapshot, MatterStateTranslator.RvcRunModeTagCleaning);
@@ -424,7 +428,7 @@ public static class MatterCommandTranslator
 
             case VacuumCommandTokens.Pause:
                 return new ClusterInvoke(
-                    MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalPause, "{}");
+                    MatterClusterMapper.ClusterRvcOperationalState, MatterClusterMapper.OperationalStateCommandPause, "{}");
 
             case VacuumCommandTokens.ReturnToBase:
                 return new ClusterInvoke(
@@ -445,7 +449,7 @@ public static class MatterCommandTranslator
             snapshot, MatterClusterMapper.ClusterRvcRunMode, tag);
         return mode is null
             ? null
-            : new ClusterInvoke(MatterClusterMapper.ClusterRvcRunMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}");
+            : new ClusterInvoke(MatterClusterMapper.ClusterRvcRunMode, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}");
     }
 
     private static void TranslateLight(DeviceCommand command, List<ClusterWrite> writes)
@@ -858,7 +862,7 @@ public static class MatterCommandTranslator
     private const int WaterHeaterSystemModeHeat = 4;
 
     private static IReadOnlyList<ClusterInvoke> TranslateApplianceInvokes(
-        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot, uint deviceTypeId)
     {
         if (snapshot is null) return [];
         var invokes = new List<ClusterInvoke>();
@@ -874,12 +878,12 @@ public static class MatterCommandTranslator
                 MatterClusterMapper.ClusterOperationalState, commandId, MatterWriteCommandMapping.EmptyCommandPayload));
         }
 
-        if (TryGetOpenEnum(command, "appliance.mode", out var label))
+        if (TryGetOpenEnum(command, "appliance.mode", out var label)
+            && MatterClusterMapper.ApplianceModeCluster(deviceTypeId) is { } modeCluster
+            && snapshot.ContainsKey(modeCluster)
+            && ChangeToModeByLabel(snapshot, modeCluster, label) is { } change)
         {
-            foreach (var modeCluster in MatterClusterMapper.ApplianceModeClusters.Where(snapshot.ContainsKey))
-            {
-                if (ChangeToModeByLabel(snapshot, modeCluster, label) is { } change) invokes.Add(change);
-            }
+            invokes.Add(change);
         }
 
         return invokes;

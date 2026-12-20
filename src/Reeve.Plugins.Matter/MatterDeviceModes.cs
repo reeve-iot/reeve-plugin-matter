@@ -4,7 +4,7 @@ using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Plugins.Matter;
 
-public static class MatterCleanModes
+public static class MatterDeviceModes
 {
     private const string AttrSupportedModes = "0";
     private const string FieldLabel = "0";

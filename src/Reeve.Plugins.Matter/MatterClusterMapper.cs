@@ -1232,7 +1232,7 @@ public static class MatterClusterMapper
 
         var command = new DiscoveredEnumFeature("command", "Command", IsControllable: true, verbs);
 
-        var cleanModes = MatterCleanModes.Read(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterRvcCleanMode));
+        var cleanModes = MatterDeviceModes.Read(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterRvcCleanMode));
         var fanSpeed = cleanModes.Count > 0
             ? new DiscoveredEnumFeature("clean_mode", "Clean Mode", IsControllable: true, [.. cleanModes.Select(m => m.Token)]) { Options = cleanModes }
             : null;
@@ -1670,8 +1670,18 @@ public static class MatterClusterMapper
         _ => null,
     };
 
-    internal static readonly IReadOnlyList<uint> ApplianceModeClusters =
-        [ClusterLaundryWasherMode, ClusterDishwasherMode, ClusterMicrowaveOvenMode];
+    private static readonly IReadOnlySet<uint> ApplianceAndWaterHeaterClusters = new HashSet<uint>
+    {
+        ClusterOperationalState, ClusterLaundryWasherMode, ClusterDishwasherMode, ClusterMicrowaveOvenMode, ClusterWaterHeaterMode,
+    };
+
+    internal static IReadOnlyList<uint> ClustersUsedBy(IEnumerable<uint> clusters, IReadOnlyCollection<uint> deviceTypeIds)
+    {
+        var typed = deviceTypeIds.Where(id => id != 0).ToList();
+        var usesThem = typed.Count == 0
+            || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater);
+        return clusters.Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c)).ToList();
+    }
 
     internal static readonly IReadOnlyList<(uint CommandId, string Verb)> ApplianceCommandVerbs =
     [
@@ -1687,6 +1697,14 @@ public static class MatterClusterMapper
             .Select(v => v.Verb)
             .ToList();
 
+    private static bool PhaseListIsServed(string? operationalStateJson)
+    {
+        var root = MatterJson.Root(operationalStateJson);
+        return root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty(OperationalStateAttrPhaseList, out var phases)
+            && phases.ValueKind == JsonValueKind.Array;
+    }
+
     internal static bool AppliancePublishes(IReadOnlyDictionary<uint, string> clusters, uint deviceTypeId)
     {
         if (ApplianceClassToken(deviceTypeId) is null) return false;
@@ -1695,7 +1713,7 @@ public static class MatterClusterMapper
         return clusters.ContainsKey(ClusterOnOff)
             || ClusterExposesAttribute(operationalJson, OperationalStateAttrOperationalState)
             || AcceptedApplianceVerbs(operationalJson).Count > 0
-            || MatterCleanModes.ReadLabels(modeJson).Count > 0;
+            || MatterDeviceModes.ReadLabels(modeJson).Count > 0;
     }
 
     internal static bool WaterHeaterPublishes(IReadOnlyDictionary<uint, string> clusters) =>
@@ -1715,7 +1733,7 @@ public static class MatterClusterMapper
         var modeJson = modeCluster is { } mc ? clusterAttributeJsonByClusterId.GetValueOrDefault(mc) : null;
         var hasOnOff = clusterAttributeJsonByClusterId.ContainsKey(ClusterOnOff);
 
-        var modeOptions = MatterCleanModes.ReadLabels(modeJson);
+        var modeOptions = MatterDeviceModes.ReadLabels(modeJson);
         DiscoveredEnumFeature? mode = modeOptions.Count > 0
             ? new DiscoveredEnumFeature("mode", "Mode", ClusterAcceptsCommand(modeJson, ModeCommandChangeToMode),
                 [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }
@@ -1723,7 +1741,7 @@ public static class MatterClusterMapper
 
         var verbs = AcceptedApplianceVerbs(operationalJson);
         var servesState = ClusterExposesAttribute(operationalJson, OperationalStateAttrOperationalState);
-        var servesPhase = ClusterExposesAttribute(operationalJson, OperationalStateAttrPhaseList)
+        var servesPhase = PhaseListIsServed(operationalJson)
             && ClusterExposesAttribute(operationalJson, OperationalStateAttrCurrentPhase);
 
         if (!AppliancePublishes(clusterAttributeJsonByClusterId, deviceTypeId) || classToken is null)
@@ -1781,7 +1799,7 @@ public static class MatterClusterMapper
         }
 
         var modeJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterWaterHeaterMode);
-        var modeOptions = MatterCleanModes.ReadLabels(modeJson);
+        var modeOptions = MatterDeviceModes.ReadLabels(modeJson);
         DiscoveredEnumFeature? mode = modeOptions.Count > 0
             ? new DiscoveredEnumFeature("water_heater_mode", "Mode", ClusterAcceptsCommand(modeJson, ModeCommandChangeToMode),
                 [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }

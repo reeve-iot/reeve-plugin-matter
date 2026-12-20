@@ -15,17 +15,18 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   Wind Support and Wind Setting.
 - A valve can be commanded to opening or closing.
 - An endpoint with the Laundry Washer, Laundry Dryer, Dishwasher or Microwave Oven device type is an Appliance device. It shows
-  the operational state, phase, remaining time and error, and the mode of the device's mode cluster, and it starts, pauses,
-  resumes and stops, each only when the device accepts it.
+  the operational state, phase, remaining time and error, the mode of the device's mode cluster and, where the device has
+  On/Off, whether it is on, and it switches on and off, changes mode, starts, pauses, resumes and stops, each only when the
+  device accepts it.
 - An endpoint with the Water Heater device type is a Water heater device. It shows and sets on and off, the target
   temperature within the device's limits and the mode, and shows the current temperature.
 
 ### Changed
 
 - An existing water heater is published as a Water heater device instead of a Climate device, and an existing washer, dryer,
-  dishwasher or microwave oven that showed a Switch is published as an Appliance device. Reeve retires the old device and
+  dishwasher that showed a Switch is published as an Appliance device. Reeve retires the old device and
   keeps its history, and the new one starts without history. Scenes, automations and other references to the old device need
-  repair. A washer, dryer, dishwasher or microwave oven that showed nothing now appears.
+  repair. A microwave oven, and a washer, dryer or dishwasher without On/Off, that showed nothing now appears.
 - A valve no longer declares a stopped state, which Matter cannot do.
 - An endpoint with the On/Off Plug-in Unit or Dimmable Plug-in Unit device type is an Outlet device instead of a Switch.
   It shows power, voltage and current from ElectricalPowerMeasurement and energy from ElectricalEnergyMeasurement when the

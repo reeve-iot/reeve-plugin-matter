@@ -246,6 +246,12 @@ public sealed partial class MatterPlugin
         var translated = MatterStateTranslator.Translate(
             deviceId, anchorSource, friendlyName, anchorSnapshot, online: online, lastUpdateUtc: DateTimeOffset.UtcNow,
             deviceTypeId: deviceTypeId);
+        if (translated is not (null or SwitchDevice or OutletDevice))
+        {
+            LogStateHeldBack(_logger, _instanceId, anchorSource);
+            return;
+        }
+
         var anyPlug = members.Any(ep => MatterStateTranslator.Translate(
             deviceId, DeviceSourceId(nodeId, ep), friendlyName, _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep)),
             online, DateTimeOffset.UtcNow,

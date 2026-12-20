@@ -155,7 +155,8 @@ public sealed partial class MatterPlugin
             if (interviewByEp.TryGetValue(epId, out var interview) && interview.ServerList.Length > 0)
             {
                 var serverSet = new HashSet<uint>(interview.ServerList);
-                clustersToRead = MatterClusterMapper.MappedClusterIds.Where(serverSet.Contains).ToList();
+                clustersToRead = MatterClusterMapper.ClustersUsedBy(
+                    MatterClusterMapper.MappedClusterIds.Where(serverSet.Contains), interview.DeviceTypes);
             }
             else
             {

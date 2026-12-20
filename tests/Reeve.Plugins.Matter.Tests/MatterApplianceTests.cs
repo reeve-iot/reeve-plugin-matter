@@ -209,7 +209,7 @@ public sealed class MatterApplianceTests
     {
         var snapshot = Appliance((OperationalState, StateJson), (WasherMode, ModesJson));
 
-        TranslateInvokes(Cmd(DeviceType.Appliance, Open("appliance.mode", "Delicate")), snapshot).Should().ContainSingle()
+        TranslateInvokes(Cmd(DeviceType.Appliance, Open("appliance.mode", "Delicate")), snapshot, Washer).Should().ContainSingle()
             .Which.Should().Be(new ClusterInvoke(WasherMode, 0x00, """{"0":3}"""));
     }
 
@@ -219,8 +219,47 @@ public sealed class MatterApplianceTests
         var snapshot = Appliance((OperationalState, StateJson), (WasherMode, ModesJson));
         var value = Open("appliance.mode", "Turbo");
 
-        TranslateInvokes(Cmd(DeviceType.Appliance, value), snapshot).Should().BeEmpty();
-        ReachesTheWire(DeviceType.Appliance, value, snapshot).Should().BeFalse();
+        TranslateInvokes(Cmd(DeviceType.Appliance, value), snapshot, Washer).Should().BeEmpty();
+        ReachesTheWire(DeviceType.Appliance, value, snapshot, deviceTypeId: Washer).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_mode_change_goes_only_to_the_mode_cluster_of_the_device_type()
+    {
+        var snapshot = Appliance((OperationalState, StateJson), (WasherMode, ModesJson), (DishwasherMode, ModesJson));
+        var change = Cmd(DeviceType.Appliance, Open("appliance.mode", "Delicate"));
+
+        TranslateInvokes(change, snapshot, MatterClusterMapper.DeviceTypeDishwasher).Should().ContainSingle()
+            .Which.ClusterId.Should().Be(DishwasherMode);
+        TranslateInvokes(change, snapshot, MatterClusterMapper.DeviceTypeMicrowaveOven).Should().BeEmpty();
+        TranslateInvokes(change, snapshot).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Appliance_and_water_heater_clusters_are_read_only_for_endpoints_whose_type_uses_them()
+    {
+        uint[] clusters = [OnOff, OperationalState, WasherMode, WaterHeaterMode];
+        const uint irrigation = 0x0040;
+
+        MatterClusterMapper.ClustersUsedBy(clusters, [irrigation]).Should().Equal(OnOff);
+        MatterClusterMapper.ClustersUsedBy(clusters, [irrigation, Washer]).Should().Equal(clusters);
+        MatterClusterMapper.ClustersUsedBy(clusters, [WaterHeaterType]).Should().Equal(clusters);
+        MatterClusterMapper.ClustersUsedBy(clusters, []).Should().Equal(clusters);
+    }
+
+    [Fact]
+    public void A_null_phase_list_declares_no_phase()
+    {
+        Discover(Appliance((OperationalState, """{"0":null,"1":null,"4":0}"""))).Phase.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_heater_whose_OnOff_cluster_lacks_the_attribute_is_off_on_both_paths()
+    {
+        var clusters = WaterHeater((OnOff, "{}"));
+
+        DiscoverHeater(clusters).IsOn.StateKey.Should().Be("on_off");
+        HeaterState(clusters).IsOn.Should().BeFalse();
     }
 
     [Fact]

@@ -145,7 +145,8 @@ public sealed partial class MatterPlugin
         {
             await ReadDescriptorAsync(ct);
             _attributes = await _plugin.ProbeMappedClustersAsync(
-                NodeId, EndpointId, _sourceId, ClustersToProbe(_advertisedSet), ct);
+                NodeId, EndpointId, _sourceId,
+                MatterClusterMapper.ClustersUsedBy(ClustersToProbe(_advertisedSet), _allDeviceTypes), ct);
             ApplySecondChanceDescriptor();
 
             if (_descriptorSucceeded && _advertisedSet is not null)

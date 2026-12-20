@@ -290,7 +290,7 @@ public sealed partial class MatterPlugin
             var manufacturer = await _plugin.ProbeManufacturerClustersAsync(NodeId, endpointId, advertised, ct);
 
             var advertisedSet = advertised.Count > 0 ? new HashSet<uint>(advertised) : null;
-            var clustersToProbe = ClustersToProbe(advertisedSet);
+            var clustersToProbe = MatterClusterMapper.ClustersUsedBy(ClustersToProbe(advertisedSet), allDeviceTypes);
             var attributes = await _plugin.ProbeMappedClustersAsync(NodeId, endpointId, sourceId, clustersToProbe, ct);
 
             var onOffUnread = descriptor.Succeeded

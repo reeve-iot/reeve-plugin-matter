@@ -351,8 +351,9 @@ public static class MatterStateTranslator
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
     {
         var systemMode = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrSystemMode);
-        var isOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff)
-            ?? (systemMode is { } mode && (int)mode == SystemModeHeat);
+        var isOn = snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+            ? ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false
+            : systemMode is { } mode && (int)mode == SystemModeHeat;
         var current = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrLocalTemperature);
         var target = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrThermostatHeatingSetpoint);
         return new WaterHeaterDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn,

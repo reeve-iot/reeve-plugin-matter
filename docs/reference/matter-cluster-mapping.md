@@ -163,7 +163,7 @@ An endpoint with the AirPurifier device type `0x002D` is an Air purifier device.
 
 An AirPurifier endpoint with neither OnOff nor Fan Control is refused: it is published as an Unknown device.
 
-- `airpurifier.isOn` follows OnOff `0x0006` when the endpoint has it and writes On or Off. Without OnOff it reads true while FanMode is not 0 and writes FanMode On 4 / Off 0 like a Fan. `fanMode`, `percent` and `direction` read and write as on a Fan.
+- `airpurifier.isOn` follows OnOff `0x0006` when the endpoint has it and writes On or Off. Without the OnOff cluster it reads true while FanMode is not 0 and writes FanMode On 4 / Off 0 like a Fan. `fanMode`, `percent` and `direction` read and write as on a Fan.
 - The readings are the clusters and units a Sensor maps: temperature, humidity, CO₂, VOC, PM1, PM2.5, PM10 and formaldehyde. `airQualityIndex` stays empty.
 - `airQuality` reads the AirQuality cluster `0x005B` ordinal 1–6 as `good`, `fair`, `moderate`, `poor`, `very_poor` or `extremely_poor`; Unknown (0) reads empty.
 - `hepaFilterLife` and `carbonFilterLife` read `Condition` (percent); `hepaFilterChange` and `carbonFilterChange` read `ChangeIndication` as `ok`, `warning` or `critical`. The HEPA filter is cluster `0x0071` and the activated carbon filter `0x0072`.
@@ -180,7 +180,7 @@ An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven de
 | `appliance.operationalState` | OperationalState `0x0060` `OperationalState` `0x0004` | Stopped, Running, Paused and Error read as `stopped`, `running`, `paused` and `error`; any other state reads empty |
 | `appliance.command` | OperationalState commands | `start` (Start `0x02`), `pause` (Pause `0x00`), `resume` (Resume `0x03`) and `stop` (Stop `0x01`), each offered only when the AcceptedCommandList names it, and sent to the endpoint's OperationalState cluster |
 | `appliance.mode` | Mode cluster of the device type: LaundryWasherMode `0x0051` for a washer and a dryer, DishwasherMode `0x0059`, MicrowaveOvenMode `0x005E` | The device's own `SupportedModes` labels are the tokens; choosing one sends `ChangeToMode` with the mode number the device reports for it. Read-only when `ChangeToMode` is not accepted |
-| `appliance.phase` | `PhaseList` `0x0000` entry at `CurrentPhase` `0x0001` | Declared when both are served; empty while `CurrentPhase` is null |
+| `appliance.phase` | `PhaseList` `0x0000` entry at `CurrentPhase` `0x0001` | Declared when `PhaseList` is a list (a null list means no phases) and `CurrentPhase` is served; empty while `CurrentPhase` is null |
 | `appliance.remainingTime` | `CountdownTime` `0x0002` | Seconds |
 | `appliance.error` | `OperationalError` `0x0005` | `NoError` reads empty; the other base errors read `UnableToStartOrResume`, `UnableToCompleteOperation` and `CommandInvalidInState`; a manufacturer error (`0x80`–`0xBF`) reads its `ErrorStateLabel`; any other id reads empty |
 | `appliance.isOn` | OnOff `0x0006` | Writes On or Off |
@@ -191,10 +191,10 @@ A command the device refuses in its response, or whose command or mode the lists
 
 An endpoint with the WaterHeater device type `0x050F` is a Water heater device, even though it carries a Thermostat. An endpoint with neither OnOff nor a Thermostat `SystemMode` is published as an Unknown device.
 
-- `waterheater.isOn` follows OnOff `0x0006` when the endpoint has it. Without OnOff it reads true while Thermostat `SystemMode` `0x001C` is Heat (4) and false otherwise, and writes Heat or Off (0).
+- `waterheater.isOn` follows OnOff `0x0006` when the endpoint has it. Without the OnOff cluster it reads true while Thermostat `SystemMode` `0x001C` is Heat (4) and false otherwise, and writes Heat or Off (0).
 - `currentTemperature` reads `LocalTemperature` `0x0000` and `targetTemperature` reads and writes `OccupiedHeatingSetpoint` `0x0012`, in hundredths of a degree. Each is declared only when the attribute is served. The target's range is `MinHeatSetpointLimit` to `MaxHeatSetpointLimit`, else `AbsMinHeatSetpointLimit` to `AbsMaxHeatSetpointLimit`, else open.
 - `waterheater.mode` is the `SupportedModes` labels of WaterHeaterMode `0x009E`, with `CurrentMode` read back and `ChangeToMode` sent for a choice.
-- A boost, an away mode, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement or the WaterHeaterManagement cluster are not mapped.
+- A boost, an away mode, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement or the WaterHeaterManagement cluster are not shown.
 
 ### Valve `0x0081`
 
