@@ -23,10 +23,29 @@ public static class MatterRvcResponses
         [77] = "BrushJammed", [78] = "NavigationSensorObscured",
     };
 
+    private static readonly Dictionary<int, string> BaseModeChangeStatusNames = new()
+    {
+        [1] = "UnsupportedMode", [2] = "GenericFailure", [3] = "InvalidInMode",
+    };
+
+    private static readonly Dictionary<int, string> BaseErrorStateNames = new()
+    {
+        [1] = "UnableToStartOrResume", [2] = "UnableToCompleteOperation", [3] = "CommandInvalidInState",
+    };
+
     public static string? ReadModeChangeFailure(string? responseJson) =>
         Describe(Field(responseJson, "0"), responseJson, "1", ModeChangeStatusNames, "status");
 
-    public static string? ReadOperationalFailure(string? responseJson)
+    public static string? ReadOperationalFailure(string? responseJson) =>
+        ReadOperationalFailure(responseJson, ErrorStateNames);
+
+    internal static string? ReadBaseModeChangeFailure(string? responseJson) =>
+        Describe(Field(responseJson, "0"), responseJson, "1", BaseModeChangeStatusNames, "status");
+
+    internal static string? ReadBaseOperationalFailure(string? responseJson) =>
+        ReadOperationalFailure(responseJson, BaseErrorStateNames);
+
+    private static string? ReadOperationalFailure(string? responseJson, Dictionary<int, string> names)
     {
         var state = Field(responseJson, "0");
         if (state is not { ValueKind: JsonValueKind.Object } wrapper) return null;
@@ -35,7 +54,7 @@ public static class MatterRvcResponses
         var label = wrapper.TryGetProperty("1", out var labelled) &&
                     labelled is { ValueKind: JsonValueKind.String, } ? labelled
             : wrapper.TryGetProperty("2", out var detailed) ? detailed : default;
-        return Describe(id, label, ErrorStateNames, "error");
+        return Describe(id, label, names, "error");
     }
 
     public static bool IsAlreadyInThatState(string? responseJson)

@@ -79,11 +79,12 @@ internal sealed partial class MatterTypedCommandSender(
         var deviceSnapshot = await StateForCommandAsync(deviceSourceId, nodeId, endpointId, command, ct);
         MatterCommandTranslator.RefuseUnconvertibleClosurePosition(command, deviceSnapshot, coverFlavour);
         MatterCommandTranslator.RefuseWhileLatched(command, deviceSnapshot, coverFlavour);
-        var writes = MatterCommandTranslator.Translate(command, deviceSnapshot, coverFlavour);
-        var invokes = MatterCommandTranslator.TranslateInvokes(command, deviceSnapshot);
+        var deviceTypeId = stateView.DeclaredDeviceTypeId(deviceSourceId);
+        var writes = MatterCommandTranslator.Translate(command, deviceSnapshot, coverFlavour, deviceTypeId);
+        var invokes = MatterCommandTranslator.TranslateInvokes(command, deviceSnapshot, deviceTypeId);
 
-        var withheld = MatterCommandTranslator.ValuesWithheldFromTheWire(command, deviceSnapshot);
-        RefuseUnservedValues(target, command, deviceSnapshot, coverFlavour, writes.Count + invokes.Count, withheld);
+        var withheld = MatterCommandTranslator.ValuesWithheldFromTheWire(command, deviceSnapshot, deviceTypeId);
+        RefuseUnservedValues(target, command, deviceSnapshot, coverFlavour, deviceTypeId, writes.Count + invokes.Count, withheld);
         LogWithheldValues(target, withheld);
 
         var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
@@ -119,13 +120,13 @@ internal sealed partial class MatterTypedCommandSender(
 
     private void RefuseUnservedValues(
         Target target, DeviceCommand command, IReadOnlyDictionary<uint, string> deviceSnapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour, int wireOperations, IReadOnlyList<WithheldValue> withheld)
+        MatterClusterMapper.CoverFlavour coverFlavour, uint deviceTypeId, int wireOperations, IReadOnlyList<WithheldValue> withheld)
     {
         var withheldKeys = withheld.Select(value => value.Key).ToHashSet(StringComparer.Ordinal);
 
         var unserved = command.Values
             .Where(value => !withheldKeys.Contains(value.Key)
-                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot, coverFlavour))
+                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot, coverFlavour, deviceTypeId))
             .Select(value => value.Key)
             .ToArray();
 
@@ -283,11 +284,16 @@ internal sealed partial class MatterTypedCommandSender(
         MatterClusterMapper.ClusterRvcRunMode or MatterClusterMapper.ClusterRvcCleanMode
             => MatterRvcResponses.ReadModeChangeFailure(responseJson),
         MatterClusterMapper.ClusterRvcOperationalState
-            when (commandId is MatterCommandTranslator.CommandOperationalPause
+            when (commandId is MatterClusterMapper.OperationalStateCommandPause
                     or MatterCommandTranslator.CommandOperationalGoHome)
                 && MatterRvcResponses.IsAlreadyInThatState(responseJson) => null,
         MatterClusterMapper.ClusterRvcOperationalState
             => MatterRvcResponses.ReadOperationalFailure(responseJson),
+        MatterClusterMapper.ClusterOperationalState
+            => MatterRvcResponses.ReadBaseOperationalFailure(responseJson),
+        MatterClusterMapper.ClusterLaundryWasherMode or MatterClusterMapper.ClusterDishwasherMode
+            or MatterClusterMapper.ClusterMicrowaveOvenMode or MatterClusterMapper.ClusterWaterHeaterMode
+            => MatterRvcResponses.ReadBaseModeChangeFailure(responseJson),
         _ => null,
     };
 
@@ -399,7 +405,8 @@ internal sealed partial class MatterTypedCommandSender(
     {
         try
         {
-            return MatterCommandTranslator.ClustersConsultedBy(command, state, CoverFlavourOf(deviceSourceId));
+            return MatterCommandTranslator.ClustersConsultedBy(
+                command, state, CoverFlavourOf(deviceSourceId), stateView.DeclaredDeviceTypeId(deviceSourceId));
         }
         catch (NotSupportedException ex)
         {

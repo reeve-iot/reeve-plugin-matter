@@ -143,8 +143,6 @@ public static class MatterStateTranslator
         [5] = DoorStateTokens.Ajar,
     };
 
-    private static readonly Dictionary<int, string> ValveStateTokenMap = new Dictionary<int, string>();
-
     public static CanonicalDevice? Translate(
         Guid id,
         string sourceId,
@@ -187,6 +185,9 @@ public static class MatterStateTranslator
             MatterClusterMapper.DeviceClass.Switch => clusters.Contains(MatterClusterMapper.ClusterOnOff)
                 ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
                 : null,
+            MatterClusterMapper.DeviceClass.Outlet => clusters.Contains(MatterClusterMapper.ClusterOnOff)
+                ? BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                : null,
             MatterClusterMapper.DeviceClass.SceneController =>
                 new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
                     UnmappedProperties: unmapped, BatteryLevel: batteryLevel, BatteryLow: batteryLow),
@@ -202,6 +203,12 @@ public static class MatterStateTranslator
                 BuildFan(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.AirPurifier =>
                 BuildAirPurifier(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+            MatterClusterMapper.DeviceClass.Appliance => MatterClusterMapper.AppliancePublishes(snapshot, deviceTypeId)
+                ? BuildAppliance(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, deviceTypeId)
+                : null,
+            MatterClusterMapper.DeviceClass.WaterHeater => MatterClusterMapper.WaterHeaterPublishes(snapshot)
+                ? BuildWaterHeater(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped)
+                : null,
             MatterClusterMapper.DeviceClass.Valve =>
                 BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.Speaker =>
@@ -269,6 +276,92 @@ public static class MatterStateTranslator
             SelectedAreas = reported is null ? null : areas.TokensFor(reported),
             CurrentArea = currentAreaId is null ? null : areas.TokenFor(currentAreaId.Value),
         };
+    }
+
+    private static readonly IReadOnlyDictionary<int, string> ApplianceOperationalStateToken = new Dictionary<int, string>
+    {
+        [0x00] = ApplianceOperationalStateTokens.Stopped,
+        [0x01] = ApplianceOperationalStateTokens.Running,
+        [0x02] = ApplianceOperationalStateTokens.Paused,
+        [0x03] = ApplianceOperationalStateTokens.Error,
+    };
+
+    private static readonly IReadOnlyDictionary<int, string> OperationalErrorName = new Dictionary<int, string>
+    {
+        [0x01] = "UnableToStartOrResume",
+        [0x02] = "UnableToCompleteOperation",
+        [0x03] = "CommandInvalidInState",
+    };
+
+    private const int ManufacturerErrorFirst = 0x80;
+    private const int ManufacturerErrorLast = 0xBF;
+    private const int SystemModeHeat = 4;
+
+    private static ApplianceDevice BuildAppliance(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId)
+    {
+        var operational = MatterClusterMapper.ClusterOperationalState;
+        var modeCluster = MatterClusterMapper.ApplianceModeCluster(deviceTypeId);
+        var countdown = ReadNumber(snapshot, operational, MatterClusterMapper.OperationalStateAttrCountdownTime);
+        return new ApplianceDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
+            DeviceClass: MatterClusterMapper.ApplianceClassToken(deviceTypeId),
+            OperationalState: ReadEnum(snapshot, operational,
+                MatterClusterMapper.OperationalStateAttrOperationalState, ApplianceOperationalStateToken),
+            Command: null,
+            Mode: modeCluster is { } cluster ? ReadSelectedModeLabel(snapshot, cluster) : null,
+            Phase: ReadCurrentPhase(snapshot),
+            RemainingTime: countdown is { } seconds ? (int)Math.Round(seconds) : null,
+            Error: ReadOperationalError(snapshot),
+            IsOn: snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+                ? ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff)
+                : null,
+            UnmappedProperties: unmapped);
+    }
+
+    private static string? ReadCurrentPhase(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var operational = MatterClusterMapper.ClusterOperationalState;
+        if (ReadNumber(snapshot, operational, MatterClusterMapper.OperationalStateAttrCurrentPhase) is not { } phase) return null;
+        if (!TryGetArrayAttribute(snapshot, operational, MatterClusterMapper.OperationalStateAttrPhaseList, out var phases)) return null;
+        var index = (int)phase;
+        if (index < 0 || index >= phases.GetArrayLength()) return null;
+        var entry = phases[index];
+        return entry.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(entry.GetString()) ? entry.GetString() : null;
+    }
+
+    private static string? ReadOperationalError(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var operational = MatterClusterMapper.ClusterOperationalState;
+        if (ReadStructNumber(snapshot, operational, MatterClusterMapper.OperationalStateAttrOperationalError, "0") is not { } raw)
+            return null;
+        var errorId = (int)raw;
+        if (OperationalErrorName.TryGetValue(errorId, out var name)) return name;
+        if (errorId < ManufacturerErrorFirst || errorId > ManufacturerErrorLast) return null;
+        if (!TryGetAttribute(snapshot, operational, MatterClusterMapper.OperationalStateAttrOperationalError, out var error)
+            || !error.TryGetProperty("1", out var label)
+            || label.ValueKind != JsonValueKind.String) return null;
+        return string.IsNullOrWhiteSpace(label.GetString()) ? null : label.GetString();
+    }
+
+    private static WaterHeaterDevice BuildWaterHeater(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var systemMode = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrSystemMode);
+        var isOn = snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+            ? ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false
+            : systemMode is { } mode && (int)mode == SystemModeHeat;
+        var current = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrLocalTemperature);
+        var target = ReadNumber(snapshot, MatterClusterMapper.ClusterThermostat, AttrThermostatHeatingSetpoint);
+        return new WaterHeaterDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn,
+            CurrentTemperature: current is { } c ? c / CentiDegreePerDegree : null,
+            TargetTemperature: target is { } t ? t / CentiDegreePerDegree : null,
+            Mode: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode),
+            AwayMode: null,
+            UnmappedProperties: unmapped);
     }
 
     private readonly record struct BooleanStateReading(
@@ -465,8 +558,14 @@ public static class MatterStateTranslator
             ? (lockout > 0 ? ChildLockTokens.Locked : ChildLockTokens.Unlocked)
             : null;
 
+        var thermostat = ScopedCluster(snapshot, MatterClusterMapper.ClusterThermostat);
+        var fan = ScopedCluster(snapshot, MatterClusterMapper.ClusterFanControl);
+
         return new ClimateDevice(
             id, sourceId, friendlyName, online, lastUpdateUtc,
+            RunningState: MatterThermostatMembers.RunningState(thermostat),
+            Preset: MatterThermostatMembers.ActivePreset(thermostat),
+            FanMode: MatterThermostatMembers.FanMode(fan),
             ChildLock: childLock,
             CurrentTemperature: cur is { } c ? c / CentiDegreePerDegree : null,
             TargetTemperature: target is { } t ? t / CentiDegreePerDegree : null,
@@ -668,7 +767,10 @@ public static class MatterStateTranslator
 
         var direction = ReadEnum(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanAirflowDirection, FanDirectionTokenMap);
 
+        var fan = ScopedCluster(snapshot, MatterClusterMapper.ClusterFanControl);
         return new FanDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn, fanMode,
+            Oscillating: MatterFanMembers.Oscillating(fan),
+            PresetMode: MatterFanMembers.WindPreset(fan),
             Percent: percent,
             UnmappedProperties: unmapped,
             Direction: direction,
@@ -712,8 +814,11 @@ public static class MatterStateTranslator
         var air = ReadAir(new SensorReader(snapshot));
         var airQuality = ReadEnum(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality, AirQualityToken);
 
+        var fan = ScopedCluster(snapshot, MatterClusterMapper.ClusterFanControl);
         return new AirPurifierDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn,
             FanMode: fanMode,
+            Oscillating: MatterFanMembers.Oscillating(fan),
+            PresetMode: MatterFanMembers.WindPreset(fan),
             Percent: percent,
             Direction: direction,
             Temperature: air.Temperature,
@@ -750,6 +855,31 @@ public static class MatterStateTranslator
         return new SwitchDevice(id, sourceId, friendlyName, online, ts, channels,
             UnmappedProperties: unmapped);
     }
+
+    private static OutletDevice BuildOutlet(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var on = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false;
+        var channels = new List<OutletChannel> { new(1, on, null, "On/Off") };
+        return new OutletDevice(id, sourceId, friendlyName, online, ts, channels, ReadPowerSpec(snapshot),
+            UnmappedProperties: unmapped);
+    }
+
+    internal static PowerSpec? ReadPowerSpec(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var reader = new SensorReader(snapshot);
+        var power = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower, 1000.0);
+        var voltage = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage, 1000.0);
+        var current = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent, 1000.0);
+        var energy = reader.CumulativeEnergy();
+        return power is null && voltage is null && current is null && energy is null
+            ? null
+            : new PowerSpec(power, energy, voltage, current);
+    }
+
+    private const double MilliwattHoursPerWattHour = 1000.0;
 
     private const string MptzFieldPan = "0";
     private const string MptzFieldTilt = "1";
@@ -931,13 +1061,11 @@ public static class MatterStateTranslator
     {
         var currentStateRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveCurrentState);
         bool isOpen = currentStateRaw is { } cs && (int)cs == 1;
-        string? valveState = currentStateRaw is { } vs && ValveStateTokenMap.TryGetValue((int)vs, out var tok) ? tok : null;
 
         var levelRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveCurrentLevel);
         int? position = levelRaw is { } lv ? (int)Math.Clamp(Math.Round(lv, MidpointRounding.AwayFromZero), 0, 100) : null;
 
         return new ValveDevice(id, sourceId, friendlyName, online, ts, isOpen,
-            State: valveState,
             Position: position,
             UnmappedProperties: unmapped,
             BatteryLow: batteryLow);
@@ -1355,7 +1483,8 @@ public static class MatterStateTranslator
         catch (JsonException) { return null; }
     }
 
-    internal static double? ReadEemCumulativeEnergyImported(JsonElement root)
+    internal static double? ReadEemCumulativeEnergyImported(
+        JsonElement root)
     {
         try
         {
@@ -1364,7 +1493,7 @@ public static class MatterStateTranslator
             if (attrEl.ValueKind != JsonValueKind.Object) return null;
             if (!attrEl.TryGetProperty(EemStructFieldEnergy, out var fieldEl)) return null;
             if (!fieldEl.TryGetDouble(out var mwh)) return null;
-            return mwh / 1_000_000.0;
+            return mwh / MilliwattHoursPerWattHour;
         }
         catch (JsonException)
         {

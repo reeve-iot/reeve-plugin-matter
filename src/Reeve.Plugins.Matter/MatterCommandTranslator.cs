@@ -107,7 +107,8 @@ public static class MatterCommandTranslator
     public static IReadOnlyList<ClusterWrite> Translate(
         DeviceCommand command,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
+        uint deviceTypeId = 0)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -132,10 +133,10 @@ public static class MatterCommandTranslator
                 TranslateClimate(command, writes, deviceSnapshot);
                 break;
             case DeviceType.Fan:
-                TranslateFan(command, writes, "fan", null);
+                TranslateFan(command, writes, "fan", deviceSnapshot, followsOnOff: false);
                 break;
             case DeviceType.AirPurifier:
-                TranslateFan(command, writes, "airpurifier", deviceSnapshot);
+                TranslateFan(command, writes, "airpurifier", deviceSnapshot, followsOnOff: true);
                 break;
             case DeviceType.Valve:
                 TranslateValve(command, writes);
@@ -149,6 +150,12 @@ public static class MatterCommandTranslator
             case DeviceType.Chime:
                 TranslateChime(command, writes, deviceSnapshot);
                 break;
+            case DeviceType.Appliance:
+                TranslateAppliance(command, writes);
+                break;
+            case DeviceType.WaterHeater:
+                TranslateWaterHeater(command, writes, deviceSnapshot);
+                break;
 
             default:
                 break;
@@ -159,13 +166,14 @@ public static class MatterCommandTranslator
 
     public static IReadOnlyCollection<uint> ClustersConsultedBy(
         DeviceCommand command, IReadOnlyDictionary<uint, string> snapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
+        uint deviceTypeId = 0)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         var probe = new MatterSnapshotProbe(snapshot);
-        Translate(command, probe, coverFlavour);
-        TranslateInvokes(command, probe);
+        Translate(command, probe, coverFlavour, deviceTypeId);
+        TranslateInvokes(command, probe, deviceTypeId);
         ColorIsTemperatureOnly(command, probe);
         return probe.GetConsulted();
     }
@@ -207,17 +215,16 @@ public static class MatterCommandTranslator
         DeviceType deviceType,
         DeviceCommandValue value,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
-        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering)
+        MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
+        uint deviceTypeId = 0)
     {
         var single = new DeviceCommand(deviceType, [value]);
-        return Translate(single, deviceSnapshot, coverFlavour).Count > 0 || TranslateInvokes(single, deviceSnapshot).Count > 0;
+        return Translate(single, deviceSnapshot, coverFlavour, deviceTypeId).Count > 0
+            || TranslateInvokes(single, deviceSnapshot, deviceTypeId).Count > 0;
     }
 
     public readonly record struct ClusterInvoke(uint ClusterId, uint CommandId, string CommandJson);
 
-    private const uint CommandChangeToMode = 0x00;
-    internal const uint CommandOperationalPause  = 0x00;
-    private const uint CommandOperationalResume = 0x03;
     internal const uint CommandOperationalGoHome = 0x80;
     private const uint CommandIdentify = 0x00;
     private const int IdentifySeconds = 15;
@@ -229,17 +236,20 @@ public static class MatterCommandTranslator
 
     public static IReadOnlyList<ClusterInvoke> TranslateInvokes(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
-        => PlanInvokes(command, deviceSnapshot).Invokes;
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        uint deviceTypeId = 0)
+        => PlanInvokes(command, deviceSnapshot, deviceTypeId).Invokes;
 
     public static IReadOnlyList<WithheldValue> ValuesWithheldFromTheWire(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
-        => PlanInvokes(command, deviceSnapshot).Withheld;
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        uint deviceTypeId = 0)
+        => PlanInvokes(command, deviceSnapshot, deviceTypeId).Withheld;
 
     private static (IReadOnlyList<ClusterInvoke> Invokes, IReadOnlyList<WithheldValue> Withheld) PlanInvokes(
         DeviceCommand command,
-        IReadOnlyDictionary<uint, string>? deviceSnapshot)
+        IReadOnlyDictionary<uint, string>? deviceSnapshot,
+        uint deviceTypeId)
     {
         ArgumentNullException.ThrowIfNull(command);
 
@@ -261,6 +271,21 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.AirPurifier)
         {
             return (TranslateAirPurifierInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.Climate)
+        {
+            return (TranslateClimateInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.Appliance)
+        {
+            return (TranslateApplianceInvokes(command, deviceSnapshot, deviceTypeId), []);
+        }
+
+        if (command.DeviceType == DeviceType.WaterHeater)
+        {
+            return (TranslateWaterHeaterInvokes(command, deviceSnapshot), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
@@ -342,7 +367,7 @@ public static class MatterCommandTranslator
         if (mode is not null)
         {
             invokes.Add(new ClusterInvoke(
-                MatterClusterMapper.ClusterRvcCleanMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
+                MatterClusterMapper.ClusterRvcCleanMode, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}"));
         }
     }
 
@@ -393,7 +418,7 @@ public static class MatterCommandTranslator
                 if (MatterStateTranslator.IsVacuumPaused(snapshot))
                 {
                     return new ClusterInvoke(
-                        MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalResume, "{}");
+                        MatterClusterMapper.ClusterRvcOperationalState, MatterClusterMapper.OperationalStateCommandResume, "{}");
                 }
 
                 return ChangeToTaggedMode(snapshot, MatterStateTranslator.RvcRunModeTagCleaning);
@@ -403,7 +428,7 @@ public static class MatterCommandTranslator
 
             case VacuumCommandTokens.Pause:
                 return new ClusterInvoke(
-                    MatterClusterMapper.ClusterRvcOperationalState, CommandOperationalPause, "{}");
+                    MatterClusterMapper.ClusterRvcOperationalState, MatterClusterMapper.OperationalStateCommandPause, "{}");
 
             case VacuumCommandTokens.ReturnToBase:
                 return new ClusterInvoke(
@@ -424,7 +449,7 @@ public static class MatterCommandTranslator
             snapshot, MatterClusterMapper.ClusterRvcRunMode, tag);
         return mode is null
             ? null
-            : new ClusterInvoke(MatterClusterMapper.ClusterRvcRunMode, CommandChangeToMode, $"{{\"0\":{mode.Value}}}");
+            : new ClusterInvoke(MatterClusterMapper.ClusterRvcRunMode, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}");
     }
 
     private static void TranslateLight(DeviceCommand command, List<ClusterWrite> writes)
@@ -688,6 +713,12 @@ public static class MatterCommandTranslator
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrOccupiedCoolingSetpoint, Int(CelsiusToCentiDegrees(coolingC))));
         }
 
+        if (TryGetToken(command, "climate.fanMode", out var climateFan)
+            && MatterThermostatMembers.FanModeFor(ClusterRoot(snapshot, MatterClusterMapper.ClusterFanControl), climateFan) is { } climateFanWire)
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(climateFanWire)));
+        }
+
         if (TryGetToken(command, "climate.childLock", out var childLock))
         {
             if (childLock == ChildLockTokens.Unlocked)
@@ -754,12 +785,18 @@ public static class MatterCommandTranslator
         return AttrOccupiedHeatingSetpoint;
     }
 
+    private static JsonElement ClusterRoot(IReadOnlyDictionary<uint, string>? snapshot, uint clusterId) =>
+        snapshot is not null && snapshot.TryGetValue(clusterId, out var json) ? MatterJson.Root(json) : default;
+
     private static void TranslateFan(
-        DeviceCommand command, List<ClusterWrite> writes, string root, IReadOnlyDictionary<uint, string>? snapshot)
+        DeviceCommand command, List<ClusterWrite> writes, string root, IReadOnlyDictionary<uint, string>? snapshot,
+        bool followsOnOff)
     {
+        TranslateFanMembers(command, writes, root, snapshot);
+
         if (TryGetBool(command, $"{root}.isOn", out var isOn))
         {
-            writes.Add(snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+            writes.Add(followsOnOff && snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
                 ? new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn))
                 : new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(isOn ? (byte)4 : (byte)0)));
         }
@@ -780,6 +817,106 @@ public static class MatterCommandTranslator
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanAirflowDirection, Int(directionWire)));
         }
+    }
+
+    private static void TranslateFanMembers(
+        DeviceCommand command, List<ClusterWrite> writes, string root, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (TryGetBool(command, $"{root}.oscillating", out var oscillating)
+            && MatterFanMembers.RockSettingFor(ClusterRoot(snapshot, MatterClusterMapper.ClusterFanControl), oscillating) is { } rock)
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, MatterFanMembers.RockSettingAttributeId, Int(rock)));
+        }
+
+        if (TryGetOpenEnum(command, $"{root}.presetMode", out var preset)
+            && MatterFanMembers.WindSettingFor(ClusterRoot(snapshot, MatterClusterMapper.ClusterFanControl), preset) is { } wind)
+        {
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, MatterFanMembers.WindSettingAttributeId, Int(wind)));
+        }
+    }
+
+    private static void TranslateAppliance(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, "appliance.isOn", out var isOn))
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
+    }
+
+    private static void TranslateWaterHeater(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (TryGetBool(command, "waterheater.isOn", out var isOn))
+        {
+            if (snapshot is null || snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff))
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
+            else
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrSystemMode,
+                    Int(isOn ? WaterHeaterSystemModeHeat : WaterHeaterSystemModeOff)));
+        }
+
+        if (TryGetNumber(command, "waterheater.targetTemperature", out var targetC))
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterThermostat, AttrOccupiedHeatingSetpoint,
+                Int(CelsiusToCentiDegrees(targetC))));
+    }
+
+    private const int WaterHeaterSystemModeOff = 0;
+    private const int WaterHeaterSystemModeHeat = 4;
+
+    private static IReadOnlyList<ClusterInvoke> TranslateApplianceInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot, uint deviceTypeId)
+    {
+        if (snapshot is null) return [];
+        var invokes = new List<ClusterInvoke>();
+
+        if (TryGetToken(command, "appliance.command", out var verb)
+            && snapshot.ContainsKey(MatterClusterMapper.ClusterOperationalState)
+            && MatterClusterMapper.ApplianceCommandVerbs
+                .Where(known => known.Verb == verb.Trim())
+                .Select(known => (uint?)known.CommandId)
+                .FirstOrDefault() is { } commandId)
+        {
+            invokes.Add(new ClusterInvoke(
+                MatterClusterMapper.ClusterOperationalState, commandId, MatterWriteCommandMapping.EmptyCommandPayload));
+        }
+
+        if (TryGetOpenEnum(command, "appliance.mode", out var label)
+            && MatterClusterMapper.ApplianceModeCluster(deviceTypeId) is { } modeCluster
+            && snapshot.ContainsKey(modeCluster)
+            && ChangeToModeByLabel(snapshot, modeCluster, label) is { } change)
+        {
+            invokes.Add(change);
+        }
+
+        return invokes;
+    }
+
+    private static IReadOnlyList<ClusterInvoke> TranslateWaterHeaterInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (snapshot is null || !TryGetOpenEnum(command, "waterheater.mode", out var label)
+            || !snapshot.ContainsKey(MatterClusterMapper.ClusterWaterHeaterMode)
+            || ChangeToModeByLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode, label) is not { } change)
+            return [];
+        return [change];
+    }
+
+    private static ClusterInvoke? ChangeToModeByLabel(
+        IReadOnlyDictionary<uint, string> snapshot, uint modeCluster, string label)
+    {
+        var mode = MatterStateTranslator.FindModeOrdinalByLabel(snapshot, modeCluster, label);
+        return mode is null
+            ? null
+            : new ClusterInvoke(modeCluster, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}");
+    }
+
+    private static IReadOnlyList<ClusterInvoke> TranslateClimateInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (!TryGetToken(command, "climate.preset", out var preset)
+            || MatterThermostatMembers.PresetHandleFor(ClusterRoot(snapshot, MatterClusterMapper.ClusterThermostat), preset) is not { } handle)
+            return [];
+        return [new ClusterInvoke(
+            MatterClusterMapper.ClusterThermostat, MatterThermostatMembers.CommandSetActivePreset,
+            $"{{\"{MatterThermostatMembers.PresetHandleField}\":\"{JsonEncodedText.Encode(handle)}\"}}")];
     }
 
     private static IReadOnlyList<ClusterInvoke> TranslateAirPurifierInvokes(
@@ -804,6 +941,18 @@ public static class MatterCommandTranslator
         {
             var target = isOpen ? ValveTargetStateOpen : ValveTargetStateClosed;
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveTargetState, Int(target)));
+        }
+
+        if (TryGetToken(command, "valve.state", out var motion))
+        {
+            var direction = motion.Trim().ToLowerInvariant() switch
+            {
+                ValveStateTokens.Opening => ValveTargetStateOpen,
+                ValveStateTokens.Closing => ValveTargetStateClosed,
+                _ => (byte?)null,
+            };
+            if (direction is { } target)
+                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveTargetState, Int(target)));
         }
     }
 
@@ -1102,6 +1251,21 @@ public static class MatterCommandTranslator
             && entry.TryGetProperty(MatterClusterMapper.PresetFieldId, out var entryId)
             && entryId.ValueKind == JsonValueKind.Number
             && entryId.TryGetInt32(out id);
+    }
+
+    private static bool TryGetOpenEnum(DeviceCommand command, string key, out string value)
+    {
+        foreach (var v in command.Values)
+        {
+            if (v.Key == key && v.Kind == CapabilityKind.OpenEnum && (v.TextValue ?? v.TokenValue) is { } text)
+            {
+                value = text;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
     }
 
     private static bool TryGetToken(DeviceCommand command, string key, out string value)

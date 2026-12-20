@@ -10,7 +10,10 @@ public sealed partial class MatterPlugin
     private readonly ConcurrentDictionary<ulong, ushort[]> _stripEndpoints = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _stripStoreVerifiedAt = new();
 
-    private readonly record struct StripCandidate(ushort EndpointId, DiscoveredSwitchDevice Device, IReadOnlyList<uint> Advertised);
+    private readonly record struct StripCandidate(ushort EndpointId, TypedDiscoveredDevice Device, IReadOnlyList<uint> Advertised);
+
+    private static bool IsSingleChannelPlug(TypedDiscoveredDevice device) =>
+        device is DiscoveredSwitchDevice { Channels.Count: 1 } or DiscoveredOutletDevice { Channels.Count: 1 };
 
     private sealed class DescribeCapture
     {
@@ -110,6 +113,16 @@ public sealed partial class MatterPlugin
         _stripEndpoints.TryGetValue(node.NodeId, out var live) ? live
         : _stripStoreVerifiedAt.ContainsKey(node.NodeId) ? [] : node.FoldedSwitchEndpoints ?? [];
 
+    private static bool StripFolds(
+        IReadOnlyList<StripCandidate> candidates, bool previouslyFolded, bool nodeLooksBridged, bool complete) =>
+        complete && !nodeLooksBridged
+        && (candidates.Count >= 2 || (candidates.Count == 1 && previouslyFolded));
+
+    private bool StripStaysSeparate(
+        StoredNode node, IReadOnlyList<StripCandidate> candidates, bool nodeLooksBridged, HashSet<ushort> noVerdict) =>
+        !(noVerdict.Count > 0 && KnownStrip(node).Length > 0)
+        && !StripFolds(candidates, KnownStrip(node).Length > 0, nodeLooksBridged, noVerdict.Count == 0);
+
     private async Task<ushort[]?> PublishSwitchEndpointsAsync(
         StoredNode node, IReadOnlyList<StripCandidate> candidates, bool nodeLooksBridged,
         HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
@@ -129,7 +142,7 @@ public sealed partial class MatterPlugin
             return kept;
         }
 
-        var fold = complete && !nodeLooksBridged && (candidates.Count >= 2 || (candidates.Count == 1 && previous.Length > 0));
+        var fold = StripFolds(candidates, previous.Length > 0, nodeLooksBridged, complete);
 
         if (!fold)
         {
@@ -137,7 +150,7 @@ public sealed partial class MatterPlugin
             {
                 await PublishDiscoveredAsync(candidate.Device, ct);
                 LogEndpointDiscovered(
-                    _logger, _instanceId, node.NodeId, candidate.EndpointId, nameof(DiscoveredSwitchDevice), candidate.Device.SourceId);
+                    _logger, _instanceId, node.NodeId, candidate.EndpointId, candidate.Device.GetType().Name, candidate.Device.SourceId);
             }
 
             if (previous.Length > 0) await CommitStripAsync(node, null, ct);
@@ -152,7 +165,14 @@ public sealed partial class MatterPlugin
             members.Add(new MatterStripMember(candidate.EndpointId, label ?? string.Empty));
         }
 
-        var strip = MatterStrips.Build(node.NodeId, ordered[0].Device, members, previous);
+        TypedDiscoveredDevice strip = ordered[0].Device switch
+        {
+            DiscoveredOutletDevice outlet => MatterStrips.Build(node.NodeId, outlet, members, previous),
+            DiscoveredSwitchDevice plain when ordered.Any(c => c.Device is DiscoveredOutletDevice) =>
+                MatterStrips.BuildAsOutlet(node.NodeId, plain, members, previous),
+            DiscoveredSwitchDevice plain => MatterStrips.Build(node.NodeId, plain, members, previous),
+            var other => throw new InvalidOperationException($"{other.GetType().Name} cannot be folded into a strip."),
+        };
         var endpoints = ordered.Select(c => c.EndpointId).ToArray();
 
         RedirectMembersToAnchor(node.NodeId, endpoints, batteryTargets);
@@ -209,8 +229,10 @@ public sealed partial class MatterPlugin
     {
         var anchorSource = DeviceSourceId(nodeId, members.Min());
         var version = StateVersionOf(anchorSource);
-        var channels = MatterStrips.ChannelsOf(members, ep => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep)));
-        if (channels is null)
+        Func<ushort, IReadOnlyDictionary<uint, string>> snapshotOf = ep => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep));
+        var channels = MatterStrips.ChannelsOf(members, snapshotOf);
+        var outletChannels = MatterStrips.OutletChannelsOf(members, snapshotOf);
+        if (channels is null || outletChannels is null)
         {
             LogStateHeldBack(_logger, _instanceId, anchorSource);
             return;
@@ -224,9 +246,26 @@ public sealed partial class MatterPlugin
         var translated = MatterStateTranslator.Translate(
             deviceId, anchorSource, friendlyName, anchorSnapshot, online: online, lastUpdateUtc: DateTimeOffset.UtcNow,
             deviceTypeId: deviceTypeId);
-        CanonicalDevice state = translated is SwitchDevice sw
-            ? sw with { Channels = channels }
-            : new SwitchDevice(deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, channels);
+        if (translated is not (null or SwitchDevice or OutletDevice))
+        {
+            LogStateHeldBack(_logger, _instanceId, anchorSource);
+            return;
+        }
+
+        var anyPlug = members.Any(ep => MatterStateTranslator.Translate(
+            deviceId, DeviceSourceId(nodeId, ep), friendlyName, _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep)),
+            online, DateTimeOffset.UtcNow,
+            _deviceTypeIds.TryGetValue(DeviceSourceId(nodeId, ep), out var memberType) ? memberType : 0u) is OutletDevice);
+        CanonicalDevice state = translated switch
+        {
+            OutletDevice outlet => outlet with { Channels = outletChannels, Power = null },
+            SwitchDevice sw when anyPlug => new OutletDevice(
+                deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, outletChannels, null,
+                UnmappedProperties: sw.UnmappedProperties),
+            SwitchDevice sw => sw with { Channels = channels },
+            _ when anyPlug => new OutletDevice(deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, outletChannels, null),
+            _ => new SwitchDevice(deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, channels),
+        };
 
         state = ApplyVendorState(anchorSource, state, anchorSnapshot);
         await _host.DeviceEvents.DeviceStateChangedAsync(anchorSource, state, rawVendorPayload, ct);
@@ -277,7 +316,7 @@ public sealed partial class MatterPlugin
         if (appInterviews.Any(iv => IsBridged(iv) || iv.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator)))
             return false;
 
-        var switches = 0;
+        var plugs = new List<TypedDiscoveredDevice>();
         foreach (var iv in appInterviews)
         {
             var sourceId = DeviceSourceId(node.NodeId, iv.EndpointId);
@@ -285,10 +324,10 @@ public sealed partial class MatterPlugin
             var mapped = iv.DeviceTypes.Length > 0
                 ? MatterClusterMapper.Map(sourceId, "-", snapshot, iv.DeviceTypes)
                 : MatterClusterMapper.Map(sourceId, "-", snapshot, node.DeviceTypeId);
-            if (mapped is DiscoveredSwitchDevice { Channels.Count: 1 }) switches++;
+            if (IsSingleChannelPlug(mapped)) plugs.Add(mapped);
         }
 
-        return switches >= 2;
+        return plugs.Count >= 2;
     }
 
     public bool SupportsRedescribe => true;

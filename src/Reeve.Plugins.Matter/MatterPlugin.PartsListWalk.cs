@@ -66,6 +66,7 @@ public sealed partial class MatterPlugin
         private readonly HashSet<ushort> _answeredButUnread = [];
         private readonly List<StripCandidate> _switchCandidates = [];
         private readonly List<WalkedEndpoint> _held = [];
+        private readonly Dictionary<ushort, WalkedEndpoint> _candidateEndpoints = [];
         private readonly Dictionary<ushort, IReadOnlyList<ushort>> _bridgedNodeParts = [];
         private readonly Dictionary<ushort, string> _bridgedNodeNames = [];
 
@@ -119,6 +120,7 @@ public sealed partial class MatterPlugin
             var resolvedSet = _resolvedEndpoints.ToHashSet();
             _noVerdict = _partsList.Where(ep => !resolvedSet.Contains(ep) || _answeredButUnread.Contains(ep)).ToHashSet();
 
+            HoldSeparateCandidates();
             await ComposeEndpointsAsync(ct);
             await FoldSwitchEndpointsAsync(ct);
             await SettleSceneControllerAsync(ct);
@@ -288,7 +290,7 @@ public sealed partial class MatterPlugin
             var manufacturer = await _plugin.ProbeManufacturerClustersAsync(NodeId, endpointId, advertised, ct);
 
             var advertisedSet = advertised.Count > 0 ? new HashSet<uint>(advertised) : null;
-            var clustersToProbe = ClustersToProbe(advertisedSet);
+            var clustersToProbe = MatterClusterMapper.ClustersUsedBy(ClustersToProbe(advertisedSet), allDeviceTypes);
             var attributes = await _plugin.ProbeMappedClustersAsync(NodeId, endpointId, sourceId, clustersToProbe, ct);
 
             var onOffUnread = descriptor.Succeeded
@@ -404,9 +406,10 @@ public sealed partial class MatterPlugin
 
             RegisterDevice(endpoint);
 
-            if (endpoint.Discovered is DiscoveredSwitchDevice { Channels.Count: 1 } singleSwitch && !endpoint.ReachedThroughBridge)
+            if (IsSingleChannelPlug(endpoint.Discovered) && !endpoint.ReachedThroughBridge)
             {
-                _switchCandidates.Add(new StripCandidate(endpoint.Id, singleSwitch, endpoint.Advertised));
+                _switchCandidates.Add(new StripCandidate(endpoint.Id, endpoint.Discovered, endpoint.Advertised));
+                _candidateEndpoints[endpoint.Id] = endpoint;
                 return;
             }
 
@@ -487,6 +490,14 @@ public sealed partial class MatterPlugin
             Reclassify(
                 row => members.Contains(row.EndpointId) && row.Outcome == MatterEndpointOutcomes.Device,
                 MatterEndpointOutcomes.Component);
+        }
+
+        private void HoldSeparateCandidates()
+        {
+            if (_switchCandidates.Count == 0
+                || !_plugin.StripStaysSeparate(_node, _switchCandidates, _bridgeSeen, _noVerdict)) return;
+            _held.AddRange(_switchCandidates.Select(c => _candidateEndpoints[c.EndpointId]));
+            _switchCandidates.Clear();
         }
 
         private async Task FoldSwitchEndpointsAsync(CancellationToken ct)

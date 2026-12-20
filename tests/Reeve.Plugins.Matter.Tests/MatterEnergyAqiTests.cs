@@ -99,31 +99,36 @@ public sealed class MatterEnergyAqiTests
             "the AirQualityEnum ordinal must be surfaced as an honest unmapped property");
     }
 
-    [Fact]
-    public void EEM_CumulativeEnergy_1000000mWh_Produces_1point0kWh()
+    [Theory]
+    [InlineData(0, 0.0)]
+    [InlineData(1_000_000, 1000.0)]
+    [InlineData(5_500_000, 5500.0)]
+    [InlineData(1_500, 1.5)]
+    public void A_cumulative_energy_of_N_milliwatt_hours_shows_N_over_1000_watt_hours_on_a_Sensor_and_an_Outlet(
+        long milliwattHours, double wattHours)
     {
-        var d = Translate((Eem, EemJsonWithImported(1_000_000)));
-        var sensor = d.Should().BeOfType<SensorDevice>().Subject;
-        sensor.Energy.Should().Be(1.0,
-            "EEM CumulativeEnergyImported 1_000_000 mWh ÷ 1_000_000 = 1.0 kWh exactly");
+        var sensor = Translate((Eem, EemJsonWithImported(milliwattHours))).Should().BeOfType<SensorDevice>().Subject;
+        var outlet = MatterStateTranslator.Translate(
+            Guid.Empty, "1:1", "Plug",
+            new Dictionary<uint, string>
+            {
+                [MatterClusterMapper.ClusterOnOff] = """{"0":true}""",
+                [Eem] = EemJsonWithImported(milliwattHours),
+            },
+            true, null, MatterClusterMapper.DeviceTypeOnOffPlugInUnit).Should().BeOfType<OutletDevice>().Subject;
+
+        sensor.Energy.Should().BeApproximately(wattHours, 1e-9);
+        outlet.Power!.Energy.Should().BeApproximately(wattHours, 1e-9);
     }
 
     [Fact]
-    public void EEM_CumulativeEnergy_0_Produces_0point0kWh()
+    public void A_Sensor_declares_its_energy_in_watt_hours()
     {
-        var d = Translate((Eem, EemJsonWithImported(0)));
-        var sensor = d.Should().BeOfType<SensorDevice>().Subject;
-        sensor.Energy.Should().Be(0.0,
-            "EEM CumulativeEnergyImported 0 mWh → 0.0 kWh");
-    }
+        var discovered = MatterClusterMapper.Map(
+            "1:1", "Meter", new Dictionary<uint, string> { [Eem] = EemJsonWithImported(1) }, 0u)
+            .Should().BeOfType<DiscoveredSensorDevice>().Subject;
 
-    [Fact]
-    public void EEM_CumulativeEnergy_5500000_Produces_5point5kWh()
-    {
-        var d = Translate((Eem, EemJsonWithImported(5_500_000)));
-        var sensor = d.Should().BeOfType<SensorDevice>().Subject;
-        sensor.Energy.Should().BeApproximately(5.5, 1e-9,
-            "EEM 5_500_000 mWh → 5.5 kWh");
+        discovered.Energy!.Unit.Should().Be("Wh");
     }
 
     [Fact]
@@ -161,7 +166,7 @@ public sealed class MatterEnergyAqiTests
             (Eem, EemJsonWithImported(2_000_000)));
         var sensor = d.Should().BeOfType<SensorDevice>().Subject;
         sensor.Temperature.Should().BeApproximately(22.0, 1e-6, "temperature from Thermostat attr");
-        sensor.Energy.Should().Be(2.0, "energy from EEM CumulativeEnergyImported");
+        sensor.Energy.Should().Be(2000.0, "energy from EEM CumulativeEnergyImported in watt-hours");
     }
 
     private static CanonicalUnmappedProperty? AqEnum(SensorDevice s) =>

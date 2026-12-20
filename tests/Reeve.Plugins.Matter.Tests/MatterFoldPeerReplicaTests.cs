@@ -183,7 +183,7 @@ public sealed class MatterFoldPeerReplicaTests
         Parts(h, parts);
         foreach (ushort ep in new ushort[] { 1, 2 })
         {
-            h.Adapter.SetClusterForEndpoint(ep, Descriptor, $$"""{"0":[{"0":266,"1":1}],"1":[{{OnOff}},{{Descriptor}}]}""");
+            h.Adapter.SetClusterForEndpoint(ep, Descriptor, $$"""{"0":[{"0":271,"1":1}],"1":[{{OnOff}},{{Descriptor}}]}""");
             h.Adapter.SetClusterForEndpoint(ep, OnOff, """{"0": false}""");
         }
 

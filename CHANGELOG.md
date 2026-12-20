@@ -6,6 +6,41 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Added
+
+- A Thermostat or Room Air Conditioner is a Climate device. It shows the running state from the thermostat's relay
+  bits, the active preset and a choice of the preset scenarios the device supports, and the fan mode of a Fan Control on the same
+  endpoint, each only when the device serves it. A preset is offered where its scenario is Occupied, Unoccupied or Sleep.
+- A Fan or Air purifier shows and sets oscillating from Rock Support and Rock Setting, and the sleep and natural wind modes from
+  Wind Support and Wind Setting.
+- A valve can be commanded to opening or closing.
+- An endpoint with the Laundry Washer, Laundry Dryer, Dishwasher or Microwave Oven device type is an Appliance device. It shows
+  the operational state, phase, remaining time and error, the mode of the device's mode cluster and, where the device has
+  On/Off, whether it is on, and it switches on and off, changes mode, starts, pauses, resumes and stops, each only when the
+  device accepts it.
+- An endpoint with the Water Heater device type is a Water heater device. It shows and sets on and off, the target
+  temperature within the device's limits and the mode, and shows the current temperature.
+
+### Changed
+
+- An existing water heater is published as a Water heater device instead of a Climate device, and an existing washer, dryer,
+  dishwasher that showed a Switch is published as an Appliance device. Reeve retires the old device and
+  keeps its history, and the new one starts without history. Scenes, automations and other references to the old device need
+  repair. A microwave oven, and a washer, dryer or dishwasher without On/Off, that showed nothing now appears.
+- A valve no longer declares a stopped state, which Matter cannot do.
+- An endpoint with the On/Off Plug-in Unit or Dimmable Plug-in Unit device type is an Outlet device instead of a Switch.
+  It shows power, voltage and current from ElectricalPowerMeasurement and energy from ElectricalEnergyMeasurement when the
+  device serves them, and the readings of a separate Electrical Sensor endpoint join it. A power strip with a plug among
+  its sockets is one Outlet device with a channel per socket. An existing plug is published as a new Outlet device, which starts
+  without history, and Reeve retires its Switch device, which keeps it. Scenes, automations and other references to the old
+  device need repair. A plug behind a bridge takes the readings of a separate Electrical Sensor endpoint after a Rediscover or
+  a change of the bridge's endpoints. A voltage or current member is declared only when the device serves it.
+
+### Fixed
+
+- Matter energy readings are watt-hours. Earlier values were 1000 times too small, so history before the upgrade is on the
+  old scale.
+
 ## [2.5.0] - 2026-12-20
 
 Built on Reeve SDK 1.10.0, so it needs a Reeve host that provides SDK 1.10.0 or a later 1.x. A backend with an older SDK refuses

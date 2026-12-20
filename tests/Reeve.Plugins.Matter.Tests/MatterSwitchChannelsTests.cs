@@ -16,7 +16,7 @@ public sealed class MatterSwitchChannelsTests
     private const uint AggregatorType = 14;
 
     private static string Plug(params uint[] extraClusters) =>
-        $$"""{"0":[{"0":266,"1":1}],"1":[6,29{{string.Concat(extraClusters.Select(c => "," + c))}}]}""";
+        $$"""{"0":[{"0":271,"1":1}],"1":[6,29{{string.Concat(extraClusters.Select(c => "," + c))}}]}""";
 
     private static void Node(MatterStateHarness h, IEnumerable<ushort> endpoints, uint rootType = 22)
     {
@@ -128,7 +128,7 @@ public sealed class MatterSwitchChannelsTests
         await Discover(h, nodeId);
 
         var before = MatterClusterMapper.Map(Source(nodeId, 2), "old",
-            new Dictionary<uint, string> { [OnOff] = """{"0": false}""" }, [266u]);
+            new Dictionary<uint, string> { [OnOff] = """{"0": false}""" }, [271u]);
         var oldChannel = before.Should().BeOfType<DiscoveredSwitchDevice>().Which.Channels.Single().Index;
 
         var device = OnlySwitch(h);
@@ -528,7 +528,7 @@ public sealed class MatterSwitchChannelsTests
         Unreadable(h, 1);
         foreach (ushort ep in new ushort[] { 2, 3 })
             h.Adapter.SetClusterForEndpoint(ep, OnOff, """{"0": false}""");
-        var node = h.MakeNode(nodeId) with { DeviceTypeId = 266 };
+        var node = h.MakeNode(nodeId) with { DeviceTypeId = 271 };
 
         await h.Plugin.EmitDiscoveryForNodeAsync(node, "Bridge", CancellationToken.None);
 

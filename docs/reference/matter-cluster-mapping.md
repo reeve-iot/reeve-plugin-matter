@@ -11,16 +11,18 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | Device type | Id | Resolves to |
 |---|---|---|
 | OnOffLight / DimmableLight / ColorTemperatureLight / ExtendedColorLight | `0x0100`,`0x0101`,`0x010C`,`0x010D` | Light |
-| OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Switch, not a light |
+| OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Outlet, not a light; see "Outlet" below |
 | GenericSwitch | `0x000F` | Scene controller |
 | Pump / MountedOnOffControl / MountedDimmableLoadControl | `0x0303`,`0x010F`,`0x0110` | Switch, not a light, even with LevelControl |
-| Thermostat | `0x0301` | Climate, even when the cluster read timed out |
+| Thermostat / RoomAirConditioner | `0x0301`,`0x0072` | Climate, even when the cluster read timed out |
 | SmokeCoAlarm | `0x0076` | Smoke/CO detector, even when the cluster read timed out |
 | WindowCovering | `0x0202` | Cover |
 | Closure / Closure Panel | `0x0230`,`0x0231` | Cover; see "Closure `0x0104` and Closure Dimension `0x0105`" |
 | DoorLock | `0x000A` | Lock |
 | Fan | `0x002B` | Fan |
 | AirPurifier | `0x002D` | Air purifier; see "Air purifier" below |
+| LaundryWasher / LaundryDryer / Dishwasher / MicrowaveOven | `0x0073`,`0x007C`,`0x0075`,`0x0079` | Appliance; see "Appliances" below |
+| WaterHeater | `0x050F` | Water heater, ahead of the Thermostat it carries; see "Water heater" below |
 | WaterValve | `0x0042` | Valve |
 | Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
@@ -55,8 +57,8 @@ Used when no device type matched. A node implementing several mapped clusters re
 | RelativeHumidityMeasurement | `0x0405` | Sensor (humidity) | 0..10000 = 0..100 % |
 | OccupancySensing | `0x0406` | Sensor (occupancy) | bitmap8 attr `0x0000`, bit 0. Matter has no motion/presence semantic distinct from occupancy |
 | IlluminanceMeasurement | `0x0400` | Sensor (illuminance) | log scale, not raw lux |
-| ElectricalPowerMeasurement | `0x0090` | Sensor (power) | see units below |
-| ElectricalEnergyMeasurement | `0x0091` | Sensor (energy) | `CumulativeEnergyImported` is a struct; field `0` is mWh |
+| ElectricalPowerMeasurement | `0x0090` | Sensor (power); Outlet (power, voltage, current) | see units below |
+| ElectricalEnergyMeasurement | `0x0091` | Sensor (energy); Outlet (energy) | `CumulativeEnergyImported` is a struct; field `0` is mWh |
 | PressureMeasurement | `0x0403` | Sensor (pressure) | 0.1 kPa, which is 1 hPa |
 | FlowMeasurement | `0x0404` | Sensor (flow) | 0.1 m³/h |
 | SoilMeasurement | `0x0430` | Sensor (soil moisture) | `SoilMoistureMeasuredValue` `0x0001`, percent, nullable |
@@ -69,7 +71,7 @@ Used when no device type matched. A node implementing several mapped clusters re
 
 Read-once identity and utility clusters on the root endpoint are never mapped to a device: BasicInformation `0x0028` (read for `VendorID`, `ProductID` and `UniqueID`), ICD Management `0x0046`, AccessControl `0x001F` and OperationalCredentials `0x003E`. Descriptor `0x001D` is read on every endpoint to drive classification and contributes no device field. A bridged device's reachability comes from its `Reachable` `0x0011` reports.
 
-Anything else is dropped, and an unmapped cluster never reaches a device as an opaque `matter_cluster_0xXXXX` blob. A cluster worth keeping travels as a named unmapped property instead: `matter_air_quality_enum` for the AirQuality enum, `matter_battery_percent` and `matter_battery_low` for PowerSource on the Light and Switch shapes (which have no battery slot), and `matter_boolean_state` for a BooleanState the endpoint's device type does not disambiguate.
+Anything else is dropped, and an unmapped cluster never reaches a device as an opaque `matter_cluster_0xXXXX` blob. A cluster worth keeping travels as a named unmapped property instead: `matter_air_quality_enum` for the AirQuality enum, `matter_battery_percent` and `matter_battery_low` for PowerSource on the Light, Switch and Outlet shapes (which have no battery slot), and `matter_boolean_state` for a BooleanState the endpoint's device type does not disambiguate.
 
 ## Units and scales
 
@@ -85,7 +87,7 @@ Anything else is dropped, and an unmapped cluster never reaches a device as an o
 | ElectricalPowerMeasurement Voltage `0x0004` | mV | ÷1000 | V |
 | ElectricalPowerMeasurement ActiveCurrent `0x0005` | mA | ÷1000 | A |
 | ElectricalPowerMeasurement ActivePower `0x0008` | mW | ÷1000 | W |
-| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 000 | kWh |
+| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 | Wh (Sensor and Outlet) |
 | PowerSource `BatPercentRemaining` `0x000C` | half-percent, 0..200 | ÷2 | % |
 | PowerSource `BatChargeLevel` `0x000E` | OK=0, Warning=1, Critical=2 | ≥1 | battery low |
 | PressureMeasurement `MeasuredValue` | 0.1 kPa | none | hPa |
@@ -121,6 +123,29 @@ value the device does not list has its vendor values applied and its standard va
 
 `KeypadLockout` `0x0001` of `ThermostatUserInterfaceConfiguration` `0x0204` is `climate.childLock`, declared when the cluster lists it. Level 0 reads `unlocked` and any higher level reads `locked`. `locked` writes the level the device already holds, else 1, and `unlocked` writes 0.
 
+A Thermostat serves further members; each is declared only when the device serves its attribute, feature or command, and is otherwise absent.
+
+| Member | Source | Tokens |
+|---|---|---|
+| `climate.runningState` | `ThermostatRunningState` `0x0029`, a relay bitmap | `heat` for Heat (bit 0) or HeatStage2 (bit 3), `cool` for Cool (bit 1) or CoolStage2 (bit 4), `fan` for Fan (bit 2), FanStage2 (bit 5) or FanStage3 (bit 6), else `idle` |
+| `climate.preset` | `PresetTypes` `0x0048`, `Presets` `0x0050` and `ActivePresetHandle` `0x004E`, with the Presets feature (FeatureMap bit 8) | see the table below |
+| `climate.fanMode` | `FanMode` `0x0000` of FanControl `0x0202` on the same endpoint, offered by its `FanModeSequence` | `low`, `medium`, `high`, `auto` |
+
+The running state is read in the order heat, cool, fan, idle, so a fan that runs while the unit heats reads `heat`. Spec bits that have no running-state token are not shown, and `drying`, `defrosting` and `preheating` are never produced.
+
+The tokens offered are those of the scenarios the device lists in `PresetTypes`, which the device fixes, so editing the `Presets` list does not change them.
+
+| `PresetScenarioEnum` | Token |
+|---|---|
+| Occupied `1` | `home` |
+| Unoccupied `2` | `away` |
+| Sleep `3` | `sleep` |
+| Wake `4`, Vacation `5`, GoingToSleep `6`, UserDefined `254` | not offered |
+
+`ActivePresetHandle` reads as the token of the scenario of the preset with that handle, and empty when no preset is active or its scenario has no token. Choosing a preset sends `SetActivePresetRequest 0x06` with the handle of the first preset of that scenario in the device's `Presets` list, and sends nothing when the list holds none; the preset is declared read-only when the cluster's AcceptedCommandList does not name the command. The tokens `comfort`, `eco`, `boost`, `manual` and `activity` have no Matter scenario and are never offered.
+
+The fan mode sequences offer `low`, `medium`, `high` for `OffLowMedHigh`, `low`, `high` for `OffLowHigh`, `low`, `medium`, `high`, `auto` for `OffLowMedHighAuto`, `low`, `high`, `auto` for `OffLowHighAuto`, `high`, `auto` for `OffHighAuto` and `high` for `OffHigh`. `FanMode` reads `1` low, `2` medium, `3` high, `4` high, `5` auto, and Off (0) and Smart (6) read empty. A token the sequence does not offer is not sent. `climate.targetHumidity` is never filled, because Thermostat has no humidity setpoint.
+
 ### Door lock `0x0101`
 
 `DoorState` `0x0003` reads `0` open, `1` closed, `5` ajar into the lock's door state. `locked` sends `LockDoor 0x00`. With the Unbolting feature (FeatureMap bit 12) `UnlockDoor` also pulls the latch, so `unlocked` sends `UnboltDoor 0x27` and `unlatched` sends `UnlockDoor 0x01`. Without it `unlocked` sends `UnlockDoor` and `unlatched` is neither offered nor sent. An unlock is refused and nothing is sent while the FeatureMap is unknown.
@@ -129,13 +154,15 @@ value the device does not list has its vendor values applied and its standard va
 
 Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. `FanMode` reads `0` stopped, `1` low, `2` medium, `3` high, `4` high, `5` auto. `AirflowDirection` `0x000B` reads `0` forward, `1` reverse.
 
+Rocking and wind are the same on a Fan and an Air purifier. `RockSupport` `0x0007` non-zero declares `oscillating`, which reads true while any supported bit of `RockSetting` `0x0008` is set; turning it on writes every supported bit and turning it off writes 0. `WindSupport` `0x0009` non-zero declares `presetMode` with `sleep_wind` (bit 0) and `natural_wind` (bit 1) for the bits it names. `WindSetting` `0x000A` reads as the one wind mode that is on, and empty when none or both are; choosing a mode writes its bit. A wind mode the device does not support is not sent, and there is no token to switch wind off.
+
 ### Air purifier
 
 An endpoint with the AirPurifier device type `0x002D` is an Air purifier device. It holds the fan members of a Fan, the readings of a Sensor and the two filters, and declares a member only when its cluster, attribute or command is on the device.
 
 An AirPurifier endpoint with neither OnOff nor Fan Control is refused: it is published as an Unknown device.
 
-- `airpurifier.isOn` follows OnOff `0x0006` when the endpoint has it and writes On or Off. Without OnOff it reads true while FanMode is not 0 and writes FanMode On 4 / Off 0 like a Fan. `fanMode`, `percent` and `direction` read and write as on a Fan.
+- `airpurifier.isOn` follows OnOff `0x0006` when the endpoint has it and writes On or Off. Without the OnOff cluster it reads true while FanMode is not 0 and writes FanMode On 4 / Off 0 like a Fan. `fanMode`, `percent` and `direction` read and write as on a Fan.
 - The readings are the clusters and units a Sensor maps: temperature, humidity, CO₂, VOC, PM1, PM2.5, PM10 and formaldehyde. `airQualityIndex` stays empty.
 - `airQuality` reads the AirQuality cluster `0x005B` ordinal 1–6 as `good`, `fair`, `moderate`, `poor`, `very_poor` or `extremely_poor`; Unknown (0) reads empty.
 - `hepaFilterLife` and `carbonFilterLife` read `Condition` (percent); `hepaFilterChange` and `carbonFilterChange` read `ChangeIndication` as `ok`, `warning` or `critical`. The HEPA filter is cluster `0x0071` and the activated carbon filter `0x0072`.
@@ -143,9 +170,34 @@ An AirPurifier endpoint with neither OnOff nor Fan Control is refused: it is pub
 
 A purifier's separate sensor endpoints join it through the rule in "Measurement endpoints of one physical device": a reading that the purifier shows as a field it does not show yet moves onto it. A reading whose only form on a Sensor is an untyped property also moves onto a device that has a field for it, which is how the AirQuality cluster of a separate Air Quality Sensor endpoint reaches the purifier.
 
+### Appliances
+
+An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven device type is an Appliance device whose `deviceClass` is `laundry_washer`, `laundry_dryer`, `dishwasher` or `microwave_oven`. A member is declared only when its cluster, attribute or command is on the device. An endpoint that serves none of them is published as an Unknown device. Refrigerators, cooktops, ovens and their cabinets and cook surfaces are not Appliance devices.
+
+| Member | Source | Notes |
+|---|---|---|
+| `appliance.operationalState` | OperationalState `0x0060` `OperationalState` `0x0004` | Stopped, Running, Paused and Error read as `stopped`, `running`, `paused` and `error`; any other state reads empty |
+| `appliance.command` | OperationalState commands | `start` (Start `0x02`), `pause` (Pause `0x00`), `resume` (Resume `0x03`) and `stop` (Stop `0x01`), each offered only when the AcceptedCommandList names it, and sent to the endpoint's OperationalState cluster |
+| `appliance.mode` | Mode cluster of the device type: LaundryWasherMode `0x0051` for a washer and a dryer, DishwasherMode `0x0059`, MicrowaveOvenMode `0x005E` | The device's own `SupportedModes` labels are the tokens; choosing one sends `ChangeToMode` with the mode number the device reports for it. Read-only when `ChangeToMode` is not accepted |
+| `appliance.phase` | `PhaseList` `0x0000` entry at `CurrentPhase` `0x0001` | Declared when `PhaseList` is a list (a null list means no phases) and `CurrentPhase` is served; empty while `CurrentPhase` is null |
+| `appliance.remainingTime` | `CountdownTime` `0x0002` | Seconds |
+| `appliance.error` | `OperationalError` `0x0005` | `NoError` reads empty; the other base errors read `UnableToStartOrResume`, `UnableToCompleteOperation` and `CommandInvalidInState`; a manufacturer error (`0x80`–`0xBF`) reads its `ErrorStateLabel`; any other id reads empty |
+| `appliance.isOn` | OnOff `0x0006` | Writes On or Off |
+
+A command the device refuses in its response, or whose command or mode the lists do not name, is refused and the cause is reported.
+
+### Water heater
+
+An endpoint with the WaterHeater device type `0x050F` is a Water heater device, even though it carries a Thermostat. An endpoint with neither OnOff nor a Thermostat `SystemMode` is published as an Unknown device.
+
+- `waterheater.isOn` follows OnOff `0x0006` when the endpoint has it. Without the OnOff cluster it reads true while Thermostat `SystemMode` `0x001C` is Heat (4) and false otherwise, and writes Heat or Off (0).
+- `currentTemperature` reads `LocalTemperature` `0x0000` and `targetTemperature` reads and writes `OccupiedHeatingSetpoint` `0x0012`, in hundredths of a degree. Each is declared only when the attribute is served. The target's range is `MinHeatSetpointLimit` to `MaxHeatSetpointLimit`, else `AbsMinHeatSetpointLimit` to `AbsMaxHeatSetpointLimit`, else open.
+- `waterheater.mode` is the `SupportedModes` labels of WaterHeaterMode `0x009E`, with `CurrentMode` read back and `ChangeToMode` sent for a choice.
+- A boost, an away mode, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement or the WaterHeaterManagement cluster are not shown.
+
 ### Valve `0x0081`
 
-`CurrentState` `0x0004` gives `IsOpen`, true only for Open (1), so Transitioning (2) reads closed. `CurrentLevel` `0x0006` gives the position and is declared only when present. `valve.isOpen` sends `Open 0x00` or `Close 0x01`. `valve.position` 1–100 sends `Open` with `TargetLevel` (field 1), and 0 sends `Close`.
+`CurrentState` `0x0004` gives `IsOpen`, true only for Open (1), so Transitioning (2) reads closed. `CurrentLevel` `0x0006` gives the position and is declared only when present. `valve.isOpen` sends `Open 0x00` or `Close 0x01`. `valve.position` 1–100 sends `Open` with `TargetLevel` (field 1), and 0 sends `Close`. `valve.state` is a command key: `opening` sends `Open` and `closing` sends `Close`, and no `stopped` is offered because Matter has no Stop. State never fills it.
 
 ### Speaker `0x0022`
 
@@ -178,7 +230,7 @@ Writes become `On 0x01` / `Off 0x00`, `MoveToLevelWithOnOff 0x04`, `MoveToColorT
 
 ### Battery
 
-PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light, Switch and Speaker have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
+PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light, Switch, Outlet and Speaker have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
 
 ### Camera
 
@@ -228,11 +280,17 @@ Discovery reads the device type from the node, and the state path cannot see the
 
 On a multi-endpoint node the application clusters live on endpoint 1 and up, and endpoint 0 is the root and utility endpoint. A battery-powered thermostat typically reports `PowerSource` on endpoint 0 and the thermostat on endpoint 1, so the plugin reads endpoint 0's `PowerSource` during discovery and associates it with the application endpoint's device. Later endpoint 0 `PowerSource` reports are redirected the same way. A node whose endpoint 0 is permanently unreadable is bounded by a retry cap rather than blocking discovery.
 
+### Outlet
+
+An endpoint with the OnOffPlugInUnit or DimmablePlugInUnit device type is an Outlet device with one channel, numbered 1. The level of a dimmable plug is not shown.
+
+Power comes from ElectricalPowerMeasurement on the same endpoint when the cluster is served. Voltage and current are declared only when the cluster serves `Voltage` and `ActiveCurrent`; the Sensor mapping follows the same rule. Energy comes from ElectricalEnergyMeasurement on the same endpoint and only when `CumulativeEnergyImported` is served. A plug that serves neither has no power members. A separate Electrical Sensor endpoint (`0x0510`) of the same node joins the Outlet by the rule in "Measurement endpoints of one physical device", so its readings show on the plug and its own device is retired.
+
 ### Switch channels
 
-A power strip or multi-gang switch is one device, not one per endpoint. When a walk finds two or more on/off endpoints that map to Switch (the plug and plug-in-unit types, Pump, MountedOnOffControl, MountedDimmableLoadControl, and an OnOff-only endpoint of no declared type) on a node with no Aggregator and no bridged endpoint, they are published as one switch device.
+A power strip or multi-gang switch is one device, not one per endpoint. When a walk finds two or more on/off endpoints that map to the same type on a node with no Aggregator and no bridged endpoint, they are published as one device: an Outlet when any of the endpoints is a plug (the plug and plug-in-unit types), otherwise a Switch (Pump, MountedOnOffControl, MountedDimmableLoadControl, and an OnOff-only endpoint of no declared type).
 
-The source id is `{nodeId}:{lowest endpoint}`. Each endpoint is a channel numbered by its endpoint id (`switch.channels[5].isOn` is endpoint 5), with the channel id `ep{endpoint}`. A channel is named by its endpoint's `UserLabel` (`0x0041`), else its `FixedLabel` (`0x0040`), else `Endpoint {n}`; duplicate names get the endpoint id appended. Only the lowest endpoint's extra properties (battery, unmapped properties, vendor-pack fields) reach the strip. Lights and the endpoints of a bridge stay one device per endpoint.
+The source id is `{nodeId}:{lowest endpoint}`. Each endpoint is a channel numbered by its endpoint id (`switch.channels[5].isOn` or `outlet.channels[5].isOn` is endpoint 5), with the channel id `ep{endpoint}`. A channel is named by its endpoint's `UserLabel` (`0x0041`), else its `FixedLabel` (`0x0040`), else `Endpoint {n}`; duplicate names get the endpoint id appended. Only the lowest endpoint's extra properties (battery, unmapped properties, vendor-pack fields) reach the strip. On an Outlet strip the plugin publishes the power, voltage, current and energy of each endpoint on its channel, but the strip declares no power members of its own, so Reeve shows the readings of the first metered channel as the strip's power. A Sensor endpoint of the node does not join a strip. Lights and the endpoints of a bridge stay one device per endpoint.
 
 The published state is every channel's last known value, held until every channel has a value. A command to the strip's own source is routed by channel number to the endpoint; a command naming a channel the strip does not have, or carrying anything but a channel on/off, is refused and nothing is sent. Reeve's Rediscover device action (the host route `POST api/devices/sources/{sourceId}/rediscover`, where `{sourceId}` is the device source's id in Reeve) re-interviews the node without publishing; a node whose session another replica holds answers `NotOwner`.
 
@@ -371,4 +429,6 @@ The same key consults different clusters depending on the verb: `start` resolves
 
 - `AirQualityIndex`. Matter's AirQuality cluster (`0x005B`) is a categorical enum (ordinals 1–6), and the canonical slot is a 0 to 500 US-AQI numeric scale that other producers fill. On a Sensor the enum is surfaced as the raw property `matter_air_quality_enum` instead; an Air purifier has the typed `airQuality` for it.
 - `Noise`, `UvIndex`, `PresenceDetected`, `VibrationDetected` and `TamperDetected`. No cluster in the mapping table feeds them, so they stay unfilled.
-- Valve `state`. Matter's `ValveStateEnum` has `Transitioning`, which does not say whether the valve is opening or closing, so the token stays null and the raw ordinal survives in the snapshot. `IsOpen` is derived directly. Discovery still declares a `valve_state` enum feature (`opening`/`closing`/`stopped`) that state never fills.
+- Valve `state` as a reading. `valve.state` is a command in the catalog, and Matter's `Transitioning` does not say whether the valve is opening or closing, so no motion is reported. `IsOpen` is derived directly.
+- Thermostat `Occupancy` `0x0002`. Climate has no occupancy member, and the Sensor device that would carry it would need the source id of the thermostat endpoint, which the Climate device already has. The reading is not shown on any device.
+- Fan `SpeedSetting` and the `Step` command.

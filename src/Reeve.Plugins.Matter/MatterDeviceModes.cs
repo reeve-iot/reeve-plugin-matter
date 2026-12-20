@@ -4,7 +4,7 @@ using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Plugins.Matter;
 
-public static class MatterCleanModes
+public static class MatterDeviceModes
 {
     private const string AttrSupportedModes = "0";
     private const string FieldLabel = "0";
@@ -31,7 +31,11 @@ public static class MatterCleanModes
         [0x4003] = VacuumCleanModeSemanticTokens.VacuumThenMop,
     };
 
-    public static IReadOnlyList<CapabilityOption> Read(string? clusterJson)
+    public static IReadOnlyList<CapabilityOption> Read(string? clusterJson) => Read(clusterJson, withMeaning: true);
+
+    public static IReadOnlyList<CapabilityOption> ReadLabels(string? clusterJson) => Read(clusterJson, withMeaning: false);
+
+    private static IReadOnlyList<CapabilityOption> Read(string? clusterJson, bool withMeaning)
     {
         if (string.IsNullOrEmpty(clusterJson)) return [];
         try
@@ -44,12 +48,8 @@ public static class MatterCleanModes
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in list.EnumerateArray())
             {
-                if (entry.ValueKind != JsonValueKind.Object) continue;
-                if (!entry.TryGetProperty(FieldLabel, out var label) || label.ValueKind != JsonValueKind.String) continue;
-                var token = label.GetString();
-                if (string.IsNullOrWhiteSpace(token) || !seen.Add(token)) continue;
-
-                options.Add(new CapabilityOption(token, ModeNumber(entry), Meaning(entry)));
+                var option = ReadOption(entry, withMeaning, seen);
+                if (option is not null) options.Add(option);
             }
             return options;
         }
@@ -57,6 +57,16 @@ public static class MatterCleanModes
         {
             return [];
         }
+    }
+
+    private static CapabilityOption? ReadOption(JsonElement entry, bool withMeaning, HashSet<string> seen)
+    {
+        if (entry.ValueKind != JsonValueKind.Object) return null;
+        if (!entry.TryGetProperty(FieldLabel, out var label) || label.ValueKind != JsonValueKind.String) return null;
+        var token = label.GetString();
+        if (string.IsNullOrWhiteSpace(token) || !seen.Add(token)) return null;
+
+        return new CapabilityOption(token, ModeNumber(entry), withMeaning ? Meaning(entry) : null);
     }
 
     private static string? ModeNumber(JsonElement entry) =>
