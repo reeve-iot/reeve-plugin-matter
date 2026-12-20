@@ -36,6 +36,11 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   device need repair. A plug behind a bridge takes the readings of a separate Electrical Sensor endpoint after a Rediscover or
   a change of the bridge's endpoints. A voltage or current member is declared only when the device serves it.
 
+### Fixed
+
+- Matter energy readings are watt-hours. Earlier values were 1000 times too small, so history before the upgrade is on the
+  old scale.
+
 ## [2.5.0] - 2026-12-20
 
 Built on Reeve SDK 1.10.0, so it needs a Reeve host that provides SDK 1.10.0 or a later 1.x. A backend with an older SDK refuses

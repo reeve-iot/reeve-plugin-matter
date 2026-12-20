@@ -1031,7 +1031,7 @@ public static class MatterClusterMapper
         if (set.Mark(ClusterElectricalEnergyMeasurement) && ClusterExposesAttribute(
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterElectricalEnergyMeasurement), EemAttrCumulativeEnergyImported))
         {
-            energy = new DiscoveredNumericFeature("cumulative_energy_imported", "Energy Imported", false, null, null, null, "kWh");
+            energy = new DiscoveredNumericFeature("cumulative_energy_imported", "Energy Imported", false, null, null, null, "Wh");
         }
 
         if (set.Mark(ClusterAirQuality))

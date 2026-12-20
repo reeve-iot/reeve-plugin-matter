@@ -87,8 +87,7 @@ Anything else is dropped, and an unmapped cluster never reaches a device as an o
 | ElectricalPowerMeasurement Voltage `0x0004` | mV | ÷1000 | V |
 | ElectricalPowerMeasurement ActiveCurrent `0x0005` | mA | ÷1000 | A |
 | ElectricalPowerMeasurement ActivePower `0x0008` | mW | ÷1000 | W |
-| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 000 | kWh (Sensor) |
-| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0`, on an Outlet | mWh | ÷1 000 | Wh |
+| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 | Wh (Sensor and Outlet) |
 | PowerSource `BatPercentRemaining` `0x000C` | half-percent, 0..200 | ÷2 | % |
 | PowerSource `BatChargeLevel` `0x000E` | OK=0, Warning=1, Critical=2 | ≥1 | battery low |
 | PressureMeasurement `MeasuredValue` | 0.1 kPa | none | hPa |

@@ -408,10 +408,10 @@ public static class MatterStateTranslator
             return value is { } v ? RadonToCanonical(v, unit) : null;
         }
 
-        public double? CumulativeEnergy(double milliwattHoursPerUnit = MilliwattHoursPerKilowattHour)
+        public double? CumulativeEnergy()
             => Has(MatterClusterMapper.ClusterElectricalEnergyMeasurement)
                 ? ReadEemCumulativeEnergyImported(
-                    ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement), milliwattHoursPerUnit)
+                    ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement))
                 : null;
 
         public int? AirQualityOrdinal()
@@ -873,14 +873,13 @@ public static class MatterStateTranslator
         var power = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower, 1000.0);
         var voltage = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage, 1000.0);
         var current = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent, 1000.0);
-        var energy = reader.CumulativeEnergy(MilliwattHoursPerWattHour);
+        var energy = reader.CumulativeEnergy();
         return power is null && voltage is null && current is null && energy is null
             ? null
             : new PowerSpec(power, energy, voltage, current);
     }
 
     private const double MilliwattHoursPerWattHour = 1000.0;
-    private const double MilliwattHoursPerKilowattHour = 1_000_000.0;
 
     private const string MptzFieldPan = "0";
     private const string MptzFieldTilt = "1";
@@ -1485,7 +1484,7 @@ public static class MatterStateTranslator
     }
 
     internal static double? ReadEemCumulativeEnergyImported(
-        JsonElement root, double milliwattHoursPerUnit = MilliwattHoursPerKilowattHour)
+        JsonElement root)
     {
         try
         {
@@ -1494,7 +1493,7 @@ public static class MatterStateTranslator
             if (attrEl.ValueKind != JsonValueKind.Object) return null;
             if (!attrEl.TryGetProperty(EemStructFieldEnergy, out var fieldEl)) return null;
             if (!fieldEl.TryGetDouble(out var mwh)) return null;
-            return mwh / milliwattHoursPerUnit;
+            return mwh / MilliwattHoursPerWattHour;
         }
         catch (JsonException)
         {
