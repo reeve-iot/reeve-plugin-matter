@@ -95,7 +95,7 @@ public sealed partial class MatterPlugin
         await EnsureCompositionLoadedAsync(node.NodeId, ct, current: true);
         if (KnownCompositions(node) is { Length: > 0 } knownCompositions)
         {
-            await CommitCompositionsAsync(node, knownCompositions, ct);
+            await CommitCompositionsAsync(node, knownCompositions, walkComplete: false, ct);
             _logger.LogWarning(
                 "[MatterPlugin:{InstanceId}] Node {NodeId} gave no PartsList, so its composed devices are kept as the last "
                 + "complete walk left them and nothing was re-published.",

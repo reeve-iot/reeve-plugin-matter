@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Matter.Protocol;
@@ -14,15 +15,28 @@ public sealed partial class MatterPlugin
 
     private static readonly TimeSpan CompositionStoreRetryAfter = TimeSpan.FromSeconds(30);
 
+    internal static readonly string RunningBuild =
+        typeof(MatterPlugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(MatterPlugin).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+    private readonly ConcurrentDictionary<ulong, string?> _compositionBuilds = new();
+
     private async Task CommitCompositionsAsync(
-        StoredNode node, IReadOnlyList<StoredComposition> compositions, CancellationToken ct)
+        StoredNode node, IReadOnlyList<StoredComposition> compositions, bool walkComplete, CancellationToken ct)
     {
         var fold = compositions.Count > 0 ? compositions.OrderBy(c => c.Anchor).ToArray() : null;
+        string? build = null;
         try
         {
             await _fabricStore.UpdateNodeAsync(
                 node.NodeId,
-                stored => SameCompositions(stored.Compositions, fold) ? null : stored with { Compositions = fold },
+                stored =>
+                {
+                    build = fold is null ? null : walkComplete ? RunningBuild : stored.CompositionBuild;
+                    return SameCompositions(stored.Compositions, fold) && stored.CompositionBuild == build
+                        ? null
+                        : stored with { Compositions = fold, CompositionBuild = build };
+                },
                 createIfNeverHere: node, ct: ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
@@ -33,6 +47,7 @@ public sealed partial class MatterPlugin
 
         if (fold is null) _compositions.TryRemove(node.NodeId, out _);
         else _compositions[node.NodeId] = fold;
+        _compositionBuilds[node.NodeId] = build;
         _compositionVerifiedAt[node.NodeId] = _timeProvider.GetUtcNow();
     }
 
@@ -48,8 +63,13 @@ public sealed partial class MatterPlugin
     {
         if (current.Compositions is { Length: > 0 } stored) _compositions[current.NodeId] = stored;
         else _compositions.TryRemove(current.NodeId, out _);
+        _compositionBuilds[current.NodeId] = current.CompositionBuild;
         _compositionVerifiedAt[current.NodeId] = _timeProvider.GetUtcNow();
     }
+
+    private string? KnownCompositionBuild(StoredNode node) =>
+        _compositionBuilds.TryGetValue(node.NodeId, out var live) ? live
+        : _compositionVerifiedAt.ContainsKey(node.NodeId) ? null : node.CompositionBuild;
 
     private StoredComposition[] KnownCompositions(StoredNode node) =>
         _compositions.TryGetValue(node.NodeId, out var live) ? live
@@ -167,10 +187,8 @@ public sealed partial class MatterPlugin
 
     private bool InterviewsCompose(StoredNode node, StoredEndpointInterview[] appInterviews)
     {
-        var known = KnownCompositions(node);
+        if (KnownCompositions(node).Length > 0) return KnownCompositionBuild(node) != RunningBuild;
         if (appInterviews.Any(iv => IsBridged(iv) || iv.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator)))
-            return false;
-        if (known.Length > 0 && appInterviews.Any(iv => iv.DeviceTypes.Length == 0))
             return false;
 
         var endpoints = appInterviews.Select(iv =>
@@ -191,8 +209,7 @@ public sealed partial class MatterPlugin
                 clusters, readings, map, mapWithoutContext, iv.DeviceTypes,
                 iv.ServerList.Length > 0 ? iv.ServerList.ToHashSet() : null);
         }).ToList();
-        var decided = MatterComposition.Decide(endpoints);
-        return known.Length > 0 ? !SameCompositions(known, decided.ToArray()) : decided.Count > 0;
+        return MatterComposition.Decide(endpoints).Count > 0;
     }
 
     private static bool IsMeasurementEndpoint(WalkedEndpoint endpoint) =>
@@ -269,7 +286,7 @@ public sealed partial class MatterPlugin
             : KeepPreviousCompositions(node, previous.Where(c => Unfinished(c.Anchor)).ToArray(), held, partsList, noVerdict);
         var compositions = decided.Concat(kept).OrderBy(c => c.Anchor).ToList();
 
-        if (compositions.Count > 0 || previous.Length > 0) await CommitCompositionsAsync(node, compositions, ct);
+        if (compositions.Count > 0 || previous.Length > 0) await CommitCompositionsAsync(node, compositions, groupingKnown && unfinished.Count == 0, ct);
 
         var retired = MatterComposition.RetiredEndpoints(compositions);
         foreach (var endpoint in held.Where(h => !retired.Contains(h.Id)))

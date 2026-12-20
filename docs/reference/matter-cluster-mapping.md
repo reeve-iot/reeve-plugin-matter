@@ -133,6 +133,8 @@ Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. 
 
 An endpoint with the AirPurifier device type `0x002D` is an Air purifier device. It holds the fan members of a Fan, the readings of a Sensor and the two filters, and declares a member only when its cluster, attribute or command is on the device.
 
+An AirPurifier endpoint with neither OnOff nor Fan Control is refused: it is published as an Unknown device.
+
 - `airpurifier.isOn` follows OnOff `0x0006` when the endpoint has it and writes On or Off. Without OnOff it reads true while FanMode is not 0 and writes FanMode On 4 / Off 0 like a Fan. `fanMode`, `percent` and `direction` read and write as on a Fan.
 - The readings are the clusters and units a Sensor maps: temperature, humidity, CO₂, VOC, PM1, PM2.5, PM10 and formaldehyde. `airQualityIndex` stays empty.
 - `airQuality` reads the AirQuality cluster `0x005B` ordinal 1–6 as `good`, `fair`, `moderate`, `poor`, `very_poor` or `extremely_poor`; Unknown (0) reads empty.

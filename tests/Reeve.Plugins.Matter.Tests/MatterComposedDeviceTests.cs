@@ -375,7 +375,7 @@ public sealed class MatterComposedDeviceTests
     }
 
     [Fact]
-    public async Task ANodeWhoseStoredCompositionPredatesTheMapping_IsReDecidedByTheNextReconnect_AndMovesItsReadings()
+    public async Task ANodeWhoseStoredCompositionCarriesNoBuild_IsWalkedOnceByTheNextReconnect_AndMovesItsReadings()
     {
         var h = MatterStateHarness.Create();
         Parts(h, 1, 2, 3);
@@ -391,7 +391,7 @@ public sealed class MatterComposedDeviceTests
         {
             new StoredComposition(2, [new StoredComposedMember(3, [Humidity], [770u])]),
         };
-        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { Compositions = older });
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { Compositions = older, CompositionBuild = null });
         h.Sink.Discovered.Clear();
         h.Sink.TypedStates.Clear();
 
@@ -404,5 +404,47 @@ public sealed class MatterComposedDeviceTests
         purifier.Humidity.Should().NotBeNull();
         purifier.Replacements!.Select(r => r.OldSourceId).Should().BeEquivalentTo(Source(2), Source(3));
         h.Sink.Removed.Should().BeEmpty();
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+
+        h.Adapter.ReadRequests.Clear();
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        DescriptorReads(h).Should().Be(0, "the composition was decided by the build that runs now");
+    }
+
+    private static int DescriptorReads(MatterStateHarness h) =>
+        h.Adapter.ReadRequests.Count(r => r.ClusterId == Descriptor);
+
+    [Fact]
+    public async Task ANodeWithRetiredMembers_IsNotWalkedAgainByReconnectsOfTheSameBuild()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        h.Adapter.ReadRequests.Clear();
+
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        DescriptorReads(h).Should().Be(0);
+        (await Stored(h)).Compositions.Should().ContainSingle().Which.Members.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ANodeWhoseStoredCompositionWasDecidedByAnotherBuild_IsWalkedOnce()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { CompositionBuild = "an-older-build" });
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        h.Adapter.ReadRequests.Clear();
+
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        var first = DescriptorReads(h);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        first.Should().BeGreaterThan(0);
+        DescriptorReads(h).Should().Be(first);
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
     }
 }
