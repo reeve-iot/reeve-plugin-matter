@@ -222,11 +222,15 @@ The published state is every channel's last known value, held until every channe
 
 The strip is formed or dissolved only by a walk that read the PartsList and gave every listed endpoint a verdict (its Descriptor answered and, if it advertises OnOff, OnOff was read). Any other walk keeps the last model.
 
-### Thermostat measurement endpoints
+### Measurement endpoints of one physical device
 
-A thermostat whose humidity (and often its own temperature) sits on a separate endpoint is one Climate device. A walk folds when the node has no Aggregator or bridged endpoint, exactly one endpoint maps to a thermostat and carries no humidity of its own, and exactly one other endpoint carries `RelativeHumidityMeasurement`. The folded endpoints advertise only `TemperatureMeasurement` and/or `RelativeHumidityMeasurement` (plus `Descriptor`, `PowerSource` and unmapped clusters), carry no manufacturer cluster, are not bridged and publish no device.
+One physical device is one Reeve device wherever Reeve's device types can hold it. The group of a node without a bridge is all its application endpoints. Behind a bridge, each Bridged Node endpoint together with the endpoints its own `PartsList` names is one group, and an endpoint that two bridged nodes both name belongs to none. Endpoints of different groups never merge.
 
-The humidity endpoint's value is `climate.currentHumidity`. A folded temperature endpoint never overrides the thermostat's `LocalTemperature`, and any other report from a folded endpoint is dropped. As with switch channels, only a complete walk forms or dissolves a fold. When a walk first folds a node, the Sensor device on the measurement endpoint is removed like any vanished device. A node with a bridge, two thermostats, two humidity endpoints or a thermostat with humidity of its own is published per endpoint. An endpoint with any other cluster is published per endpoint too, and the rest of the node still folds when it meets the rule above.
+An endpoint whose own mapping is a Sensor and which carries no manufacturer cluster is a measurement endpoint. In ascending endpoint order, each measurement endpoint joins the first device of its group that can hold one of its readings and does not show that reading yet. The devices are tried in this order: the group's other devices by endpoint id, then the Sensor devices formed so far. Whether a device can hold a reading is decided by mapping the device with the reading added and comparing it with the device alone; a reading the device already shows keeps its earlier source. A measurement endpoint that no device can take becomes a Sensor device itself, which later measurement endpoints of the group may join.
+
+A thermostat whose humidity sits on a separate endpoint is therefore one Climate device with `climate.currentHumidity`, and the measurement endpoint's temperature never overrides the thermostat's `LocalTemperature`. Two temperature probes, or a reading that the first device's type has no field for, stay separate devices. An endpoint with any manufacturer cluster, or with any cluster that makes it more than a measurement, is published per endpoint.
+
+The joined endpoint contributes only the readings it gained, and any other report from it is dropped. The device keeps the source id of its own endpoint, and every joined endpoint's source is named in that device's replacements, so Reeve retires the old device and keeps its name, room and history. A joined endpoint that later stops fitting comes back as its own device. As with switch channels, only a complete walk forms or dissolves a composition.
 
 ### Walking the PartsList
 

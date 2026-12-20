@@ -6,6 +6,16 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Changed
+
+- The measurement endpoints of one physical device join the device that can hold their readings, so a thermostat with a
+  separate humidity endpoint, or a sensor made of several endpoints with different readings, is one Reeve device. This
+  replaces the thermostat-only fold and also works for each bridged node behind a bridge. Two probes that read the same
+  thing, or a reading the device's type has no field for, stay separate devices. A thermostat with a second endpoint of
+  temperature only no longer swallows that endpoint, and with two thermostats the first one takes the humidity.
+- A device that takes over the endpoints of others names their old sources as replaced, so Reeve retires the old devices and
+  keeps their names, rooms and history, instead of deleting them. References to a retired device are marked for repair.
+
 ### Fixed
 
 - A camera's answer that reaches the plugin before the response to the offer is held until the response names its session,
