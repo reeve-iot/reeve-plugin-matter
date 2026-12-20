@@ -48,12 +48,8 @@ public static class MatterDeviceModes
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in list.EnumerateArray())
             {
-                if (entry.ValueKind != JsonValueKind.Object) continue;
-                if (!entry.TryGetProperty(FieldLabel, out var label) || label.ValueKind != JsonValueKind.String) continue;
-                var token = label.GetString();
-                if (string.IsNullOrWhiteSpace(token) || !seen.Add(token)) continue;
-
-                options.Add(new CapabilityOption(token, ModeNumber(entry), withMeaning ? Meaning(entry) : null));
+                var option = ReadOption(entry, withMeaning, seen);
+                if (option is not null) options.Add(option);
             }
             return options;
         }
@@ -61,6 +57,16 @@ public static class MatterDeviceModes
         {
             return [];
         }
+    }
+
+    private static CapabilityOption? ReadOption(JsonElement entry, bool withMeaning, HashSet<string> seen)
+    {
+        if (entry.ValueKind != JsonValueKind.Object) return null;
+        if (!entry.TryGetProperty(FieldLabel, out var label) || label.ValueKind != JsonValueKind.String) return null;
+        var token = label.GetString();
+        if (string.IsNullOrWhiteSpace(token) || !seen.Add(token)) return null;
+
+        return new CapabilityOption(token, ModeNumber(entry), withMeaning ? Meaning(entry) : null);
     }
 
     private static string? ModeNumber(JsonElement entry) =>
