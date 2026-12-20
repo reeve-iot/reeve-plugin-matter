@@ -226,6 +226,8 @@ public static class MatterClusterMapper
     internal const uint ColorControlFeatureMapCT = 0x10;
 
     public const uint DeviceTypeThermostat = 0x0301;
+    public const uint DeviceTypeHeatPump = 0x0309;
+    public const uint DeviceTypeRoomAirConditioner = 0x0072;
 
     public const uint DeviceTypeOnOffLight           = 0x0100;
     public const uint DeviceTypeDimmableLight        = 0x0101;
@@ -269,6 +271,8 @@ public static class MatterClusterMapper
             [DeviceTypeMountedOnOffControl]   = DeviceClass.Switch,
             [DeviceTypeMountedDimmableLoadControl] = DeviceClass.Switch,
             [DeviceTypeThermostat]            = DeviceClass.Climate,
+            [DeviceTypeHeatPump]              = DeviceClass.Climate,
+            [DeviceTypeRoomAirConditioner]    = DeviceClass.Climate,
             [DeviceTypeSmokeCoAlarm]          = DeviceClass.SmokeCoAlarm,
             [DeviceTypeWindowCovering]        = DeviceClass.Cover,
             [DeviceTypeClosure]               = DeviceClass.Cover,
@@ -1309,8 +1313,30 @@ public static class MatterClusterMapper
             childLock = new DiscoveredEnumFeature("keypad_lockout", "Child Lock", true, ChildLockTokens.All);
         }
 
+        var thermostat = MatterFanMembers.Root(thermostatJson);
+        var fan = MatterFanMembers.Root(clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterFanControl));
+
+        DiscoveredEnumFeature? runningState = MatterThermostatMembers.ServesRunningState(thermostat)
+            ? new DiscoveredEnumFeature("thermostat_running_state", "Running State", false, MatterThermostatMembers.RunningStateTokens)
+            : null;
+
+        var presets = MatterThermostatMembers.Presets(thermostat);
+        DiscoveredEnumFeature? preset = presets.Count > 0
+            ? new DiscoveredEnumFeature("active_preset", "Preset",
+                ClusterAcceptsCommand(thermostatJson, MatterThermostatMembers.CommandSetActivePreset),
+                presets.Select(known => known.Token).ToList())
+            : null;
+
+        var fanModes = MatterThermostatMembers.FanModeTokens(fan);
+        DiscoveredEnumFeature? climateFanMode = fanModes.Count > 0
+            ? new DiscoveredEnumFeature("climate_fan_mode", "Fan Mode", true, fanModes)
+            : null;
+
         return new DiscoveredClimateDevice(sourceId, friendlyName, null,
             currentTemp, targetTemp, mode,
+            RunningState: runningState,
+            Preset: preset,
+            FanMode: climateFanMode,
             ChildLock: childLock,
             HeatingSetpoint: heatingSetpoint,
             CoolingSetpoint: coolingSetpoint,
@@ -1512,7 +1538,10 @@ public static class MatterClusterMapper
                 [FanDirectionTokens.Forward, FanDirectionTokens.Reverse]);
         }
 
+        var fan = MatterFanMembers.Root(fanJson);
         return new DiscoveredFanDevice(sourceId, friendlyName, null, state, fanMode,
+            Oscillating: OscillatingFeature(fan),
+            PresetMode: WindPresetFeature(fan),
             SpeedPercent: speedPercent,
             UnmappedProperties: FilterUnmapped(unmapped, ClusterFanControl),
             Direction: direction,
@@ -1556,8 +1585,11 @@ public static class MatterClusterMapper
         if (ClusterAcceptsCommand(hepaJson, FilterMonitoringCommandResetCondition)) verbs.Add(AirPurifierCommandTokens.ResetHepaFilter);
         if (ClusterAcceptsCommand(carbonJson, FilterMonitoringCommandResetCondition)) verbs.Add(AirPurifierCommandTokens.ResetCarbonFilter);
 
+        var fan = MatterFanMembers.Root(fanJson);
         return new DiscoveredAirPurifierDevice(sourceId, friendlyName, null, state,
             FanMode: fanMode,
+            Oscillating: OscillatingFeature(fan),
+            PresetMode: WindPresetFeature(fan),
             SpeedPercent: speedPercent,
             Direction: direction,
             Temperature: air.Temperature,
@@ -1576,6 +1608,12 @@ public static class MatterClusterMapper
             Command: verbs.Count == 0 ? null : new DiscoveredEnumFeature("command", "Command", true, verbs),
             UnmappedProperties: FilterUnmapped(unmapped));
     }
+
+    private static DiscoveredToggleFeature? OscillatingFeature(JsonElement fan) =>
+        MatterFanMembers.ServesRocking(fan) ? new DiscoveredToggleFeature("rock_setting", "Oscillating", true) : null;
+
+    private static DiscoveredEnumFeature? WindPresetFeature(JsonElement fan) =>
+        MatterFanMembers.WindTokens(fan) is { Count: > 0 } tokens ? new DiscoveredEnumFeature("wind_setting", "Wind", true, tokens) : null;
 
     private static DiscoveredNumericFeature? FilterLife(string? clusterJson, string key, string label) =>
         ClusterExposesAttribute(clusterJson, FilterMonitoringAttrCondition)
@@ -1619,7 +1657,7 @@ public static class MatterClusterMapper
         var powerSourceJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterPowerSource);
         var valveJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterValveConfigurationAndControl);
         var isOpen = new DiscoveredToggleFeature("current_state", "Open", true);
-        var valveState = new DiscoveredEnumFeature("valve_state", "State", false, ValveStateTokens.All);
+        var valveState = new DiscoveredEnumFeature("valve_state", "State", true, [ValveStateTokens.Opening, ValveStateTokens.Closing]);
 
         DiscoveredNumericFeature? position = null;
         if (ClusterExposesAttribute(valveJson, ValveAttrCurrentLevel))

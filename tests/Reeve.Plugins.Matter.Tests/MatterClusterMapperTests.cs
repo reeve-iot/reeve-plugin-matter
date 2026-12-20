@@ -1175,7 +1175,8 @@ public sealed class MatterClusterMapperTests
         valve.IsOpen.Should().NotBeNull();
         valve.IsOpen.IsControllable.Should().BeTrue("the valve open/close is commandable");
         valve.State.Should().NotBeNull();
-        valve.State!.AllowedValues.Should().BeEquivalentTo(new[] { "opening", "closing", "stopped" });
+        valve.State!.AllowedValues.Should().Equal("opening", "closing");
+        valve.State.IsControllable.Should().BeTrue("Matter's Open and Close are the two motions a valve can be commanded");
         valve.Position.Should().BeNull("a non-proportional valve exposes no CurrentLevel");
     }
 

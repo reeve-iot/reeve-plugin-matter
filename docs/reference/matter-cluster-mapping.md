@@ -14,7 +14,7 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Outlet, not a light; see "Outlet" below |
 | GenericSwitch | `0x000F` | Scene controller |
 | Pump / MountedOnOffControl / MountedDimmableLoadControl | `0x0303`,`0x010F`,`0x0110` | Switch, not a light, even with LevelControl |
-| Thermostat | `0x0301` | Climate, even when the cluster read timed out |
+| Thermostat / HeatPump / RoomAirConditioner | `0x0301`,`0x0309`,`0x0072` | Climate, even when the cluster read timed out |
 | SmokeCoAlarm | `0x0076` | Smoke/CO detector, even when the cluster read timed out |
 | WindowCovering | `0x0202` | Cover |
 | Closure / Closure Panel | `0x0230`,`0x0231` | Cover; see "Closure `0x0104` and Closure Dimension `0x0105`" |
@@ -122,6 +122,29 @@ value the device does not list has its vendor values applied and its standard va
 
 `KeypadLockout` `0x0001` of `ThermostatUserInterfaceConfiguration` `0x0204` is `climate.childLock`, declared when the cluster lists it. Level 0 reads `unlocked` and any higher level reads `locked`. `locked` writes the level the device already holds, else 1, and `unlocked` writes 0.
 
+A Thermostat serves further members; each is declared only when the device serves its attribute, feature or command, and is otherwise absent.
+
+| Member | Source | Tokens |
+|---|---|---|
+| `climate.runningState` | `ThermostatRunningState` `0x0029`, a relay bitmap | `heat` for Heat (bit 0) or HeatStage2 (bit 3), `cool` for Cool (bit 1) or CoolStage2 (bit 4), `fan` for Fan (bit 2), FanStage2 (bit 5) or FanStage3 (bit 6), else `idle` |
+| `climate.preset` | `Presets` `0x0050` and `ActivePresetHandle` `0x004E`, with the Presets feature (FeatureMap bit 8) | see the table below |
+| `climate.fanMode` | `FanMode` `0x0000` of FanControl `0x0202` on the same endpoint, offered by its `FanModeSequence` | `low`, `medium`, `high`, `auto` |
+
+The running state is read in the order heat, cool, fan, idle, so a fan that runs while the unit heats reads `heat`. Spec bits that have no running-state token are not shown, and `drying`, `defrosting` and `preheating` are never produced.
+
+A preset is offered when its `PresetScenario` means the same as a catalog token. The first preset of a scenario is the one offered.
+
+| `PresetScenarioEnum` | Token |
+|---|---|
+| Occupied `1` | `home` |
+| Unoccupied `2` | `away` |
+| Sleep `3` | `sleep` |
+| Wake `4`, Vacation `5`, GoingToSleep `6`, UserDefined `254` | not offered |
+
+`ActivePresetHandle` reads as the token of the preset with that handle, and empty when no preset is active or its scenario is not offered. Choosing a preset sends `SetActivePresetRequest 0x06` with that preset's handle; the preset is declared read-only when the cluster's AcceptedCommandList does not name the command. The tokens `comfort`, `eco`, `boost`, `manual` and `activity` have no Matter scenario and are never offered.
+
+The fan mode sequences offer `low`, `medium`, `high` for `OffLowMedHigh`, `low`, `high` for `OffLowHigh`, `low`, `medium`, `high`, `auto` for `OffLowMedHighAuto`, `low`, `high`, `auto` for `OffLowHighAuto`, `high`, `auto` for `OffHighAuto` and `high` for `OffHigh`. `FanMode` reads `1` low, `2` medium, `3` high, `4` high, `5` auto, and Off (0) and Smart (6) read empty. A token the sequence does not offer is not sent. `climate.targetHumidity` is never filled, because Thermostat has no humidity setpoint.
+
 ### Door lock `0x0101`
 
 `DoorState` `0x0003` reads `0` open, `1` closed, `5` ajar into the lock's door state. `locked` sends `LockDoor 0x00`. With the Unbolting feature (FeatureMap bit 12) `UnlockDoor` also pulls the latch, so `unlocked` sends `UnboltDoor 0x27` and `unlatched` sends `UnlockDoor 0x01`. Without it `unlocked` sends `UnlockDoor` and `unlatched` is neither offered nor sent. An unlock is refused and nothing is sent while the FeatureMap is unknown.
@@ -129,6 +152,8 @@ value the device does not list has its vendor values applied and its standard va
 ### Fan `0x0202`
 
 Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. `FanMode` reads `0` stopped, `1` low, `2` medium, `3` high, `4` high, `5` auto. `AirflowDirection` `0x000B` reads `0` forward, `1` reverse.
+
+Rocking and wind are the same on a Fan and an Air purifier. `RockSupport` `0x0007` non-zero declares `oscillating`, which reads true while any supported bit of `RockSetting` `0x0008` is set; turning it on writes every supported bit and turning it off writes 0. `WindSupport` `0x0009` non-zero declares `presetMode` with `sleep_wind` (bit 0) and `natural_wind` (bit 1) for the bits it names. `WindSetting` `0x000A` reads as the one wind mode that is on, and empty when none or both are; choosing a mode writes its bit. A wind mode the device does not support is not sent, and there is no token to switch wind off.
 
 ### Air purifier
 
@@ -146,7 +171,7 @@ A purifier's separate sensor endpoints join it through the rule in "Measurement 
 
 ### Valve `0x0081`
 
-`CurrentState` `0x0004` gives `IsOpen`, true only for Open (1), so Transitioning (2) reads closed. `CurrentLevel` `0x0006` gives the position and is declared only when present. `valve.isOpen` sends `Open 0x00` or `Close 0x01`. `valve.position` 1–100 sends `Open` with `TargetLevel` (field 1), and 0 sends `Close`.
+`CurrentState` `0x0004` gives `IsOpen`, true only for Open (1), so Transitioning (2) reads closed. `CurrentLevel` `0x0006` gives the position and is declared only when present. `valve.isOpen` sends `Open 0x00` or `Close 0x01`. `valve.position` 1–100 sends `Open` with `TargetLevel` (field 1), and 0 sends `Close`. `valve.state` is a command key: `opening` sends `Open` and `closing` sends `Close`, and no `stopped` is offered because Matter has no Stop. State never fills it.
 
 ### Speaker `0x0022`
 
@@ -378,4 +403,6 @@ The same key consults different clusters depending on the verb: `start` resolves
 
 - `AirQualityIndex`. Matter's AirQuality cluster (`0x005B`) is a categorical enum (ordinals 1–6), and the canonical slot is a 0 to 500 US-AQI numeric scale that other producers fill. On a Sensor the enum is surfaced as the raw property `matter_air_quality_enum` instead; an Air purifier has the typed `airQuality` for it.
 - `Noise`, `UvIndex`, `PresenceDetected`, `VibrationDetected` and `TamperDetected`. No cluster in the mapping table feeds them, so they stay unfilled.
-- Valve `state`. Matter's `ValveStateEnum` has `Transitioning`, which does not say whether the valve is opening or closing, so the token stays null and the raw ordinal survives in the snapshot. `IsOpen` is derived directly. Discovery still declares a `valve_state` enum feature (`opening`/`closing`/`stopped`) that state never fills.
+- Valve `state` as a reading. `valve.state` is a command in the catalog, and Matter's `Transitioning` does not say whether the valve is opening or closing, so no motion is reported. `IsOpen` is derived directly.
+- Thermostat `Occupancy` `0x0002`. Climate has no occupancy member, and a device is one endpoint, so the reading is not shown on any device.
+- Fan `SpeedSetting` and the `Step` command.

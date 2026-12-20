@@ -6,8 +6,18 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Added
+
+- A Thermostat, Heat Pump or Room Air Conditioner is a Climate device. It shows the running state from the thermostat's relay
+  bits, the active preset and a choice of presets from the device's preset list, and the fan mode of a Fan Control on the same
+  endpoint, each only when the device serves it. A preset is offered where its scenario is Occupied, Unoccupied or Sleep.
+- A Fan or Air purifier shows and sets oscillating from Rock Support and Rock Setting, and the sleep and natural wind modes from
+  Wind Support and Wind Setting.
+- A valve can be commanded to opening or closing.
+
 ### Changed
 
+- A valve no longer declares a stopped state, which Matter cannot do.
 - An endpoint with the On/Off Plug-in Unit or Dimmable Plug-in Unit device type is an Outlet device instead of a Switch.
   It shows power, voltage and current from ElectricalPowerMeasurement and energy from ElectricalEnergyMeasurement when the
   device serves them, and the readings of a separate Electrical Sensor endpoint join it. A power strip with a plug among

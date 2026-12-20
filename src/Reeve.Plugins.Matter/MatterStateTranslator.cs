@@ -143,8 +143,6 @@ public static class MatterStateTranslator
         [5] = DoorStateTokens.Ajar,
     };
 
-    private static readonly Dictionary<int, string> ValveStateTokenMap = new Dictionary<int, string>();
-
     public static CanonicalDevice? Translate(
         Guid id,
         string sourceId,
@@ -468,8 +466,14 @@ public static class MatterStateTranslator
             ? (lockout > 0 ? ChildLockTokens.Locked : ChildLockTokens.Unlocked)
             : null;
 
+        var thermostat = ScopedCluster(snapshot, MatterClusterMapper.ClusterThermostat);
+        var fan = ScopedCluster(snapshot, MatterClusterMapper.ClusterFanControl);
+
         return new ClimateDevice(
             id, sourceId, friendlyName, online, lastUpdateUtc,
+            RunningState: MatterThermostatMembers.RunningState(thermostat),
+            Preset: MatterThermostatMembers.ActivePreset(thermostat),
+            FanMode: MatterThermostatMembers.FanMode(fan),
             ChildLock: childLock,
             CurrentTemperature: cur is { } c ? c / CentiDegreePerDegree : null,
             TargetTemperature: target is { } t ? t / CentiDegreePerDegree : null,
@@ -671,7 +675,10 @@ public static class MatterStateTranslator
 
         var direction = ReadEnum(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanAirflowDirection, FanDirectionTokenMap);
 
+        var fan = ScopedCluster(snapshot, MatterClusterMapper.ClusterFanControl);
         return new FanDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn, fanMode,
+            Oscillating: MatterFanMembers.Oscillating(fan),
+            PresetMode: MatterFanMembers.WindPreset(fan),
             Percent: percent,
             UnmappedProperties: unmapped,
             Direction: direction,
@@ -715,8 +722,11 @@ public static class MatterStateTranslator
         var air = ReadAir(new SensorReader(snapshot));
         var airQuality = ReadEnum(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality, AirQualityToken);
 
+        var fan = ScopedCluster(snapshot, MatterClusterMapper.ClusterFanControl);
         return new AirPurifierDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn,
             FanMode: fanMode,
+            Oscillating: MatterFanMembers.Oscillating(fan),
+            PresetMode: MatterFanMembers.WindPreset(fan),
             Percent: percent,
             Direction: direction,
             Temperature: air.Temperature,
@@ -960,13 +970,11 @@ public static class MatterStateTranslator
     {
         var currentStateRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveCurrentState);
         bool isOpen = currentStateRaw is { } cs && (int)cs == 1;
-        string? valveState = currentStateRaw is { } vs && ValveStateTokenMap.TryGetValue((int)vs, out var tok) ? tok : null;
 
         var levelRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterValveConfigurationAndControl, AttrValveCurrentLevel);
         int? position = levelRaw is { } lv ? (int)Math.Clamp(Math.Round(lv, MidpointRounding.AwayFromZero), 0, 100) : null;
 
         return new ValveDevice(id, sourceId, friendlyName, online, ts, isOpen,
-            State: valveState,
             Position: position,
             UnmappedProperties: unmapped,
             BatteryLow: batteryLow);
