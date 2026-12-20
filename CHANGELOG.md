@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-20
+
 ### Changed
 
 - The readings of one physical device's measurement endpoints join the device that can hold them, reading by reading, so a
