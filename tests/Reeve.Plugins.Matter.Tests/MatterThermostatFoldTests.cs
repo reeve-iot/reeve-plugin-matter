@@ -379,7 +379,8 @@ public sealed class MatterThermostatFoldTests
         sink.RawStates.Should().BeEmpty();
 
         restarted.Adapter.SetClusterForEndpoint(2, Humidity, """{"0": 4200}""");
-        await restarted.Plugin.RefreshNodeStateAsync((await Stored(restarted))!, CancellationToken.None);
+        var epoch = MatterPluginTestSeam.SessionEpoch(restarted.Plugin);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(restarted.Plugin, epoch, CancellationToken.None);
 
         sink.TypedStates.Last(s => s.SourceId == Source(1)).State
             .Should().BeOfType<ClimateDevice>().Which.CurrentHumidity.Should().Be(42);

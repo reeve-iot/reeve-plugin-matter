@@ -71,6 +71,8 @@ public sealed class MatterFoldPeerReplicaTests
         await Discover(owner);
         var sink = new CapturingDeviceEventSink();
         var peer = Peer(owner, sink);
+        await peer.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
+        sink.TypedStates.Clear();
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
         sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1), "precondition: the fold is held");
 
@@ -155,6 +157,7 @@ public sealed class MatterFoldPeerReplicaTests
         await Discover(owner);
         var sink = new CapturingDeviceEventSink();
         var peer = Peer(owner, sink);
+        await peer.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
         peer.Time!.Advance(PastRevalidation);
         var storage = (FakeObjectStorage)owner.Storage;
