@@ -33,7 +33,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/cooktop"] = [(76, DeviceType.Switch)],
         ["all-devices-app/device-energy-management"] = [],
         ["all-devices-app/dimmable-light"] = [(13, DeviceType.Light)],
-        ["all-devices-app/dimmable-plug-in-unit"] = [(14, DeviceType.Switch)],
+        ["all-devices-app/dimmable-plug-in-unit"] = [(14, DeviceType.Outlet)],
         ["all-devices-app/dishwasher"] = [],
         ["all-devices-app/doorbell"] = [(0, DeviceType.SceneController)],
         ["all-devices-app/electrical-sensor"] = [(17, DeviceType.Sensor)],
@@ -57,7 +57,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/occupancy-sensor"] = [(35, DeviceType.Sensor)],
         ["all-devices-app/on-off-light"] = [(36, DeviceType.Light)],
         ["all-devices-app/on-off-light-switch"] = [],
-        ["all-devices-app/on-off-plug-in-unit"] = [(38, DeviceType.Switch)],
+        ["all-devices-app/on-off-plug-in-unit"] = [(38, DeviceType.Outlet)],
         ["all-devices-app/oven"] = [(82, DeviceType.Switch)],
         ["all-devices-app/oven-2"] = [(85, DeviceType.Switch)],
         ["all-devices-app/power-source"] = [],
@@ -115,6 +115,8 @@ public sealed class ChipCaptureMappingTests
         new(DeviceType.Light, d => Light(d).Color is null ? [] : [DeviceCommandValue.Color("light.color", new ColorValue(255, 0, 0))]),
         new(DeviceType.Switch, d => Channels(d).SelectMany(c => new[]
             { B($"switch.channels[{c}].isOn", true), B($"switch.channels[{c}].isOn", false) })),
+        new(DeviceType.Outlet, d => Channels(d).SelectMany(c => new[]
+            { B($"outlet.channels[{c}].isOn", true), B($"outlet.channels[{c}].isOn", false) })),
         new(DeviceType.Cover, d => Cover(d).Position.IsControllable ? [N("cover.position", 40)] : []),
         new(DeviceType.Cover, d => (Cover(d).StateControl?.AllowedValues ?? []).Select(token => T("cover.state", token))),
         new(DeviceType.Cover, d => Cover(d).TiltPercent is null ? [] : [N("cover.tiltPercent", 30)]),
@@ -351,6 +353,7 @@ public sealed class ChipCaptureMappingTests
     {
         DiscoveredLightDevice => DeviceType.Light,
         DiscoveredSwitchDevice => DeviceType.Switch,
+        DiscoveredOutletDevice => DeviceType.Outlet,
         DiscoveredSensorDevice => DeviceType.Sensor,
         DiscoveredClimateDevice => DeviceType.Climate,
         DiscoveredCoverDevice => DeviceType.Cover,
@@ -388,7 +391,7 @@ public sealed class ChipCaptureMappingTests
 
     private static IEnumerable<int> Channels(TypedDiscoveredDevice device)
     {
-        var channels = ((DiscoveredSwitchDevice)device).Channels;
+        var channels = device is DiscoveredOutletDevice outlet ? outlet.Channels : ((DiscoveredSwitchDevice)device).Channels;
         return channels.Count == 1 ? [0] : channels.Select(channel => channel.Index);
     }
 

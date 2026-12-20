@@ -20,6 +20,31 @@ internal static class MatterStrips
         ulong nodeId, DiscoveredSwitchDevice anchorTemplate, IReadOnlyList<MatterStripMember> members,
         IReadOnlyCollection<ushort> previous)
     {
+        var (anchorSource, channels, replacements) = Plan(nodeId, members, previous);
+        return anchorTemplate with { SourceId = anchorSource, Channels = channels, Replacements = replacements };
+    }
+
+    public static DiscoveredOutletDevice Build(
+        ulong nodeId, DiscoveredOutletDevice anchorTemplate, IReadOnlyList<MatterStripMember> members,
+        IReadOnlyCollection<ushort> previous)
+    {
+        var (anchorSource, channels, replacements) = Plan(nodeId, members, previous);
+        return anchorTemplate with
+        {
+            SourceId = anchorSource, Channels = channels, Replacements = replacements,
+            PowerWatts = null, VoltageVolts = null, CurrentAmperes = null, EnergyKWh = null,
+        };
+    }
+
+    public static bool Folds(IEnumerable<TypedDiscoveredDevice> devices)
+    {
+        var types = devices.Select(d => d.GetType()).Distinct().ToList();
+        return types.Count == 1;
+    }
+
+    private static (string AnchorSource, List<DiscoveredSwitchChannel> Channels, List<SourceChannelReplacement> Replacements) Plan(
+        ulong nodeId, IReadOnlyList<MatterStripMember> members, IReadOnlyCollection<ushort> previous)
+    {
         var ordered = Labelled(members).OrderBy(m => m.EndpointId).ToList();
         var anchor = ordered[0].EndpointId;
         var anchorSource = MatterPlugin.DeviceSourceId(nodeId, anchor);
@@ -44,7 +69,7 @@ internal static class MatterStrips
                 { OldChannelNumber = m.EndpointId });
         }
 
-        return anchorTemplate with { SourceId = anchorSource, Channels = channels, Replacements = replacements };
+        return (anchorSource, channels, replacements);
     }
 
     private static List<MatterStripMember> Labelled(IReadOnlyList<MatterStripMember> members)
@@ -132,6 +157,20 @@ internal static class MatterStrips
         {
             if (ReadOn(snapshotOf(endpoint)) is not { } on) return null;
             channels.Add(new SwitchChannel(endpoint, on));
+        }
+
+        return channels;
+    }
+
+    public static IReadOnlyList<OutletChannel>? OutletChannelsOf(
+        IReadOnlyList<ushort> members, Func<ushort, IReadOnlyDictionary<uint, string>> snapshotOf)
+    {
+        var channels = new List<OutletChannel>(members.Count);
+        foreach (var endpoint in members)
+        {
+            var snapshot = snapshotOf(endpoint);
+            if (ReadOn(snapshot) is not { } on) return null;
+            channels.Add(new OutletChannel(endpoint, on, MatterStateTranslator.ReadPowerSpec(snapshot), null));
         }
 
         return channels;

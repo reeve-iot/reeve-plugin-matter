@@ -11,7 +11,7 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | Device type | Id | Resolves to |
 |---|---|---|
 | OnOffLight / DimmableLight / ColorTemperatureLight / ExtendedColorLight | `0x0100`,`0x0101`,`0x010C`,`0x010D` | Light |
-| OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Switch, not a light |
+| OnOffPlugInUnit / DimmablePlugInUnit | `0x010A`,`0x010B` | Outlet, not a light; see "Outlet" below |
 | GenericSwitch | `0x000F` | Scene controller |
 | Pump / MountedOnOffControl / MountedDimmableLoadControl | `0x0303`,`0x010F`,`0x0110` | Switch, not a light, even with LevelControl |
 | Thermostat | `0x0301` | Climate, even when the cluster read timed out |
@@ -55,8 +55,8 @@ Used when no device type matched. A node implementing several mapped clusters re
 | RelativeHumidityMeasurement | `0x0405` | Sensor (humidity) | 0..10000 = 0..100 % |
 | OccupancySensing | `0x0406` | Sensor (occupancy) | bitmap8 attr `0x0000`, bit 0. Matter has no motion/presence semantic distinct from occupancy |
 | IlluminanceMeasurement | `0x0400` | Sensor (illuminance) | log scale, not raw lux |
-| ElectricalPowerMeasurement | `0x0090` | Sensor (power) | see units below |
-| ElectricalEnergyMeasurement | `0x0091` | Sensor (energy) | `CumulativeEnergyImported` is a struct; field `0` is mWh |
+| ElectricalPowerMeasurement | `0x0090` | Sensor (power); Outlet (power, voltage, current) | see units below |
+| ElectricalEnergyMeasurement | `0x0091` | Sensor (energy); Outlet (energy) | `CumulativeEnergyImported` is a struct; field `0` is mWh |
 | PressureMeasurement | `0x0403` | Sensor (pressure) | 0.1 kPa, which is 1 hPa |
 | FlowMeasurement | `0x0404` | Sensor (flow) | 0.1 m³/h |
 | SoilMeasurement | `0x0430` | Sensor (soil moisture) | `SoilMoistureMeasuredValue` `0x0001`, percent, nullable |
@@ -69,7 +69,7 @@ Used when no device type matched. A node implementing several mapped clusters re
 
 Read-once identity and utility clusters on the root endpoint are never mapped to a device: BasicInformation `0x0028` (read for `VendorID`, `ProductID` and `UniqueID`), ICD Management `0x0046`, AccessControl `0x001F` and OperationalCredentials `0x003E`. Descriptor `0x001D` is read on every endpoint to drive classification and contributes no device field. A bridged device's reachability comes from its `Reachable` `0x0011` reports.
 
-Anything else is dropped, and an unmapped cluster never reaches a device as an opaque `matter_cluster_0xXXXX` blob. A cluster worth keeping travels as a named unmapped property instead: `matter_air_quality_enum` for the AirQuality enum, `matter_battery_percent` and `matter_battery_low` for PowerSource on the Light and Switch shapes (which have no battery slot), and `matter_boolean_state` for a BooleanState the endpoint's device type does not disambiguate.
+Anything else is dropped, and an unmapped cluster never reaches a device as an opaque `matter_cluster_0xXXXX` blob. A cluster worth keeping travels as a named unmapped property instead: `matter_air_quality_enum` for the AirQuality enum, `matter_battery_percent` and `matter_battery_low` for PowerSource on the Light, Switch and Outlet shapes (which have no battery slot), and `matter_boolean_state` for a BooleanState the endpoint's device type does not disambiguate.
 
 ## Units and scales
 
@@ -85,7 +85,8 @@ Anything else is dropped, and an unmapped cluster never reaches a device as an o
 | ElectricalPowerMeasurement Voltage `0x0004` | mV | ÷1000 | V |
 | ElectricalPowerMeasurement ActiveCurrent `0x0005` | mA | ÷1000 | A |
 | ElectricalPowerMeasurement ActivePower `0x0008` | mW | ÷1000 | W |
-| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 000 | kWh |
+| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0` | mWh | ÷1 000 000 | kWh (Sensor) |
+| ElectricalEnergyMeasurement `0x0091` attr `0x0001` field `0`, on an Outlet | mWh | ÷1 000 | Wh |
 | PowerSource `BatPercentRemaining` `0x000C` | half-percent, 0..200 | ÷2 | % |
 | PowerSource `BatChargeLevel` `0x000E` | OK=0, Warning=1, Critical=2 | ≥1 | battery low |
 | PressureMeasurement `MeasuredValue` | 0.1 kPa | none | hPa |
@@ -178,7 +179,7 @@ Writes become `On 0x01` / `Off 0x00`, `MoveToLevelWithOnOff 0x04`, `MoveToColorT
 
 ### Battery
 
-PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light, Switch and Speaker have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
+PowerSource fills the battery level on Sensor, Climate, SmokeCoAlarm, Lock, Vacuum and scene-controller devices. Cover, Fan and Valve publish battery low only, and Camera publishes neither. Light, Switch, Outlet and Speaker have no battery slot, so they carry `matter_battery_percent` and `matter_battery_low` as unmapped properties.
 
 ### Camera
 
@@ -228,11 +229,17 @@ Discovery reads the device type from the node, and the state path cannot see the
 
 On a multi-endpoint node the application clusters live on endpoint 1 and up, and endpoint 0 is the root and utility endpoint. A battery-powered thermostat typically reports `PowerSource` on endpoint 0 and the thermostat on endpoint 1, so the plugin reads endpoint 0's `PowerSource` during discovery and associates it with the application endpoint's device. Later endpoint 0 `PowerSource` reports are redirected the same way. A node whose endpoint 0 is permanently unreadable is bounded by a retry cap rather than blocking discovery.
 
+### Outlet
+
+An endpoint with the OnOffPlugInUnit or DimmablePlugInUnit device type is an Outlet device with one channel, numbered 1. The level of a dimmable plug is not shown.
+
+Power, voltage and current come from ElectricalPowerMeasurement on the same endpoint, all three together when the cluster is served. Energy comes from ElectricalEnergyMeasurement on the same endpoint and only when `CumulativeEnergyImported` is served. A plug that serves neither has no power members. A separate Electrical Sensor endpoint (`0x0510`) of the same node joins the Outlet by the rule in "Measurement endpoints of one physical device", so its readings show on the plug and its own device is retired.
+
 ### Switch channels
 
-A power strip or multi-gang switch is one device, not one per endpoint. When a walk finds two or more on/off endpoints that map to Switch (the plug and plug-in-unit types, Pump, MountedOnOffControl, MountedDimmableLoadControl, and an OnOff-only endpoint of no declared type) on a node with no Aggregator and no bridged endpoint, they are published as one switch device.
+A power strip or multi-gang switch is one device, not one per endpoint. When a walk finds two or more on/off endpoints that map to the same type on a node with no Aggregator and no bridged endpoint, they are published as one device of that type: Outlet when the endpoints are plugs (the plug and plug-in-unit types), Switch when they map to Switch (Pump, MountedOnOffControl, MountedDimmableLoadControl, and an OnOff-only endpoint of no declared type). Endpoints of both types on one node stay separate devices.
 
-The source id is `{nodeId}:{lowest endpoint}`. Each endpoint is a channel numbered by its endpoint id (`switch.channels[5].isOn` is endpoint 5), with the channel id `ep{endpoint}`. A channel is named by its endpoint's `UserLabel` (`0x0041`), else its `FixedLabel` (`0x0040`), else `Endpoint {n}`; duplicate names get the endpoint id appended. Only the lowest endpoint's extra properties (battery, unmapped properties, vendor-pack fields) reach the strip. Lights and the endpoints of a bridge stay one device per endpoint.
+The source id is `{nodeId}:{lowest endpoint}`. Each endpoint is a channel numbered by its endpoint id (`switch.channels[5].isOn` is endpoint 5), with the channel id `ep{endpoint}`. A channel is named by its endpoint's `UserLabel` (`0x0041`), else its `FixedLabel` (`0x0040`), else `Endpoint {n}`; duplicate names get the endpoint id appended. Only the lowest endpoint's extra properties (battery, unmapped properties, vendor-pack fields) reach the strip. On an Outlet strip each channel shows the power, voltage, current and energy of its own endpoint when that endpoint serves them; the strip has no power of its own, and a Sensor endpoint of the node does not join it. Lights and the endpoints of a bridge stay one device per endpoint.
 
 The published state is every channel's last known value, held until every channel has a value. A command to the strip's own source is routed by channel number to the endpoint; a command naming a channel the strip does not have, or carrying anything but a channel on/off, is refused and nothing is sent. Reeve's Rediscover device action (the host route `POST api/devices/sources/{sourceId}/rediscover`, where `{sourceId}` is the device source's id in Reeve) re-interviews the node without publishing; a node whose session another replica holds answers `NotOwner`.
 

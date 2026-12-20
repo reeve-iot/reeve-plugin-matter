@@ -187,6 +187,9 @@ public static class MatterStateTranslator
             MatterClusterMapper.DeviceClass.Switch => clusters.Contains(MatterClusterMapper.ClusterOnOff)
                 ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
                 : null,
+            MatterClusterMapper.DeviceClass.Outlet => clusters.Contains(MatterClusterMapper.ClusterOnOff)
+                ? BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                : null,
             MatterClusterMapper.DeviceClass.SceneController =>
                 new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
                     UnmappedProperties: unmapped, BatteryLevel: batteryLevel, BatteryLow: batteryLow),
@@ -315,10 +318,10 @@ public static class MatterStateTranslator
             return value is { } v ? RadonToCanonical(v, unit) : null;
         }
 
-        public double? CumulativeEnergy()
+        public double? CumulativeEnergy(double milliwattHoursPerUnit = MilliwattHoursPerKilowattHour)
             => Has(MatterClusterMapper.ClusterElectricalEnergyMeasurement)
                 ? ReadEemCumulativeEnergyImported(
-                    ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement))
+                    ScopedCluster(snapshot, MatterClusterMapper.ClusterElectricalEnergyMeasurement), milliwattHoursPerUnit)
                 : null;
 
         public int? AirQualityOrdinal()
@@ -750,6 +753,32 @@ public static class MatterStateTranslator
         return new SwitchDevice(id, sourceId, friendlyName, online, ts, channels,
             UnmappedProperties: unmapped);
     }
+
+    private static OutletDevice BuildOutlet(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var on = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false;
+        var channels = new List<OutletChannel> { new(1, on, null, "On/Off") };
+        return new OutletDevice(id, sourceId, friendlyName, online, ts, channels, ReadPowerSpec(snapshot),
+            UnmappedProperties: unmapped);
+    }
+
+    internal static PowerSpec? ReadPowerSpec(IReadOnlyDictionary<uint, string> snapshot)
+    {
+        var reader = new SensorReader(snapshot);
+        var power = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower, 1000.0);
+        var voltage = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage, 1000.0);
+        var current = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent, 1000.0);
+        var energy = reader.CumulativeEnergy(MilliwattHoursPerWattHour);
+        return power is null && voltage is null && current is null && energy is null
+            ? null
+            : new PowerSpec(power, energy, voltage, current);
+    }
+
+    private const double MilliwattHoursPerWattHour = 1000.0;
+    private const double MilliwattHoursPerKilowattHour = 1_000_000.0;
 
     private const string MptzFieldPan = "0";
     private const string MptzFieldTilt = "1";
@@ -1355,7 +1384,8 @@ public static class MatterStateTranslator
         catch (JsonException) { return null; }
     }
 
-    internal static double? ReadEemCumulativeEnergyImported(JsonElement root)
+    internal static double? ReadEemCumulativeEnergyImported(
+        JsonElement root, double milliwattHoursPerUnit = MilliwattHoursPerKilowattHour)
     {
         try
         {
@@ -1364,7 +1394,7 @@ public static class MatterStateTranslator
             if (attrEl.ValueKind != JsonValueKind.Object) return null;
             if (!attrEl.TryGetProperty(EemStructFieldEnergy, out var fieldEl)) return null;
             if (!fieldEl.TryGetDouble(out var mwh)) return null;
-            return mwh / 1_000_000.0;
+            return mwh / milliwattHoursPerUnit;
         }
         catch (JsonException)
         {

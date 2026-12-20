@@ -1694,24 +1694,24 @@ public sealed class MatterStateTranslatorTests
     }
 
     [Fact]
-    public void An_energy_plug_reports_as_the_switch_it_was_discovered_as()
+    public void An_energy_plug_reports_as_the_outlet_it_was_discovered_as()
     {
         var d = TranslateAs(MatterClusterMapper.DeviceTypeOnOffPlugInUnit,
             (MatterClusterMapper.ClusterOnOff, """{"0": true}"""),
             (MatterClusterMapper.ClusterElectricalPowerMeasurement, """{"8": 1500}"""));
 
-        var sw = d.Should().BeOfType<SwitchDevice>().Subject;
-        sw.Channels.Should().ContainSingle().Which.IsOn.Should().BeTrue();
+        var outlet = d.Should().BeOfType<OutletDevice>().Subject;
+        outlet.Channels.Should().ContainSingle().Which.IsOn.Should().BeTrue();
     }
 
     [Fact]
-    public void A_dimmable_plug_reports_as_a_switch_rather_than_the_light_its_clusters_look_like()
+    public void A_dimmable_plug_reports_as_an_outlet_rather_than_the_light_its_clusters_look_like()
     {
         var d = TranslateAs(MatterClusterMapper.DeviceTypeDimmablePlugInUnit,
             (MatterClusterMapper.ClusterOnOff, """{"0": true}"""),
             (MatterClusterMapper.ClusterLevelControl, """{"0": 127}"""));
 
-        d.Should().BeOfType<SwitchDevice>("a plug device type is a Switch on both ladders, never a light");
+        d.Should().BeOfType<OutletDevice>("a plug device type is an Outlet on both ladders, never a light");
     }
 
     [Fact]

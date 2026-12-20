@@ -255,8 +255,8 @@ public static class MatterClusterMapper
             [DeviceTypeDimmableLight]         = DeviceClass.Light,
             [DeviceTypeColorTemperatureLight] = DeviceClass.Light,
             [DeviceTypeExtendedColorLight]    = DeviceClass.Light,
-            [DeviceTypeOnOffPlugInUnit]       = DeviceClass.Switch,
-            [DeviceTypeDimmablePlugInUnit]    = DeviceClass.Switch,
+            [DeviceTypeOnOffPlugInUnit]       = DeviceClass.Outlet,
+            [DeviceTypeDimmablePlugInUnit]    = DeviceClass.Outlet,
             [DeviceTypeGenericSwitch]         = DeviceClass.SceneController,
             [DeviceTypeCamera]                = DeviceClass.Camera,
             [DeviceTypeFloodlightCamera]      = DeviceClass.Camera,
@@ -278,7 +278,7 @@ public static class MatterClusterMapper
             [DeviceTypeChime]                 = DeviceClass.Chime,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -1073,6 +1073,9 @@ public static class MatterClusterMapper
         if (deviceClass == DeviceClass.Switch)
             return MapAsSwitch(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
+        if (deviceClass == DeviceClass.Outlet)
+            return MapAsOutlet(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+
         if (deviceClass == DeviceClass.Camera)
             return MapAsCamera(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
@@ -1118,6 +1121,34 @@ public static class MatterClusterMapper
                 UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
         }
         return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+    }
+
+    private static TypedDiscoveredDevice MapAsOutlet(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+    {
+        var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
+        var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
+        if (!clusterIds.Contains(ClusterOnOff))
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+
+        var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true);
+        if (clusterIds.Contains(ClusterPowerSource))
+            AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
+
+        var set = new SensorFeatureSet(clusterIds);
+        var power = set.Numeric(ClusterElectricalPowerMeasurement, "active_power", "Power", null, null, null, "W");
+        var voltage = set.Numeric(ClusterElectricalPowerMeasurement, "voltage", "Voltage", null, null, null, "V");
+        var current = set.Numeric(ClusterElectricalPowerMeasurement, "active_current", "Current", null, null, null, "A");
+        var energy = set.Mark(ClusterElectricalEnergyMeasurement) && ClusterExposesAttribute(
+                clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterElectricalEnergyMeasurement), EemAttrCumulativeEnergyImported)
+            ? new DiscoveredNumericFeature("cumulative_energy_imported", "Energy", false, null, null, null, "Wh")
+            : null;
+
+        return new DiscoveredOutletDevice(sourceId, friendlyName, null, [channel],
+            PowerWatts: power, VoltageVolts: voltage, CurrentAmperes: current, EnergyKWh: energy,
+            UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
     }
 
     private static DiscoveredVacuumDevice MapAsVacuum(

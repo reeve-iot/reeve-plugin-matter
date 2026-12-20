@@ -176,12 +176,12 @@ public sealed class MatterDeviceTypingTests
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(
             harness.MakeNode(nodeId: 0x5B), "Bridged plug", CancellationToken.None);
 
-        harness.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredSwitchDevice>(
+        harness.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredOutletDevice>(
             "precondition: the plug device type is the first entry the mapper's table knows, and it wins over "
             + "the OnOff+Level ladder reading — without that this proves nothing about the state side");
-        harness.Sink.TypedStates.Should().ContainSingle().Which.State.Should().BeOfType<SwitchDevice>(
+        harness.Sink.TypedStates.Should().ContainSingle().Which.State.Should().BeOfType<OutletDevice>(
             "the backend keys state off the descriptor this same pass published, so a LightDevice here leaves "
-            + "every key the switch descriptor declared unfilled");
+            + "every key the outlet descriptor declared unfilled");
     }
 
     private static string ShapeOf(TypedDiscoveredDevice discovered) =>
