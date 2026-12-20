@@ -21,10 +21,11 @@ public sealed class MatterCompositionTests
 
     private static ComposableEndpoint Endpoint(ushort id, uint deviceType, params uint[] clusters)
     {
-        var attributes = clusters.ToDictionary(c => c, c => c == Thermostat ? """{"0":2100}""" : "{}");
+        var attributes = clusters.ToDictionary(
+            c => c, c => c == Thermostat ? """{"0":2100}""" : c == BooleanState ? """{"0":true}""" : "{}");
         TypedDiscoveredDevice Map(IReadOnlyDictionary<uint, string> input) =>
             MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, id), "Node", input, [deviceType]);
-        return new ComposableEndpoint(id, Map(attributes) is DiscoveredSensorDevice, attributes, attributes, Map);
+        return new ComposableEndpoint(id, Map(attributes) is DiscoveredSensorDevice, attributes, attributes, Map, [deviceType]);
     }
 
     private static ComposableEndpoint Hot(ushort id, params uint[] extra) => Endpoint(id, ThermostatType, [Thermostat, .. extra]);
@@ -32,6 +33,22 @@ public sealed class MatterCompositionTests
     private static ComposableEndpoint Fan(ushort id) => Endpoint(id, MatterClusterMapper.DeviceTypeFan, FanControl);
 
     private static ComposableEndpoint Probe(ushort id, params uint[] clusters) => Endpoint(id, TemperatureSensorType, clusters);
+
+    private static DiscoveredSensorDevice Shown(IReadOnlyCollection<ComposableEndpoint> group, IReadOnlyList<StoredComposition> compositions, ushort anchor)
+    {
+        var byId = group.ToDictionary(e => e.EndpointId);
+        var composition = compositions.Single(c => c.Anchor == anchor);
+        var moved = MatterComposition.ReadingsMovedElsewhere(compositions, anchor);
+        var own = byId[anchor].Clusters.Where(c => !moved.Contains(c.Key)).ToDictionary();
+        var members = composition.Members.Select(m =>
+            new ComposedMember(m.EndpointId, m.Clusters.ToDictionary(c => c, c => byId[m.EndpointId].Clusters[c])));
+        return (DiscoveredSensorDevice)MatterComposition.Project<TypedDiscoveredDevice>(
+            (endpoint, clusters) => byId[endpoint].Map(clusters),
+            (first, second) => first is DiscoveredSensorDevice a && second is DiscoveredSensorDevice b
+                ? MatterDeviceFields.Merge(a, b)
+                : null,
+            device => device is DiscoveredSensorDevice, anchor, own, members)!;
+    }
 
     private static IEnumerable<(ushort Anchor, (ushort Endpoint, uint[] Clusters)[] Members)> Shape(
         IReadOnlyList<StoredComposition> compositions) =>
@@ -44,7 +61,7 @@ public sealed class MatterCompositionTests
 
         var composition = result.Single(c => c.Anchor == 1);
         composition.Members.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new StoredComposedMember(2, [Humidity]), "the thermostat already shows a temperature");
+            new StoredComposedMember(2, [Humidity], [TemperatureSensorType]), "the thermostat already shows a temperature");
     }
 
     [Fact]
@@ -60,16 +77,66 @@ public sealed class MatterCompositionTests
     }
 
     [Fact]
-    public void ALeakDetectorBesideATemperatureProbe_LosesNoReading()
+    public void ALeakDetectorBesideATemperatureProbe_KeepsTheLeakAlarmTyped_AndLosesNoReading()
     {
-        var leak = Endpoint(2, MatterClusterMapper.DeviceTypeWaterLeakDetector, BooleanState, Humidity);
+        var group = new[] { Probe(1, Temperature), Endpoint(2, MatterClusterMapper.DeviceTypeWaterLeakDetector, BooleanState, Humidity) };
 
-        var result = MatterComposition.Decide([Probe(1, Temperature), leak]);
+        var result = MatterComposition.Decide(group);
 
-        result.Select(c => c.Anchor).Should().Equal((ushort)1, (ushort)2);
-        result[0].Members.Should().ContainSingle().Which.Should().BeEquivalentTo(new StoredComposedMember(2, [Humidity]));
+        var composition = result.Should().ContainSingle().Subject;
+        composition.Anchor.Should().Be(1);
+        composition.Members.Should().ContainSingle().Which.Clusters.Should().BeEquivalentTo([BooleanState, Humidity]);
+        MatterComposition.RetiredEndpoints(result).Should().Equal((ushort)2);
+        var shown = Shown(group, result, 1);
+        new object?[] { shown.Temperature, shown.Humidity, shown.LeakDetected }.Should().NotContainNulls();
+        shown.UnmappedProperties.Should().BeNullOrEmpty("the alarm is a typed field, not an untyped boolean");
+    }
+
+    [Fact]
+    public void ALeakDetectorOnTheLowerEndpoint_GivesTheSameDevice()
+    {
+        var group = new[] { Endpoint(1, MatterClusterMapper.DeviceTypeWaterLeakDetector, BooleanState, Humidity), Probe(2, Temperature) };
+
+        var result = MatterComposition.Decide(group);
+
+        var shown = Shown(group, result, result.Single().Anchor);
+        new object?[] { shown.Temperature, shown.Humidity, shown.LeakDetected }.Should().NotContainNulls();
+    }
+
+    [Fact]
+    public void AContactSensorBesideATemperatureProbe_KeepsTheContactTyped_AndLosesNoReading()
+    {
+        var group = new[] { Probe(1, Temperature), Endpoint(2, MatterClusterMapper.DeviceTypeContactSensor, BooleanState, Humidity) };
+
+        var result = MatterComposition.Decide(group);
+
+        var shown = Shown(group, result, result.Single().Anchor);
+        new object?[] { shown.Temperature, shown.Humidity, shown.ContactOpen }.Should().NotContainNulls();
+        shown.UnmappedProperties.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void TwoContactSensors_StayTwoDevices_BecauseTheirFieldIsTaken()
+    {
+        var group = new[]
+        {
+            Endpoint(1, MatterClusterMapper.DeviceTypeContactSensor, BooleanState),
+            Endpoint(2, MatterClusterMapper.DeviceTypeContactSensor, BooleanState),
+        };
+
+        MatterComposition.Decide(group).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AHumidityNextToAThermostat_JoinsTheClimateDevice_ButAnAlarmNeverDoes()
+    {
+        var group = new[] { Hot(1), Endpoint(2, MatterClusterMapper.DeviceTypeWaterLeakDetector, BooleanState, Humidity) };
+
+        var result = MatterComposition.Decide(group);
+
+        result.Single(c => c.Anchor == 1).Members.Should().ContainSingle().Which.Clusters.Should().Equal(Humidity);
         MatterComposition.ReadingsMovedElsewhere(result, 2).Should().Equal(Humidity);
-        MatterComposition.RetiredEndpoints(result).Should().BeEmpty("the leak alarm stays on its own endpoint's device");
+        MatterComposition.RetiredEndpoints(result).Should().BeEmpty("the leak alarm stays on the leak endpoint's own device");
     }
 
     [Fact]
@@ -78,7 +145,7 @@ public sealed class MatterCompositionTests
         var result = MatterComposition.Decide([Probe(1, Temperature), Probe(2, Temperature, Humidity)]);
 
         result.Select(c => c.Anchor).Should().Equal((ushort)1, (ushort)2);
-        result[0].Members.Should().ContainSingle().Which.Should().BeEquivalentTo(new StoredComposedMember(2, [Humidity]));
+        result[0].Members.Should().ContainSingle().Which.Should().BeEquivalentTo(new StoredComposedMember(2, [Humidity], [TemperatureSensorType]));
         MatterComposition.RetiredEndpoints(result).Should().BeEmpty();
     }
 

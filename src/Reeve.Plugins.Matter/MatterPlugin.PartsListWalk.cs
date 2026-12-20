@@ -306,7 +306,7 @@ public sealed partial class MatterPlugin
             var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
                 || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
             _bridgeSeen |= isBridged;
-            if (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode))
+            if (descriptor.Succeeded && (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode)))
                 _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
             var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
             if (!string.IsNullOrEmpty(bridgedName)) _bridgedNodeNames[endpointId] = bridgedName;
@@ -474,8 +474,10 @@ public sealed partial class MatterPlugin
         private async Task ComposeEndpointsAsync(CancellationToken ct)
         {
             _bridgedNodeOwners = MatterComposition.BridgedNodeOwners(_bridgedNodeParts);
+            var groupingKnown = !_bridgeSeen || _noVerdict.All(ep =>
+                _answeredButUnread.Contains(ep) || _bridgedNodeOwners.TryGetValue(ep, out var owner) && owner != ep);
             _compositions = await _plugin.PublishHeldEndpointsAsync(
-                _node, _held, GroupOf, _noVerdict, _partsList, _batteryTargets, ct);
+                _node, _held, GroupOf, groupingKnown, _noVerdict, _partsList, ct);
 
             var members = MatterComposition.RetiredEndpoints(_compositions);
             _applicationEndpoints.RemoveAll(members.Contains);

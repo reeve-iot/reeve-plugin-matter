@@ -104,7 +104,7 @@ public sealed partial class MatterPlugin
     private long StateVersionOf(string sourceId) =>
         TryGetStrip(sourceId, out var nodeId, out var members) && sourceId == DeviceSourceId(nodeId, members.Min())
             ? members.Max(ep => _stateAccumulator.VersionOf(DeviceSourceId(nodeId, ep)))
-            : _stateAccumulator.VersionOf(sourceId);
+            : ComposedStateVersion(sourceId);
 
     private ushort[] KnownStrip(StoredNode node) =>
         _stripEndpoints.TryGetValue(node.NodeId, out var live) ? live

@@ -169,7 +169,7 @@ public sealed partial class MatterPlugin
             }
 
             var epAnyRead = await ReadClustersAsync(epId, epSourceId, clustersToRead, ct);
-            if (await ReadComposedClustersAsync(epId, epSourceId, ct))
+            if (await ReadComposedClustersAsync(epId, ct))
                 epAnyRead = true;
 
             var reportsOffline = epAnyRead
@@ -229,7 +229,7 @@ public sealed partial class MatterPlugin
             catch { return null; }
         }
 
-        private async Task<bool> ReadComposedClustersAsync(ushort epId, string epSourceId, CancellationToken ct)
+        private async Task<bool> ReadComposedClustersAsync(ushort epId, CancellationToken ct)
         {
             if (_peerNotAnswering || plugin.CompositionAnchoredAt(NodeId, epId) is not { } composition) return false;
 
@@ -242,7 +242,7 @@ public sealed partial class MatterPlugin
                     var json = await plugin.ReadClusterAsync(NodeId, member, cluster, ct);
                     if (!MatterClusterMapper.HasAnyAttribute(json)) continue;
                     answered = _anyRead = true;
-                    plugin._stateAccumulator.SeedCluster(epSourceId, cluster, json!);
+                    plugin._stateAccumulator.SeedCluster(DeviceSourceId(NodeId, member), cluster, json!);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) { LogComposedPollReadFailed(plugin._logger, ex, plugin._instanceId, NodeId); }

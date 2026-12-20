@@ -375,7 +375,7 @@ public sealed partial class MatterFabricStore
             return compositions
                 .Select(c => new StoredComposition(
                     c.Anchor,
-                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters)).OrderBy(m => m.EndpointId).ToArray()))
+                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters, m.DeviceTypes)).OrderBy(m => m.EndpointId).ToArray()))
                 .OrderBy(c => c.Anchor)
                 .ToArray();
 
@@ -454,7 +454,7 @@ public sealed partial class MatterFabricStore
         node.Compositions is { Length: > 0 } compositions
             ? compositions
                 .Select(c => new CompositionDto(
-                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters)).ToArray()))
+                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters, m.DeviceTypes)).ToArray()))
                 .ToArray()
             : null);
 
@@ -683,7 +683,7 @@ public sealed partial class MatterFabricStore
 
     private sealed record MeasurementFoldDto(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
 
-    private sealed record ComposedMemberDto(ushort EndpointId, uint[] Clusters);
+    private sealed record ComposedMemberDto(ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null);
 
     private sealed record CompositionDto(ushort Anchor, ComposedMemberDto[] Members);
 
@@ -782,6 +782,6 @@ public sealed record StoredNode(
     StoredComposition[]? Compositions = null,
     bool? WalkComplete = null);
 
-public sealed record StoredComposedMember(ushort EndpointId, uint[] Clusters);
+public sealed record StoredComposedMember(ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null);
 
 public sealed record StoredComposition(ushort Anchor, StoredComposedMember[] Members);

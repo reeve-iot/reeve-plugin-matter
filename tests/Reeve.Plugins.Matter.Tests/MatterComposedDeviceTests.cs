@@ -30,6 +30,13 @@ public sealed class MatterComposedDeviceTests
         foreach (var (cluster, json) in clusters) h.Adapter.SetClusterForEndpoint(ep, cluster, json);
     }
 
+    private static void TypedEndpoint(MatterStateHarness h, ushort ep, uint deviceType, params (uint Cluster, string Json)[] clusters)
+    {
+        h.Adapter.SetClusterForEndpoint(ep, Descriptor,
+            $$"""{"0":[{"0":{{deviceType}},"1":1}],"1":[{{Descriptor}}{{string.Concat(clusters.Select(c => "," + c.Cluster))}}]}""");
+        foreach (var (cluster, json) in clusters) h.Adapter.SetClusterForEndpoint(ep, cluster, json);
+    }
+
     private static void ThermostatEndpoint(MatterStateHarness h, ushort ep)
     {
         h.Adapter.SetClusterForEndpoint(ep, Descriptor,
@@ -274,5 +281,92 @@ public sealed class MatterComposedDeviceTests
 
         h.Sink.Discovered.Select(d => d.SourceId).Should().BeEquivalentTo(Source(3), Source(6));
         h.Sink.Discovered.OfType<DiscoveredSensorDevice>().Should().OnlyContain(d => d.Temperature != null && d.Humidity != null);
+    }
+
+    private static MatterStateHarness LeakDetectorBesideATemperatureProbe(string leakValue)
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        Sensor(h, 1, (Temperature, """{"0": 2050}"""));
+        TypedEndpoint(h, 2, MatterClusterMapper.DeviceTypeWaterLeakDetector,
+            (MatterClusterMapper.ClusterBooleanState, leakValue), (Humidity, """{"0": 4000}"""));
+        return h;
+    }
+
+    [Fact]
+    public async Task ALeakDetectorWithHumidityBesideAProbe_KeepsTheLeakAlarmTypedAndLosesNothing()
+    {
+        var h = LeakDetectorBesideATemperatureProbe("""{"0": true}""");
+
+        await Discover(h);
+
+        var sensor = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        new object?[] { sensor.Temperature, sensor.Humidity, sensor.LeakDetected }.Should().NotContainNulls();
+        sensor.UnmappedProperties.Should().BeNullOrEmpty();
+        sensor.Replacements!.Select(r => r.OldSourceId).Should().Equal(Source(2));
+        var state = h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<SensorDevice>().Subject;
+        state.LeakDetected.Should().BeTrue();
+        state.Humidity.Should().Be(40);
+        state.Temperature.Should().Be(20.5);
+    }
+
+    [Fact]
+    public async Task AReportOfTheLeakAlarm_ReEmitsTheDeviceThatShowsItAsTheLeakAlarm()
+    {
+        var h = LeakDetectorBesideATemperatureProbe("""{"0": true}""");
+        await Discover(h);
+        h.Sink.TypedStates.Clear();
+
+        await h.DeliverSubscribeEventAsync(NodeId, 2, MatterClusterMapper.ClusterBooleanState, 0, "false");
+
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
+        h.Sink.TypedStates.Last().State.Should().BeOfType<SensorDevice>().Which.LeakDetected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ABridgedNodeWhoseOwnDescriptorReadFails_KeepsItsStoredComposition()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3, 4);
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, $$"""{"0":[{"0":14,"1":1}],"1":[{{Descriptor}}],"3":[2,3,4]}""");
+        h.Adapter.SetClusterForEndpoint(2, Descriptor, $$"""{"0":[{"0":19,"1":1}],"1":[{{Descriptor}},57],"3":[3,4]}""");
+        h.Adapter.SetClusterForEndpoint(2, MatterClusterMapper.ClusterBridgedDeviceBasicInformation,
+            """{"3":"Probe","5":"Probe","17":true}""");
+        Sensor(h, 3, (Temperature, """{"0": 2050}"""));
+        Sensor(h, 4, (Humidity, """{"0": 4000}"""));
+        await Discover(h);
+        (await Stored(h)).Compositions!.Select(c => c.Anchor).Should().Equal((ushort)3);
+        h.Sink.Discovered.Clear();
+
+        h.Adapter.RemoveClusterForEndpoint(2, Descriptor);
+        await Discover(h);
+
+        (await Stored(h)).Compositions!.Select(c => c.Anchor).Should().Equal((ushort)3);
+        h.Sink.Discovered.Select(d => d.SourceId).Should().NotContain(Source(4), "the retired endpoint must not come back");
+    }
+
+    [Fact]
+    public async Task ACompositionThatDissolves_LeavesNoMemberReadingOnTheAnchor()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        ThermostatEndpoint(h, 1);
+        Sensor(h, 2, (Humidity, """{"0": 3500}"""));
+        await Discover(h);
+        h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<ClimateDevice>()
+            .Which.CurrentHumidity.Should().Be(35);
+
+        h.Adapter.SetClusterForEndpoint(2, Descriptor,
+            $$"""{"0":[{"0":775,"1":1}],"1":[{{Descriptor}},{{Humidity}},{{MatterClusterMapper.ClusterOnOff}}]}""");
+        h.Adapter.SetClusterForEndpoint(2, MatterClusterMapper.ClusterOnOff, """{"0": false}""");
+        h.Sink.Discovered.Clear();
+        h.Sink.TypedStates.Clear();
+        await Discover(h);
+        (await Stored(h)).Compositions.Should().BeNull("precondition: the walk dissolved it");
+        await h.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2200");
+
+        h.Sink.Discovered.OfType<DiscoveredClimateDevice>().Last(d => d.SourceId == Source(1)).CurrentHumidity.Should().BeNull();
+        h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<ClimateDevice>()
+            .Which.CurrentHumidity.Should().BeNull();
     }
 }

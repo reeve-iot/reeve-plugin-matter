@@ -8,7 +8,10 @@ internal readonly record struct ComposableEndpoint(
     bool IsMeasurement,
     IReadOnlyDictionary<uint, string> Clusters,
     IReadOnlyDictionary<uint, string> Readings,
-    Func<IReadOnlyDictionary<uint, string>, TypedDiscoveredDevice> Map);
+    Func<IReadOnlyDictionary<uint, string>, TypedDiscoveredDevice> Map,
+    IReadOnlyList<uint>? DeviceTypes = null);
+
+internal readonly record struct ComposedMember(ushort EndpointId, IReadOnlyDictionary<uint, string> Clusters);
 
 internal static class MatterComposition
 {
@@ -19,7 +22,8 @@ internal static class MatterComposition
     {
         if (!group.Any(e => e.IsMeasurement)) return [];
         var ordered = group.OrderBy(e => e.EndpointId).ToList();
-        var applicationDevices = ordered.Where(e => !e.IsMeasurement).Select(ComposedDevice.Host).ToList();
+        var byId = ordered.ToDictionary(e => e.EndpointId);
+        var applicationDevices = ordered.Where(e => !e.IsMeasurement).Select(e => ComposedDevice.Host(e, byId)).ToList();
         var hosts = applicationDevices.Where(d => !d.IsSensor).ToList();
         var sensors = applicationDevices.Where(d => d.IsSensor).ToList();
 
@@ -29,7 +33,7 @@ internal static class MatterComposition
             {
                 if (hosts.Any(device => device.TryTake(endpoint, cluster, json))) continue;
                 if (sensors.Any(device => device.TryTake(endpoint, cluster, json))) continue;
-                sensors.Add(ComposedDevice.Sensor(endpoint, cluster, json));
+                sensors.Add(ComposedDevice.Sensor(endpoint, byId, cluster, json));
             }
         }
 
@@ -41,13 +45,34 @@ internal static class MatterComposition
             devices.Any(device => device.TryTakeBattery(endpoint.EndpointId, battery));
         }
 
-        var members = devices.SelectMany(d => d.Members.Keys).ToHashSet();
+        var members = devices.SelectMany(d => d.Members.Select(m => m.Key)).ToHashSet();
         return devices
-            .Where(device => device.Members.Count > 0 || members.Contains(device.Anchor))
+            .Where(device => device.Members.Any() || members.Contains(device.Anchor))
             .Select(device => new StoredComposition(
                 device.Anchor,
-                device.Members.OrderBy(m => m.Key).Select(m => new StoredComposedMember(m.Key, m.Value.ToArray())).ToArray()))
+                device.Members.OrderBy(m => m.Key)
+                    .Select(m => new StoredComposedMember(m.Key, m.Value.ToArray(), byId[m.Key].DeviceTypes?.ToArray()))
+                    .ToArray()))
             .ToList();
+    }
+
+    public static T? Project<T>(
+        Func<ushort, IReadOnlyDictionary<uint, string>, T?> map, Func<T, T, T?> mergeSensors, Func<T, bool> isSensor, ushort anchor,
+        IReadOnlyDictionary<uint, string> anchorClusters, IEnumerable<ComposedMember> members) where T : class
+    {
+        var parts = members.Where(m => m.Clusters.Count > 0).OrderBy(m => m.EndpointId).ToList();
+        var own = map(anchor, anchorClusters);
+        if (own is null || parts.Count == 0) return own;
+
+        if (!isSensor(own))
+        {
+            var merged = new Dictionary<uint, string>(anchorClusters);
+            foreach (var (cluster, json) in parts.SelectMany(p => p.Clusters)) merged.TryAdd(cluster, json);
+            return map(anchor, merged);
+        }
+
+        return parts.Aggregate(own, (device, part) =>
+            map(part.EndpointId, part.Clusters) is { } contribution ? mergeSensors(device, contribution) ?? device : device);
     }
 
     public static IReadOnlySet<ushort> RetiredEndpoints(IEnumerable<StoredComposition> compositions)
@@ -70,7 +95,7 @@ internal static class MatterComposition
             .Where(claims => claims.Count() == 1)
             .ToDictionary(claims => claims.Key, claims => claims.Single().Owner);
 
-    public static string Shape(TypedDiscoveredDevice device, bool withUnmapped = false) =>
+    private static string Shape(TypedDiscoveredDevice device, bool withUnmapped) =>
         JsonSerializer.Serialize(
             device with { UnmappedProperties = withUnmapped ? device.UnmappedProperties : null, Replacements = null },
             MatterPluginJson.Default.TypedDiscoveredDevice);
@@ -78,66 +103,107 @@ internal static class MatterComposition
     private sealed class ComposedDevice
     {
         private readonly ComposableEndpoint _head;
-        private readonly bool _isSensor;
-        private readonly Dictionary<uint, string> _clusters;
-        private readonly Type _type;
-        private string _shape;
+        private readonly IReadOnlyDictionary<ushort, ComposableEndpoint> _endpoints;
+        private readonly Dictionary<uint, string> _headClusters;
+        private readonly Dictionary<ushort, Dictionary<uint, string>> _taken = [];
 
-        private ComposedDevice(ComposableEndpoint head, bool isSensor, Dictionary<uint, string> clusters)
+        private ComposedDevice(
+            ComposableEndpoint head, IReadOnlyDictionary<ushort, ComposableEndpoint> endpoints, Dictionary<uint, string> headClusters)
         {
             _head = head;
-            _isSensor = isSensor;
-            _clusters = clusters;
-            var device = head.Map(_clusters);
-            _type = device.GetType();
-            _shape = Shape(device, isSensor);
+            _endpoints = endpoints;
+            _headClusters = headClusters;
         }
 
-        public static ComposedDevice Host(ComposableEndpoint head) =>
-            new(head, head.Map(head.Clusters) is DiscoveredSensorDevice, new Dictionary<uint, string>(head.Clusters));
+        public static ComposedDevice Host(ComposableEndpoint head, IReadOnlyDictionary<ushort, ComposableEndpoint> endpoints) =>
+            new(head, endpoints, new Dictionary<uint, string>(head.Clusters));
 
-        public bool IsSensor => _isSensor;
-
-        public static ComposedDevice Sensor(ComposableEndpoint head, uint cluster, string json)
+        public static ComposedDevice Sensor(
+            ComposableEndpoint head, IReadOnlyDictionary<ushort, ComposableEndpoint> endpoints, uint cluster, string json)
         {
             var own = head.Clusters.Where(c => !head.Readings.ContainsKey(c.Key) || !IsReadingCluster(c.Key))
                 .ToDictionary(c => c.Key, c => c.Value);
             own[cluster] = json;
-            return new ComposedDevice(head, true, own);
+            return new ComposedDevice(head, endpoints, own);
         }
+
+        public bool IsSensor => _head.Map(_headClusters) is DiscoveredSensorDevice;
+
+        private static TypedDiscoveredDevice? MergeSensors(TypedDiscoveredDevice first, TypedDiscoveredDevice second) =>
+            first is DiscoveredSensorDevice a && second is DiscoveredSensorDevice b ? MatterDeviceFields.Merge(a, b) : null;
 
         public ushort Anchor => _head.EndpointId;
 
-        public Dictionary<ushort, List<uint>> Members { get; } = [];
+        public IEnumerable<KeyValuePair<ushort, List<uint>>> Members =>
+            _taken.Select(t => new KeyValuePair<ushort, List<uint>>(t.Key, t.Value.Keys.ToList()));
 
         public bool TryTake(ComposableEndpoint candidate, uint cluster, string json)
         {
             if (candidate.EndpointId == Anchor)
             {
-                _clusters[cluster] = json;
-                _shape = Shape(_head.Map(_clusters), _isSensor);
+                _headClusters[cluster] = json;
                 return true;
             }
 
-            return TryAdd(candidate.EndpointId, cluster, json);
+            return IsSensor ? TryMerge(candidate, cluster, json) : TryJoin(candidate, cluster, json);
         }
 
-        public bool TryTakeBattery(ushort endpointId, string json) =>
-            Members.ContainsKey(endpointId) && TryAdd(endpointId, MatterClusterMapper.ClusterPowerSource, json);
-
-        private bool TryAdd(ushort endpointId, uint cluster, string json)
+        public bool TryTakeBattery(ushort endpointId, string json)
         {
-            if (_clusters.ContainsKey(cluster)) return false;
-            var trial = new Dictionary<uint, string>(_clusters) { [cluster] = json };
-            var trialDevice = _head.Map(trial);
-            if (trialDevice.GetType() != _type) return false;
-            var trialShape = Shape(trialDevice, _isSensor);
-            if (trialShape == _shape) return false;
-            _clusters[cluster] = json;
-            _shape = trialShape;
-            if (!Members.TryGetValue(endpointId, out var contributed)) Members[endpointId] = contributed = [];
-            contributed.Add(cluster);
+            if (!_taken.TryGetValue(endpointId, out var contribution) || contribution.ContainsKey(MatterClusterMapper.ClusterPowerSource))
+                return false;
+            var before = Project(_taken, _headClusters)!;
+            var after = Project(With(endpointId, MatterClusterMapper.ClusterPowerSource, json), _headClusters)!;
+            if (after.GetType() != before.GetType() || Shape(after, IsSensor) == Shape(before, IsSensor)) return false;
+            contribution[MatterClusterMapper.ClusterPowerSource] = json;
             return true;
         }
+
+        private bool TryJoin(ComposableEndpoint candidate, uint cluster, string json)
+        {
+            if (_headClusters.ContainsKey(cluster) || _taken.Values.Any(t => t.ContainsKey(cluster))) return false;
+            if (candidate.Map(new Dictionary<uint, string> { [cluster] = json }) is not DiscoveredSensorDevice own) return false;
+            var ownFields = MatterDeviceFields.Typed(own).Count;
+            var before = Project(_taken, _headClusters)!;
+            var after = Project(With(candidate.EndpointId, cluster, json), _headClusters)!;
+            if (ownFields == 0 || after.GetType() != before.GetType()) return false;
+            if (MatterDeviceFields.Typed(after).Except(MatterDeviceFields.Typed(before)).Count() != ownFields) return false;
+            Take(candidate.EndpointId, cluster, json);
+            return true;
+        }
+
+        private bool TryMerge(ComposableEndpoint candidate, uint cluster, string json)
+        {
+            var contribution = _taken.GetValueOrDefault(candidate.EndpointId) ?? [];
+            var trial = new Dictionary<uint, string>(contribution) { [cluster] = json };
+            if (candidate.Map(trial) is not DiscoveredSensorDevice after) return false;
+            var already = contribution.Count == 0
+                ? new HashSet<string>()
+                : MatterDeviceFields.Taken(candidate.Map(contribution));
+            var added = MatterDeviceFields.Taken(after).Except(already).ToList();
+            if (added.Count == 0) return false;
+            var others = MatterDeviceFields.Taken(Project(_taken.Where(t => t.Key != candidate.EndpointId), _headClusters));
+            if (added.Any(others.Contains)) return false;
+            Take(candidate.EndpointId, cluster, json);
+            return true;
+        }
+
+        private void Take(ushort endpointId, uint cluster, string json)
+        {
+            if (!_taken.TryGetValue(endpointId, out var contribution)) _taken[endpointId] = contribution = [];
+            contribution[cluster] = json;
+        }
+
+        private IEnumerable<KeyValuePair<ushort, Dictionary<uint, string>>> With(ushort endpointId, uint cluster, string json) =>
+            _taken.Where(t => t.Key != endpointId)
+                .Append(new(endpointId, new Dictionary<uint, string>(_taken.GetValueOrDefault(endpointId) ?? []) { [cluster] = json }));
+
+        private TypedDiscoveredDevice? Project(
+            IEnumerable<KeyValuePair<ushort, Dictionary<uint, string>>> taken, Dictionary<uint, string> headClusters) =>
+            MatterComposition.Project<TypedDiscoveredDevice>(
+                (endpoint, clusters) => _endpoints[endpoint].Map(clusters),
+                MergeSensors,
+                device => device is DiscoveredSensorDevice,
+                Anchor, headClusters, taken.Select(t => new ComposedMember(t.Key, t.Value)));
     }
 }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions;
 
@@ -60,16 +61,18 @@ public sealed partial class MatterPlugin
     private StoredComposition? CompositionAnchoredAt(ulong nodeId, ushort endpointId) =>
         _compositions.TryGetValue(nodeId, out var all) ? all.FirstOrDefault(c => c.Anchor == endpointId) : null;
 
-    private async Task<IReadOnlyList<string>?> ComposedTargetsAsync(MatterClusterSubscribeEvent evt, CancellationToken ct)
+    private IReadOnlyList<string> DevicesShowing(ulong nodeId, string updatedSource, uint clusterId)
     {
-        if (evt.EndpointId == RootEndpointId) return null;
-        if (!await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false)) return null;
-        if (!_compositions.TryGetValue(evt.NodeId, out var all)) return null;
+        if (!_compositions.TryGetValue(nodeId, out var all)
+            || !TryParseDeviceAddress(updatedSource, out _, out var endpointId))
+            return [updatedSource];
 
-        var holder = all.FirstOrDefault(c =>
-            c.Members.Any(m => m.EndpointId == evt.EndpointId && m.Clusters.Contains(evt.ClusterId)));
-        if (holder is not null) return [DeviceSourceId(evt.NodeId, holder.Anchor)];
-        return MatterComposition.RetiredEndpoints(all).Contains(evt.EndpointId) ? [] : null;
+        var holders = all
+            .Where(c => c.Members.Any(m => m.EndpointId == endpointId && m.Clusters.Contains(clusterId)))
+            .Select(c => DeviceSourceId(nodeId, c.Anchor));
+        var showsItself = !MatterComposition.RetiredEndpoints(all).Contains(endpointId)
+            && !MatterComposition.ReadingsMovedElsewhere(all, endpointId).Contains(clusterId);
+        return (showsItself ? [updatedSource] : Enumerable.Empty<string>()).Concat(holders).Distinct().ToList();
     }
 
     private IReadOnlyList<string>? RetiredEndpointDevices(ulong nodeId, ushort endpointId)
@@ -81,15 +84,74 @@ public sealed partial class MatterPlugin
             .Select(c => DeviceSourceId(nodeId, c.Anchor)).ToList();
     }
 
-    private IReadOnlyDictionary<uint, string> WithComposedClusters(
-        ulong nodeId, ushort endpointId, IReadOnlyDictionary<uint, string> snapshot)
+    private long ComposedStateVersion(string sourceId)
     {
-        if (!_compositions.TryGetValue(nodeId, out var all)) return snapshot;
-        var moved = MatterComposition.ReadingsMovedElsewhere(all, endpointId);
-        var merged = snapshot.Where(c => !moved.Contains(c.Key)).ToDictionary();
-        if (CompositionAnchoredAt(nodeId, endpointId) is { } composition)
-            foreach (var cluster in composition.Members.SelectMany(m => m.Clusters)) merged.TryAdd(cluster, "{}");
-        return merged;
+        var own = _stateAccumulator.VersionOf(sourceId);
+        return TryParseDeviceAddress(sourceId, out var nodeId, out var endpointId)
+            && CompositionAnchoredAt(nodeId, endpointId) is { } composition
+                ? composition.Members.Select(m => _stateAccumulator.VersionOf(DeviceSourceId(nodeId, m.EndpointId))).Append(own).Max()
+                : own;
+    }
+
+    private IReadOnlyDictionary<uint, string> OwnReadings(
+        ulong nodeId, ushort endpointId, IReadOnlyDictionary<uint, string> snapshot) =>
+        _compositions.TryGetValue(nodeId, out var all)
+            ? MatterComposition.ReadingsMovedElsewhere(all, endpointId) is { Count: > 0 } moved
+                ? snapshot.Where(c => !moved.Contains(c.Key)).ToDictionary()
+                : snapshot
+            : snapshot;
+
+    private IEnumerable<ComposedMember> MembersOf(ulong nodeId, StoredComposition? composition) =>
+        (composition?.Members ?? []).Select(m =>
+        {
+            var snapshot = _stateAccumulator.Snapshot(DeviceSourceId(nodeId, m.EndpointId));
+            return new ComposedMember(
+                m.EndpointId, m.Clusters.Where(snapshot.ContainsKey).ToDictionary(c => c, c => snapshot[c]));
+        });
+
+    private CanonicalDevice? TranslateState(
+        Guid deviceId, string sourceId, string friendlyName, IReadOnlyDictionary<uint, string> snapshot, bool online,
+        uint deviceTypeId)
+    {
+        if (!TryParseDeviceAddress(sourceId, out var nodeId, out var endpointId))
+            return MatterStateTranslator.Translate(deviceId, sourceId, friendlyName, snapshot, online, DateTimeOffset.UtcNow, deviceTypeId);
+
+        var composition = CompositionAnchoredAt(nodeId, endpointId);
+        var memberTypes = (composition?.Members ?? []).ToDictionary(m => m.EndpointId, m => m.DeviceTypes ?? []);
+        CanonicalDevice? Map(ushort endpoint, IReadOnlyDictionary<uint, string> clusters) =>
+            MatterStateTranslator.Translate(
+                deviceId, sourceId, friendlyName, clusters, online, DateTimeOffset.UtcNow,
+                endpoint == endpointId ? deviceTypeId : ClassifiedMemberType(memberTypes[endpoint]));
+        return MatterComposition.Project(
+            Map, MergeSensors, device => device is SensorDevice, endpointId, OwnReadings(nodeId, endpointId, snapshot), MembersOf(nodeId, composition));
+    }
+
+    private static CanonicalDevice? MergeSensors(CanonicalDevice first, CanonicalDevice second) =>
+        first is SensorDevice a && second is SensorDevice b ? MatterDeviceFields.Merge(a, b) : null;
+
+    private static TypedDiscoveredDevice? MergeDiscoveredSensors(TypedDiscoveredDevice first, TypedDiscoveredDevice second) =>
+        first is DiscoveredSensorDevice a && second is DiscoveredSensorDevice b ? MatterDeviceFields.Merge(a, b) : null;
+
+    private static uint ClassifiedMemberType(IReadOnlyList<uint> deviceTypes) =>
+        deviceTypes.Count > 0 ? ClassifiedDeviceTypeId(deviceTypes, deviceTypes[0]) : 0u;
+
+    private TypedDiscoveredDevice ProjectComposedDiscovery(
+        ulong nodeId, string sourceId, string friendlyName, IReadOnlyList<uint> deviceTypes, uint deviceTypeId,
+        IReadOnlyDictionary<uint, string> snapshot, StoredComposition? composition)
+    {
+        var anchor = composition?.Anchor ?? (TryParseDeviceAddress(sourceId, out _, out var endpointId) ? endpointId : RootEndpointId);
+        var memberTypes = (composition?.Members ?? []).ToDictionary(m => m.EndpointId, m => m.DeviceTypes ?? []);
+        TypedDiscoveredDevice? Map(ushort endpoint, IReadOnlyDictionary<uint, string> clusters) =>
+            endpoint == anchor
+                ? MapEndpoint(sourceId, friendlyName, clusters, deviceTypes, deviceTypeId)
+                : MapEndpoint(sourceId, friendlyName, clusters, memberTypes[endpoint], 0);
+        var members = (composition?.Members ?? []).Select(m =>
+        {
+            var held = _stateAccumulator.Snapshot(DeviceSourceId(nodeId, m.EndpointId));
+            return new ComposedMember(m.EndpointId, m.Clusters.ToDictionary(c => c, c => held.GetValueOrDefault(c) ?? "{}"));
+        });
+        return MatterComposition.Project(
+            Map, MergeDiscoveredSensors, device => device is DiscoveredSensorDevice, anchor, OwnReadings(nodeId, anchor, snapshot), members)!;
     }
 
     private TypedDiscoveredDevice WithMemberReplacements(TypedDiscoveredDevice discovered)
@@ -127,7 +189,7 @@ public sealed partial class MatterPlugin
             return new ComposableEndpoint(
                 iv.EndpointId,
                 map(clusters) is DiscoveredSensorDevice && !iv.ServerList.Any(MatterClusterClassification.IsManufacturerCluster),
-                clusters, readings, map);
+                clusters, readings, map, iv.DeviceTypes);
         }).ToList();
         return MatterComposition.Decide(endpoints).Count > 0;
     }
@@ -141,7 +203,8 @@ public sealed partial class MatterPlugin
             IsMeasurementEndpoint(endpoint),
             endpoint.Attributes,
             readingClusters.ToDictionary(id => id, id => endpoint.Attributes.GetValueOrDefault(id, "{}")),
-            input => MapEndpoint(endpoint.SourceId, endpoint.FriendlyName, input, endpoint.AllDeviceTypes, endpoint.DeviceTypeId));
+            input => MapEndpoint(endpoint.SourceId, endpoint.FriendlyName, input, endpoint.AllDeviceTypes, endpoint.DeviceTypeId),
+            endpoint.AllDeviceTypes.Count > 0 ? endpoint.AllDeviceTypes : [endpoint.DeviceTypeId]);
 
     private static IReadOnlyList<uint> ReadingClustersOf(WalkedEndpoint endpoint) =>
         (endpoint.AdvertisedSet is { } advertised
@@ -189,18 +252,18 @@ public sealed partial class MatterPlugin
     }
 
     private async Task<IReadOnlyList<StoredComposition>> PublishHeldEndpointsAsync(
-        StoredNode node, IReadOnlyList<WalkedEndpoint> held, Func<ushort, ushort> groupOf,
-        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, List<string> batteryTargets, CancellationToken ct)
+        StoredNode node, IReadOnlyList<WalkedEndpoint> held, Func<ushort, ushort> groupOf, bool groupingKnown,
+        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, CancellationToken ct)
     {
         var previous = KnownCompositions(node);
         var unfinished = noVerdict.Select(groupOf).ToHashSet();
-        var decided = held.Where(h => !unfinished.Contains(groupOf(h.Id)))
+        bool Unfinished(ushort endpoint) => !groupingKnown || unfinished.Contains(groupOf(endpoint));
+        var decided = held.Where(h => !Unfinished(h.Id))
             .GroupBy(h => groupOf(h.Id))
             .SelectMany(g => DecideGroup(node, g));
-        var kept = unfinished.Count == 0
+        var kept = groupingKnown && unfinished.Count == 0
             ? []
-            : KeepPreviousCompositions(
-                node, previous.Where(c => unfinished.Contains(groupOf(c.Anchor))).ToArray(), held, partsList, noVerdict);
+            : KeepPreviousCompositions(node, previous.Where(c => Unfinished(c.Anchor)).ToArray(), held, partsList, noVerdict);
         var compositions = decided.Concat(kept).OrderBy(c => c.Anchor).ToList();
 
         if (compositions.Count > 0 || previous.Length > 0) await CommitCompositionsAsync(node, compositions, ct);
@@ -211,7 +274,7 @@ public sealed partial class MatterPlugin
             var composition = compositions.FirstOrDefault(c => c.Anchor == endpoint.Id);
             var discovered = composition is null
                 ? endpoint.Discovered
-                : ComposedDiscovery(endpoint, compositions, composition, held, batteryTargets);
+                : ComposedDiscovery(node, endpoint, composition);
             await PublishHeldEndpointAsync(node, endpoint, discovered, ct);
             if (composition is not null && _logger.IsEnabled(LogLevel.Information))
                 LogDeviceComposed(
@@ -219,42 +282,15 @@ public sealed partial class MatterPlugin
                     string.Join(",", composition.Members.Select(m => m.EndpointId)));
         }
 
-        foreach (var member in held.Where(h => retired.Contains(h.Id))) ForgetMemberSource(member.SourceId, batteryTargets);
+        foreach (var member in held.Where(h => retired.Contains(h.Id))) ForgetMemberSource(member.SourceId);
         return compositions;
     }
 
     private TypedDiscoveredDevice ComposedDiscovery(
-        WalkedEndpoint anchor, IReadOnlyList<StoredComposition> compositions, StoredComposition composition,
-        IReadOnlyList<WalkedEndpoint> held, List<string> batteryTargets)
-    {
-        var input = new Dictionary<uint, string>(anchor.Attributes);
-        foreach (var moved in MatterComposition.ReadingsMovedElsewhere(compositions, anchor.Id))
-        {
-            input.Remove(moved);
-            _stateAccumulator.EvictCluster(anchor.SourceId, moved);
-        }
-
-        var retired = MatterComposition.RetiredEndpoints(compositions);
-        foreach (var member in composition.Members)
-        {
-            var source = held.FirstOrDefault(h => h.Id == member.EndpointId);
-            foreach (var cluster in member.Clusters)
-            {
-                var json = source?.Attributes.GetValueOrDefault(cluster);
-                if (!input.TryAdd(cluster, json ?? "{}")) continue;
-                if (json is not null) _stateAccumulator.SeedCluster(anchor.SourceId, cluster, json);
-            }
-
-            if (source is null || !retired.Contains(source.Id) || !batteryTargets.Remove(source.SourceId)
-                || batteryTargets.Contains(anchor.SourceId)) continue;
-            batteryTargets.Add(anchor.SourceId);
-            if (source.Attributes.GetValueOrDefault(MatterClusterMapper.ClusterPowerSource) is not { } powerSource) continue;
-            if (input.TryAdd(MatterClusterMapper.ClusterPowerSource, powerSource))
-                _stateAccumulator.SeedCluster(anchor.SourceId, MatterClusterMapper.ClusterPowerSource, powerSource);
-        }
-
-        return MapEndpoint(anchor.SourceId, anchor.FriendlyName, input, anchor.AllDeviceTypes, anchor.DeviceTypeId);
-    }
+        StoredNode node, WalkedEndpoint anchor, StoredComposition composition) =>
+        ProjectComposedDiscovery(
+            node.NodeId, anchor.SourceId, anchor.FriendlyName, anchor.AllDeviceTypes, anchor.DeviceTypeId,
+            anchor.Attributes, composition);
 
     private async Task PublishHeldEndpointAsync(
         StoredNode node, WalkedEndpoint endpoint, TypedDiscoveredDevice discovered, CancellationToken ct)
@@ -266,10 +302,8 @@ public sealed partial class MatterPlugin
         }
     }
 
-    private void ForgetMemberSource(string sourceId, List<string> batteryTargets)
+    private void ForgetMemberSource(string sourceId)
     {
-        batteryTargets.Remove(sourceId);
-        _stateAccumulator.Remove(sourceId);
         _lastEmitted.TryRemove(sourceId, out _);
         _deviceFriendlyNames.TryRemove(sourceId, out _);
         _deviceTypeIds.TryRemove(sourceId, out _);

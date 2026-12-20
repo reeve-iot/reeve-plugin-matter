@@ -3459,15 +3459,14 @@ public sealed partial class MatterPlugin
             var deviceTypes = interview.DeviceTypes;
             var deviceTypeId = deviceTypes.Length > 0 ? deviceTypes[0] : node.DeviceTypeId;
 
-            var snapshot = WithComposedClusters(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
 
             _deviceFriendlyNames[sourceId] = endpointName;
             _deviceTypeIds[sourceId] = ClassifiedDeviceTypeId(deviceTypes, deviceTypeId);
 
-            var discovered = deviceTypes.Length > 0
-                ? MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypes)
-                : MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypeId);
+            var discovered = ProjectComposedDiscovery(
+                node.NodeId, sourceId, endpointName, deviceTypes, deviceTypeId, _stateAccumulator.Snapshot(sourceId),
+                CompositionAnchoredAt(node.NodeId, interview.EndpointId));
 
             await PublishDiscoveredAsync(discovered, ct);
             if (_logger.IsEnabled(LogLevel.Information))
@@ -3544,11 +3543,10 @@ public sealed partial class MatterPlugin
             batteryTargets.Add(sourceId);
 
             var deviceTypes = interview.DeviceTypes;
-            var refreshed = WithComposedClusters(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
-            var discovered = deviceTypes.Length > 0
-                ? MatterClusterMapper.Map(sourceId, endpointName, refreshed, deviceTypes)
-                : MatterClusterMapper.Map(sourceId, endpointName, refreshed, node.DeviceTypeId);
+            var discovered = ProjectComposedDiscovery(
+                node.NodeId, sourceId, endpointName, deviceTypes, node.DeviceTypeId, _stateAccumulator.Snapshot(sourceId),
+                CompositionAnchoredAt(node.NodeId, interview.EndpointId));
             await PublishDiscoveredAsync(discovered, ct);
         }
 
@@ -4635,10 +4633,7 @@ public sealed partial class MatterPlugin
         if (evt.ClusterId == MatterClusterMapper.ClusterDescriptor && evt.AttributeId == DescriptorAttrServerList)
             return new ClusterReportRouting(ClusterReportRoute.ServerList, []);
 
-        var composedTargets = await ComposedTargetsAsync(evt, ct);
-        var targets = composedTargets is not null
-            ? composedTargets
-            : evt.ClusterId == MatterClusterMapper.ClusterPowerSource
+        var targets = evt.ClusterId == MatterClusterMapper.ClusterPowerSource
             && evt.EndpointId == BatterySourceEndpointOf(evt.NodeId)
             && _nodeBatteryTargets.TryGetValue(evt.NodeId, out var powerSourceTargets)
             && powerSourceTargets.Count > 0
@@ -4650,7 +4645,9 @@ public sealed partial class MatterPlugin
         foreach (var target in targets)
             _stateAccumulator.Update(target, evt.ClusterId, evt.AttributeId, evt.ValueJson);
 
-        return new ClusterReportRouting(ClusterReportRoute.Devices, targets);
+        if (evt.EndpointId != RootEndpointId) await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false);
+        var shown = targets.SelectMany(target => DevicesShowing(evt.NodeId, target, evt.ClusterId)).Distinct().ToList();
+        return new ClusterReportRouting(ClusterReportRoute.Devices, shown);
     }
 
     private async Task RunClusterReportEffectsAsync(
@@ -5143,13 +5140,11 @@ public sealed partial class MatterPlugin
 
         if (await TryEmitAsStripAsync(deviceSourceId, deviceId, rawVendorPayload, online, load: false, ct)) return;
 
-        var version = _stateAccumulator.VersionOf(deviceSourceId);
+        var version = ComposedStateVersion(deviceSourceId);
         var snapshot = _stateAccumulator.Snapshot(deviceSourceId);
         var deviceTypeId = _deviceTypeIds.TryGetValue(deviceSourceId, out var dt) ? dt : 0u;
 
-        var canonical = MatterStateTranslator.Translate(
-            deviceId, deviceSourceId, friendlyName, snapshot, online: online, lastUpdateUtc: DateTimeOffset.UtcNow,
-            deviceTypeId: deviceTypeId);
+        var canonical = TranslateState(deviceId, deviceSourceId, friendlyName, snapshot, online, deviceTypeId);
 
         if (canonical?.Type is DeviceType.Switch or DeviceType.Outlet
             && await TryEmitAsStripAsync(deviceSourceId, deviceId, rawVendorPayload, online, load: true, ct))
