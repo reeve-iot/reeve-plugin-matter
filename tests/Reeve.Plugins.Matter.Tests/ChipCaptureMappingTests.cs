@@ -231,6 +231,18 @@ public sealed class ChipCaptureMappingTests
     }
 
     [Fact]
+    public async Task The_recorded_air_purifier_gives_its_humidity_to_the_thermostat_and_its_temperature_to_the_air_quality_sensor()
+    {
+        var harness = await DiscoveredAsync(new ChipCapture("chip-air-purifier-app", "air-purifier"));
+
+        harness.Sink.Discovered.OfType<DiscoveredClimateDevice>().Should().ContainSingle()
+            .Which.CurrentHumidity.Should().NotBeNull();
+        var sensor = harness.Sink.Discovered.OfType<DiscoveredSensorDevice>().Should().ContainSingle().Subject;
+        sensor.Temperature.Should().NotBeNull();
+        sensor.Replacements!.Select(r => r.OldSourceId).Should().Equal($"{NodeId}:3");
+    }
+
+    [Fact]
     public async Task The_recorded_rain_sensor_reports_rain_and_nothing_else_from_its_boolean_state()
     {
         var harness = await DiscoveredAsync(new ChipCapture("all-devices-app", "rain-sensor"));

@@ -104,7 +104,7 @@ public sealed partial class MatterPlugin
     private long StateVersionOf(string sourceId) =>
         TryGetStrip(sourceId, out var nodeId, out var members) && sourceId == DeviceSourceId(nodeId, members.Min())
             ? members.Max(ep => _stateAccumulator.VersionOf(DeviceSourceId(nodeId, ep)))
-            : _stateAccumulator.VersionOf(sourceId);
+            : ComposedStateVersion(sourceId);
 
     private ushort[] KnownStrip(StoredNode node) =>
         _stripEndpoints.TryGetValue(node.NodeId, out var live) ? live
@@ -318,6 +318,14 @@ public sealed partial class MatterPlugin
         finally
         {
             _describeCapture.Value = null;
+        }
+
+        if (known && !capture.Devices.ContainsKey(sourceId)
+            && RetiredEndpointDevices(nodeId, TryParseDeviceAddress(sourceId, out _, out var endpointId) ? endpointId : RootEndpointId)
+                is { Count: > 0 } composedInto)
+        {
+            foreach (var anchor in composedInto.Where(capture.Devices.ContainsKey))
+                await PublishDiscoveredAsync(capture.Devices[anchor].Base, ct).ConfigureAwait(false);
         }
 
         if (!known || !capture.Devices.ContainsKey(sourceId))

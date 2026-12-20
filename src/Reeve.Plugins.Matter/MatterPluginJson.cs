@@ -12,6 +12,7 @@ namespace Reeve.Plugins.Matter;
 [JsonSerializable(typeof(IReadOnlyDictionary<uint, string>))]
 [JsonSerializable(typeof(MatterClusterSubscribeEvent))]
 [JsonSerializable(typeof(MatterSharingCodeReadState))]
+[JsonSerializable(typeof(Reeve.PluginAbstractions.TypedDiscoveredDevice))]
 [JsonSerializable(typeof(VendorBindingEngine.StructureHashInput))]
 internal sealed partial class MatterPluginJson : JsonSerializerContext { }
 

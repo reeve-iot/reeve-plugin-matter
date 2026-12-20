@@ -47,14 +47,15 @@ public sealed class MatterFoldPeerReplicaTests
     {
         var owner = ThermostatNode(1, 2, 3);
         await Discover(owner);
-        (await Stored(owner)).MeasurementFold.Should().BeNull();
+        (await Stored(owner)).Compositions.Should().BeNull();
         var sink = new CapturingDeviceEventSink();
         var peer = Peer(owner, sink);
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
 
         Parts(owner, 1, 2);
         await Discover(owner);
-        (await Stored(owner)).MeasurementFold.Should().NotBeNull();
+        (await Stored(owner)).Compositions.Should().NotBeNull();
+        await peer.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
         peer.Time!.Advance(PastRevalidation);
         sink.TypedStates.Clear();
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4100");
@@ -70,6 +71,8 @@ public sealed class MatterFoldPeerReplicaTests
         await Discover(owner);
         var sink = new CapturingDeviceEventSink();
         var peer = Peer(owner, sink);
+        await peer.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
+        sink.TypedStates.Clear();
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
         sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1), "precondition: the fold is held");
 
@@ -77,7 +80,7 @@ public sealed class MatterFoldPeerReplicaTests
             $$"""{"0":[{"0":775,"1":1}],"1":[{{Descriptor}},{{Humidity}},{{OnOff}}]}""");
         owner.Adapter.SetClusterForEndpoint(2, OnOff, """{"0": false}""");
         await Discover(owner);
-        (await Stored(owner)).MeasurementFold.Should().BeNull("precondition: the owner dissolved it");
+        (await Stored(owner)).Compositions.Should().BeNull("precondition: the owner dissolved it");
         peer.Time!.Advance(PastRevalidation);
         sink.TypedStates.Clear();
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4100");
@@ -117,7 +120,7 @@ public sealed class MatterFoldPeerReplicaTests
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
         Parts(owner, 1, 2);
         await Discover(owner);
-        (await Stored(owner)).MeasurementFold.Should().NotBeNull("precondition: the owner folded");
+        (await Stored(owner)).Compositions.Should().NotBeNull("precondition: the owner folded");
         sink.Discovered.Clear();
         return (owner, peer, sink);
     }
@@ -132,7 +135,7 @@ public sealed class MatterFoldPeerReplicaTests
         await Discover(peer);
 
         sink.Discovered.OfType<DiscoveredClimateDevice>().Last(d => d.SourceId == Source(1)).CurrentHumidity.Should().NotBeNull();
-        (await Stored(peer)).MeasurementFold.Should().NotBeNull();
+        (await Stored(peer)).Compositions.Should().NotBeNull();
     }
 
     [Fact]
@@ -144,7 +147,7 @@ public sealed class MatterFoldPeerReplicaTests
         await Discover(peer);
 
         sink.Discovered.Should().BeEmpty("ep-1 alone would publish the folded thermostat without its humidity");
-        (await Stored(peer)).MeasurementFold.Should().NotBeNull();
+        (await Stored(peer)).Compositions.Should().NotBeNull();
     }
 
     [Fact]
@@ -154,6 +157,7 @@ public sealed class MatterFoldPeerReplicaTests
         await Discover(owner);
         var sink = new CapturingDeviceEventSink();
         var peer = Peer(owner, sink);
+        await peer.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "3600");
         peer.Time!.Advance(PastRevalidation);
         var storage = (FakeObjectStorage)owner.Storage;

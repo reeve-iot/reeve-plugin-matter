@@ -337,9 +337,9 @@ public sealed partial class MatterPlugin
         _stripEndpoints.TryRemove(nodeId, out _);
         _stripStoreVerifiedAt.TryRemove(nodeId, out _);
         _stripStoreRetryAt.TryRemove(nodeId, out _);
-        _measurementFolds.TryRemove(nodeId, out _);
-        _measurementFoldVerifiedAt.TryRemove(nodeId, out _);
-        _measurementFoldRetryAt.TryRemove(nodeId, out _);
+        _compositions.TryRemove(nodeId, out _);
+        _compositionVerifiedAt.TryRemove(nodeId, out _);
+        _compositionRetryAt.TryRemove(nodeId, out _);
         ForgetVendorPackStateFor(nodeId);
         ForgetSweptNode(nodeId);
         MarkSessionHealthDirty();
@@ -1881,6 +1881,7 @@ public sealed partial class MatterPlugin
 
     private async Task PublishDiscoveredAsync(TypedDiscoveredDevice discovered, CancellationToken ct)
     {
+        discovered = WithMemberReplacements(discovered);
         if (_describeCapture.Value is { } capture)
         {
             var (described, describedSignature) = await DecorateWithVendorPacksAsync(discovered, ct);
@@ -3397,7 +3398,7 @@ public sealed partial class MatterPlugin
         }
 
         await EnsureStripLoadedAsync(node.NodeId, ct, current: true);
-        await EnsureMeasurementFoldLoadedAsync(node.NodeId, ct, current: true);
+        await EnsureCompositionLoadedAsync(node.NodeId, ct, current: true);
         if (!unreachable && StoredInterviewIsStale(node, appInterviews))
         {
             await EmitDiscoveryForNodeAsync(node, friendlyName, ct);
@@ -3438,7 +3439,7 @@ public sealed partial class MatterPlugin
 
     private bool StoredInterviewIsStale(StoredNode node, StoredEndpointInterview[] appInterviews)
     {
-        if (InterviewsFoldSwitches(node, appInterviews) || InterviewsFoldMeasurements(node, appInterviews))
+        if (InterviewsFoldSwitches(node, appInterviews) || InterviewsCompose(node, appInterviews))
             return true;
 
         if (!appInterviews.Any(iv => IsBridged(iv) && iv.BridgedName is null))
@@ -3458,15 +3459,14 @@ public sealed partial class MatterPlugin
             var deviceTypes = interview.DeviceTypes;
             var deviceTypeId = deviceTypes.Length > 0 ? deviceTypes[0] : node.DeviceTypeId;
 
-            var snapshot = WithFoldedHumidity(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
 
             _deviceFriendlyNames[sourceId] = endpointName;
             _deviceTypeIds[sourceId] = ClassifiedDeviceTypeId(deviceTypes, deviceTypeId);
 
-            var discovered = deviceTypes.Length > 0
-                ? MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypes)
-                : MatterClusterMapper.Map(sourceId, endpointName, snapshot, deviceTypeId);
+            var discovered = ProjectComposedDiscovery(
+                node.NodeId, sourceId, endpointName, deviceTypes, deviceTypeId, _stateAccumulator.Snapshot(sourceId),
+                CompositionAnchoredAt(node.NodeId, interview.EndpointId));
 
             await PublishDiscoveredAsync(discovered, ct);
             if (_logger.IsEnabled(LogLevel.Information))
@@ -3543,11 +3543,10 @@ public sealed partial class MatterPlugin
             batteryTargets.Add(sourceId);
 
             var deviceTypes = interview.DeviceTypes;
-            var refreshed = WithFoldedHumidity(node.NodeId, interview.EndpointId, _stateAccumulator.Snapshot(sourceId));
             var endpointName = EndpointFriendlyName(friendlyName, interview.BridgedName);
-            var discovered = deviceTypes.Length > 0
-                ? MatterClusterMapper.Map(sourceId, endpointName, refreshed, deviceTypes)
-                : MatterClusterMapper.Map(sourceId, endpointName, refreshed, node.DeviceTypeId);
+            var discovered = ProjectComposedDiscovery(
+                node.NodeId, sourceId, endpointName, deviceTypes, node.DeviceTypeId, _stateAccumulator.Snapshot(sourceId),
+                CompositionAnchoredAt(node.NodeId, interview.EndpointId));
             await PublishDiscoveredAsync(discovered, ct);
         }
 
@@ -4634,10 +4633,7 @@ public sealed partial class MatterPlugin
         if (evt.ClusterId == MatterClusterMapper.ClusterDescriptor && evt.AttributeId == DescriptorAttrServerList)
             return new ClusterReportRouting(ClusterReportRoute.ServerList, []);
 
-        var foldedTargets = await FoldedMeasurementTargetsAsync(evt, ct);
-        var targets = foldedTargets is not null
-            ? foldedTargets
-            : evt.ClusterId == MatterClusterMapper.ClusterPowerSource
+        var targets = evt.ClusterId == MatterClusterMapper.ClusterPowerSource
             && evt.EndpointId == BatterySourceEndpointOf(evt.NodeId)
             && _nodeBatteryTargets.TryGetValue(evt.NodeId, out var powerSourceTargets)
             && powerSourceTargets.Count > 0
@@ -4649,7 +4645,37 @@ public sealed partial class MatterPlugin
         foreach (var target in targets)
             _stateAccumulator.Update(target, evt.ClusterId, evt.AttributeId, evt.ValueJson);
 
-        return new ClusterReportRouting(ClusterReportRoute.Devices, targets);
+        if (evt.EndpointId != RootEndpointId) await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false);
+        var shown = targets.SelectMany(target => DevicesShowing(evt.NodeId, target, evt.ClusterId)).Distinct().ToList();
+        return new ClusterReportRouting(ClusterReportRoute.Devices, shown);
+    }
+
+    private static bool? ParseReachable(string? valueJson)
+    {
+        if (string.IsNullOrWhiteSpace(valueJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(valueJson);
+            return doc.RootElement.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task EmitReachableAsync(IEnumerable<string> targets, bool reachable, CancellationToken ct)
+    {
+        foreach (var target in targets)
+        {
+            LogBridgedReachableChanged(_logger, _instanceId, target, reachable);
+            await _host.DeviceEvents.DeviceAvailabilityChangedAsync(target, reachable, ct);
+        }
     }
 
     private async Task RunClusterReportEffectsAsync(
@@ -4659,23 +4685,8 @@ public sealed partial class MatterPlugin
         switch (routing.Route)
         {
             case ClusterReportRoute.Availability:
-                bool? reachable = null;
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(evt.ValueJson))
-                    {
-                        using var doc = JsonDocument.Parse(evt.ValueJson);
-                        if (doc.RootElement.ValueKind == JsonValueKind.True) reachable = true;
-                        else if (doc.RootElement.ValueKind == JsonValueKind.False) reachable = false;
-                    }
-                }
-                catch (JsonException) { }
-
-                if (reachable.HasValue)
-                {
-                    LogBridgedReachableChanged(_logger, _instanceId, deviceSourceId, reachable.Value);
-                    await _host.DeviceEvents.DeviceAvailabilityChangedAsync(deviceSourceId, reachable.Value, ct);
-                }
+                if (ParseReachable(evt.ValueJson) is { } reachable)
+                    await EmitReachableAsync(RetiredEndpointDevices(evt.NodeId, evt.EndpointId) ?? [deviceSourceId], reachable, ct);
                 return;
 
             case ClusterReportRoute.PartsList:
@@ -4777,7 +4788,7 @@ public sealed partial class MatterPlugin
 
         var vanished = currentEndpoints.Except(newPartsSet).Where(ep => ep != RootEndpointId).ToList();
         SyncStoredStrip(storedNode);
-        SyncStoredMeasurementFold(storedNode);
+        SyncStoredCompositions(storedNode);
         var strip = KnownStrip(storedNode);
         await ForgetVanishedEndpointsAsync(nodeId, vanished, strip, ct);
 
@@ -4792,8 +4803,8 @@ public sealed partial class MatterPlugin
             .Select(iv => iv.EndpointId)
             .ToHashSet();
         var lostChannel = vanished.Any(strip.Contains);
-        var lostFoldPart = KnownMeasurementFold(storedNode) is { } measurementFold
-            && measurementFold.Members.Append(measurementFold.Anchor).Any(ep => !newPartsSet.Contains(ep));
+        var lostFoldPart = KnownCompositions(storedNode)
+            .Any(c => c.Members.Select(m => m.EndpointId).Append(c.Anchor).Any(ep => !newPartsSet.Contains(ep)));
         if (added.Count > 0 || lostChannel || lostFoldPart)
         {
             LogPartsListEndpointsAdded(_logger, _instanceId, added.Count, nodeId);
@@ -5139,13 +5150,12 @@ public sealed partial class MatterPlugin
 
         if (await TryEmitAsStripAsync(deviceSourceId, deviceId, rawVendorPayload, online, load: false, ct)) return;
 
-        var version = _stateAccumulator.VersionOf(deviceSourceId);
+        var version = ComposedStateVersion(deviceSourceId);
         var snapshot = _stateAccumulator.Snapshot(deviceSourceId);
         var deviceTypeId = _deviceTypeIds.TryGetValue(deviceSourceId, out var dt) ? dt : 0u;
 
-        var canonical = MatterStateTranslator.Translate(
-            deviceId, deviceSourceId, friendlyName, snapshot, online: online, lastUpdateUtc: DateTimeOffset.UtcNow,
-            deviceTypeId: deviceTypeId);
+        var canonical = TranslateState(deviceId, deviceSourceId, friendlyName, snapshot, online, deviceTypeId);
+        if (canonical is null && rawVendorPayload is not null && IsComposedAnchor(deviceSourceId)) return;
 
         if (canonical?.Type is DeviceType.Switch or DeviceType.Outlet
             && await TryEmitAsStripAsync(deviceSourceId, deviceId, rawVendorPayload, online, load: true, ct))

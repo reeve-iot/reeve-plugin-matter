@@ -344,7 +344,7 @@ public static partial class MatterEndpointView
         MatterEndpointOutcomes.Channel =>
             $"**{MatterEndpointOutcomes.Channel}** _(a channel of this node's switch device)_",
         MatterEndpointOutcomes.Component =>
-            $"**{MatterEndpointOutcomes.Component}** _(a measurement of this node's thermostat device)_",
+            $"**{MatterEndpointOutcomes.Component}** _(its readings are shown on other devices of this node)_",
         MatterEndpointOutcomes.PowerSource =>
             $"**{MatterEndpointOutcomes.PowerSource}** _(a power source of this node's devices)_",
         MatterEndpointOutcomes.NotRead =>

@@ -67,6 +67,15 @@ public sealed class MatterComposedEndpointBatteryTests
         harness.Adapter.SetClusterForEndpoint(3, TemperatureMeasurement, """{"0": 2150}""");
     }
 
+    private static void AddContactSensorOnEndpointThree(MatterStateHarness harness)
+    {
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor,
+            $$"""{"0":[{"0":{{RootNodeDt}},"1":5}],"1":[62,31,52,101,63,51,60,48,40,{{Descriptor}}],"2":[],"3":[3,2,1]}""");
+        harness.Adapter.SetClusterForEndpoint(3, Descriptor,
+            $$"""{"0":[{"0":{{ContactSensorDt}},"1":2}],"1":[{{BooleanState}},{{Descriptor}}],"2":[],"3":[]}""");
+        harness.Adapter.SetClusterForEndpoint(3, BooleanState, """{"0": false}""");
+    }
+
     private static async Task<MatterStateHarness> DiscoverTwoSensorsAsync(ulong nodeId, string endpointList)
     {
         var harness = MatterStateHarness.Create();
@@ -77,7 +86,7 @@ public sealed class MatterComposedEndpointBatteryTests
             $$"""{"0":[{"0":{{PowerSourceDt}},"1":1}],"1":[{{PowerSource}},{{Descriptor}}],"2":[],"3":[]}""");
         harness.Adapter.SetClusterForEndpoint(2, PowerSource,
             $$"""{"0":1,"1":0,"2":"Battery","11":3000,"12":200,"14":0,"15":false,"16":1,"31":{{endpointList}},"65532":2}""");
-        AddTemperatureSensorOnEndpointThree(harness);
+        AddContactSensorOnEndpointThree(harness);
         await harness.Plugin.EmitDiscoveryForNodeAsync(harness.MakeNode(nodeId), "Combo Sensor", CancellationToken.None);
         return harness;
     }

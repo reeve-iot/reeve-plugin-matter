@@ -92,13 +92,13 @@ public sealed partial class MatterPlugin
             return true;
         }
 
-        await EnsureMeasurementFoldLoadedAsync(node.NodeId, ct, current: true);
-        if (KnownMeasurementFold(node) is { } knownFold)
+        await EnsureCompositionLoadedAsync(node.NodeId, ct, current: true);
+        if (KnownCompositions(node) is { Length: > 0 } knownCompositions)
         {
-            await CommitMeasurementFoldAsync(node, knownFold, ct);
+            await CommitCompositionsAsync(node, knownCompositions, ct);
             _logger.LogWarning(
-                "[MatterPlugin:{InstanceId}] Node {NodeId} gave no PartsList, so its thermostat fold is kept as the last "
-                + "complete walk left it and nothing was re-published.",
+                "[MatterPlugin:{InstanceId}] Node {NodeId} gave no PartsList, so its composed devices are kept as the last "
+                + "complete walk left them and nothing was re-published.",
                 _instanceId, node.NodeId);
             await SubscribeNodeAsync(node.NodeId, ct);
             return true;
