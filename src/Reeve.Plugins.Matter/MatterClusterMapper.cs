@@ -39,6 +39,8 @@ public static class MatterClusterMapper
     public const uint ClusterElectricalPowerMeasurement = 0x0090;
     public const uint ClusterElectricalEnergyMeasurement = 0x0091;
     internal const string EemAttrCumulativeEnergyImported = "1";
+    internal const string EpmAttrVoltage = "4";
+    internal const string EpmAttrActiveCurrent = "5";
     internal const string EemStructFieldEnergy            = "0";
     public const uint ClusterAirQuality = 0x005B;
     public const uint ClusterHepaFilterMonitoring = 0x0071;
@@ -971,9 +973,7 @@ public static class MatterClusterMapper
         var humidity = air.Humidity;
         var occupancy = set.Toggle(ClusterOccupancySensing, "occupancy", "Occupancy Detected");
         var illuminance = set.Numeric(ClusterIlluminanceMeasurement, "measured_value", "Illuminance", null, null, null, "lx");
-        var power = set.Numeric(ClusterElectricalPowerMeasurement, "active_power", "Power", null, null, null, "W");
-        var voltage = set.Numeric(ClusterElectricalPowerMeasurement, "voltage", "Voltage", null, null, null, "V");
-        var current = set.Numeric(ClusterElectricalPowerMeasurement, "active_current", "Current", null, null, null, "A");
+        var (power, voltage, current) = ElectricalPowerFeatures(set, clusterAttributeJsonByClusterId);
         var co2 = air.Co2;
         var pm25 = air.Pm25;
         var ch2o = air.Formaldehyde;
@@ -1123,6 +1123,20 @@ public static class MatterClusterMapper
         return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
     }
 
+    private static (DiscoveredNumericFeature? Power, DiscoveredNumericFeature? Voltage, DiscoveredNumericFeature? Current)
+        ElectricalPowerFeatures(SensorFeatureSet set, IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+    {
+        var json = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterElectricalPowerMeasurement);
+        var power = set.Numeric(ClusterElectricalPowerMeasurement, "active_power", "Power", null, null, null, "W");
+        var voltage = ClusterExposesAttribute(json, EpmAttrVoltage)
+            ? set.Numeric(ClusterElectricalPowerMeasurement, "voltage", "Voltage", null, null, null, "V")
+            : null;
+        var current = ClusterExposesAttribute(json, EpmAttrActiveCurrent)
+            ? set.Numeric(ClusterElectricalPowerMeasurement, "active_current", "Current", null, null, null, "A")
+            : null;
+        return (power, voltage, current);
+    }
+
     private static TypedDiscoveredDevice MapAsOutlet(
         string sourceId,
         string friendlyName,
@@ -1138,9 +1152,7 @@ public static class MatterClusterMapper
             AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
 
         var set = new SensorFeatureSet(clusterIds);
-        var power = set.Numeric(ClusterElectricalPowerMeasurement, "active_power", "Power", null, null, null, "W");
-        var voltage = set.Numeric(ClusterElectricalPowerMeasurement, "voltage", "Voltage", null, null, null, "V");
-        var current = set.Numeric(ClusterElectricalPowerMeasurement, "active_current", "Current", null, null, null, "A");
+        var (power, voltage, current) = ElectricalPowerFeatures(set, clusterAttributeJsonByClusterId);
         var energy = set.Mark(ClusterElectricalEnergyMeasurement) && ClusterExposesAttribute(
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterElectricalEnergyMeasurement), EemAttrCumulativeEnergyImported)
             ? new DiscoveredNumericFeature("cumulative_energy_imported", "Energy", false, null, null, null, "Wh")

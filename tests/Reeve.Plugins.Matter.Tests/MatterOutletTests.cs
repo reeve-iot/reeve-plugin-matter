@@ -234,17 +234,66 @@ public sealed class MatterOutletTests
     }
 
     [Fact]
-    public async Task A_plug_and_a_switch_on_one_node_stay_separate_devices()
+    public async Task A_plug_and_a_switch_on_one_node_fold_into_one_outlet()
     {
         var h = MatterStateHarness.Create();
         Parts(h, 1, 2);
-        Endpoint(h, 1, PlugType, (OnOff, OnJson));
-        Endpoint(h, 2, MatterClusterMapper.DeviceTypeMountedOnOffControl, (OnOff, OnJson));
+        Endpoint(h, 1, MatterClusterMapper.DeviceTypeMountedOnOffControl, (OnOff, OnJson));
+        Endpoint(h, 2, PlugType, (OnOff, OnJson), (Epm, EpmJson));
 
         await Discover(h);
 
-        h.Sink.Discovered.Select(d => d.GetType()).Should().BeEquivalentTo(
-            [typeof(DiscoveredOutletDevice), typeof(DiscoveredSwitchDevice)]);
+        var strip = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredOutletDevice>().Subject;
+        strip.SourceId.Should().Be(Source(1));
+        strip.Channels.Select(c => c.Index).Should().Equal(1, 2);
+        var state = h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<OutletDevice>().Subject;
+        state.Channels[1].Power!.Power.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task A_stored_switch_strip_of_plugs_is_republished_as_an_outlet_strip_at_the_same_source()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        Endpoint(h, 1, MatterClusterMapper.DeviceTypeMountedOnOffControl, (OnOff, OnJson));
+        Endpoint(h, 2, MatterClusterMapper.DeviceTypeMountedOnOffControl, (OnOff, OnJson));
+        await Discover(h);
+        var before = h.Sink.Discovered.OfType<DiscoveredSwitchDevice>().Should().ContainSingle().Subject;
+
+        Endpoint(h, 1, PlugType, (OnOff, OnJson));
+        Endpoint(h, 2, PlugType, (OnOff, OnJson));
+        h.Sink.Discovered.Clear();
+        await Discover(h);
+
+        var after = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredOutletDevice>().Subject;
+        after.SourceId.Should().Be(before.SourceId);
+        after.Channels.Select(c => c.Index).Should().Equal(before.Channels.Select(c => c.Index));
+        (after.Replacements ?? []).Select(r => (r.OldSourceId, r.OldChannelNumber, r.NewChannelNumber))
+            .Should().BeEquivalentTo((before.Replacements ?? []).Select(r => (r.OldSourceId, r.OldChannelNumber, r.NewChannelNumber)));
+    }
+
+    [Fact]
+    public async Task A_meter_that_serves_only_active_power_declares_and_shows_only_power_and_still_joins()
+    {
+        const string powerOnly = """{"8":100000}""";
+        var clusters = Plug((Epm, powerOnly));
+        var device = Discover(clusters);
+        device.PowerWatts.Should().NotBeNull();
+        device.VoltageVolts.Should().BeNull();
+        device.CurrentAmperes.Should().BeNull();
+        State(clusters).Power!.Voltage.Should().BeNull();
+        var sensor = MatterClusterMapper.Map(SourceId, "S", new Dictionary<uint, string> { [Epm] = powerOnly })
+            .Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        sensor.Voltage.Should().BeNull();
+        sensor.Current.Should().BeNull();
+
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        Endpoint(h, 1, PlugType, (OnOff, OnJson));
+        Endpoint(h, 2, ElectricalSensorType, (Epm, powerOnly));
+        await Discover(h);
+        h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredOutletDevice>()
+            .Which.PowerWatts.Should().NotBeNull();
     }
 
     [Fact]

@@ -540,7 +540,7 @@ public sealed class MatterClusterMapperTests
     public void ElectricalPowerMeasurement_AdvertisesVoltageFeature_ReadOnly()
     {
         var result = MatterClusterMapper.Map("src", "Power Meter",
-            Clusters(MatterClusterMapper.ClusterElectricalPowerMeasurement));
+            new Dictionary<uint, string> { [MatterClusterMapper.ClusterElectricalPowerMeasurement] = """{"4":230000,"5":435,"8":1000}""" });
         var sensor = result.Should().BeOfType<DiscoveredSensorDevice>().Subject;
         sensor.Voltage.Should().NotBeNull("cluster 0x0090 must emit a Voltage feature");
         sensor.Voltage!.IsControllable.Should().BeFalse();
@@ -551,7 +551,7 @@ public sealed class MatterClusterMapperTests
     public void ElectricalPowerMeasurement_AdvertisesCurrentFeature_ReadOnly()
     {
         var result = MatterClusterMapper.Map("src", "Power Meter",
-            Clusters(MatterClusterMapper.ClusterElectricalPowerMeasurement));
+            new Dictionary<uint, string> { [MatterClusterMapper.ClusterElectricalPowerMeasurement] = """{"4":230000,"5":435,"8":1000}""" });
         var sensor = result.Should().BeOfType<DiscoveredSensorDevice>().Subject;
         sensor.Current.Should().NotBeNull("cluster 0x0090 must emit a Current feature");
         sensor.Current!.IsControllable.Should().BeFalse();

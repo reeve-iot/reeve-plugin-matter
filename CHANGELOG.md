@@ -10,9 +10,11 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 - An endpoint with the On/Off Plug-in Unit or Dimmable Plug-in Unit device type is an Outlet device instead of a Switch.
   It shows power, voltage and current from ElectricalPowerMeasurement and energy from ElectricalEnergyMeasurement when the
-  device serves them, and the readings of a separate Electrical Sensor endpoint join it. A power strip of plugs is one Outlet
-  device with a channel per socket. An existing plug is published as an Outlet device, so Reeve retires its Switch device and
-  keeps its history. Scenes, automations and other references to the old device need repair.
+  device serves them, and the readings of a separate Electrical Sensor endpoint join it. A power strip with a plug among
+  its sockets is one Outlet device with a channel per socket. An existing plug is published as a new Outlet device, which starts
+  without history, and Reeve retires its Switch device, which keeps it. Scenes, automations and other references to the old
+  device need repair. A plug behind a bridge takes the readings of a separate Electrical Sensor endpoint after a Rediscover or
+  a change of the bridge's endpoints. A voltage or current member is declared only when the device serves it.
 
 ## [2.5.0] - 2026-12-20
 

@@ -36,11 +36,13 @@ internal static class MatterStrips
         };
     }
 
-    public static bool Folds(IEnumerable<TypedDiscoveredDevice> devices)
-    {
-        var types = devices.Select(d => d.GetType()).Distinct().ToList();
-        return types.Count == 1;
-    }
+    public static DiscoveredOutletDevice BuildAsOutlet(
+        ulong nodeId, DiscoveredSwitchDevice anchorTemplate, IReadOnlyList<MatterStripMember> members,
+        IReadOnlyCollection<ushort> previous) =>
+        Build(nodeId,
+            new DiscoveredOutletDevice(anchorTemplate.SourceId, anchorTemplate.FriendlyName, anchorTemplate.SourceTopic,
+                anchorTemplate.Channels, UnmappedProperties: anchorTemplate.UnmappedProperties),
+            members, previous);
 
     private static (string AnchorSource, List<DiscoveredSwitchChannel> Channels, List<SourceChannelReplacement> Replacements) Plan(
         ulong nodeId, IReadOnlyList<MatterStripMember> members, IReadOnlyCollection<ushort> previous)

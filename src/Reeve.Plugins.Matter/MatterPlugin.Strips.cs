@@ -115,12 +115,13 @@ public sealed partial class MatterPlugin
 
     private static bool StripFolds(
         IReadOnlyList<StripCandidate> candidates, bool previouslyFolded, bool nodeLooksBridged, bool complete) =>
-        complete && !nodeLooksBridged && MatterStrips.Folds(candidates.Select(c => c.Device))
+        complete && !nodeLooksBridged
         && (candidates.Count >= 2 || (candidates.Count == 1 && previouslyFolded));
 
     private bool StripStaysSeparate(
         StoredNode node, IReadOnlyList<StripCandidate> candidates, bool nodeLooksBridged, HashSet<ushort> noVerdict) =>
-        KnownStrip(node).Length == 0 && !StripFolds(candidates, false, nodeLooksBridged, noVerdict.Count == 0);
+        !(noVerdict.Count > 0 && KnownStrip(node).Length > 0)
+        && !StripFolds(candidates, KnownStrip(node).Length > 0, nodeLooksBridged, noVerdict.Count == 0);
 
     private async Task<ushort[]?> PublishSwitchEndpointsAsync(
         StoredNode node, IReadOnlyList<StripCandidate> candidates, bool nodeLooksBridged,
@@ -167,6 +168,8 @@ public sealed partial class MatterPlugin
         TypedDiscoveredDevice strip = ordered[0].Device switch
         {
             DiscoveredOutletDevice outlet => MatterStrips.Build(node.NodeId, outlet, members, previous),
+            DiscoveredSwitchDevice plain when ordered.Any(c => c.Device is DiscoveredOutletDevice) =>
+                MatterStrips.BuildAsOutlet(node.NodeId, plain, members, previous),
             DiscoveredSwitchDevice plain => MatterStrips.Build(node.NodeId, plain, members, previous),
             var other => throw new InvalidOperationException($"{other.GetType().Name} cannot be folded into a strip."),
         };
@@ -243,10 +246,18 @@ public sealed partial class MatterPlugin
         var translated = MatterStateTranslator.Translate(
             deviceId, anchorSource, friendlyName, anchorSnapshot, online: online, lastUpdateUtc: DateTimeOffset.UtcNow,
             deviceTypeId: deviceTypeId);
+        var anyPlug = members.Any(ep => MatterStateTranslator.Translate(
+            deviceId, DeviceSourceId(nodeId, ep), friendlyName, _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep)),
+            online, DateTimeOffset.UtcNow,
+            _deviceTypeIds.TryGetValue(DeviceSourceId(nodeId, ep), out var memberType) ? memberType : 0u) is OutletDevice);
         CanonicalDevice state = translated switch
         {
             OutletDevice outlet => outlet with { Channels = outletChannels, Power = null },
+            SwitchDevice sw when anyPlug => new OutletDevice(
+                deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, outletChannels, null,
+                UnmappedProperties: sw.UnmappedProperties),
             SwitchDevice sw => sw with { Channels = channels },
+            _ when anyPlug => new OutletDevice(deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, outletChannels, null),
             _ => new SwitchDevice(deviceId, anchorSource, friendlyName, online, DateTimeOffset.UtcNow, channels),
         };
 
@@ -310,7 +321,7 @@ public sealed partial class MatterPlugin
             if (IsSingleChannelPlug(mapped)) plugs.Add(mapped);
         }
 
-        return plugs.Count >= 2 && MatterStrips.Folds(plugs);
+        return plugs.Count >= 2;
     }
 
     public bool SupportsRedescribe => true;
