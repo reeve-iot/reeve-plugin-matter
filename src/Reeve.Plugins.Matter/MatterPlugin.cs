@@ -4645,11 +4645,8 @@ public sealed partial class MatterPlugin
         foreach (var target in targets)
             _stateAccumulator.Update(target, evt.ClusterId, evt.AttributeId, evt.ValueJson);
 
-        var compositionKnown = evt.EndpointId == RootEndpointId
-            || await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false);
-        var shown = compositionKnown
-            ? targets.SelectMany(target => DevicesShowing(evt.NodeId, target, evt.ClusterId)).Distinct().ToList()
-            : [];
+        if (evt.EndpointId != RootEndpointId) await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false);
+        var shown = targets.SelectMany(target => DevicesShowing(evt.NodeId, target, evt.ClusterId)).Distinct().ToList();
         return new ClusterReportRouting(ClusterReportRoute.Devices, shown);
     }
 
@@ -5148,6 +5145,7 @@ public sealed partial class MatterPlugin
         var deviceTypeId = _deviceTypeIds.TryGetValue(deviceSourceId, out var dt) ? dt : 0u;
 
         var canonical = TranslateState(deviceId, deviceSourceId, friendlyName, snapshot, online, deviceTypeId);
+        if (canonical is null && rawVendorPayload is not null && IsComposedAnchor(deviceSourceId)) return;
 
         if (canonical?.Type is DeviceType.Switch or DeviceType.Outlet
             && await TryEmitAsStripAsync(deviceSourceId, deviceId, rawVendorPayload, online, load: true, ct))

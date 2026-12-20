@@ -104,6 +104,8 @@ public sealed class MatterComposedDeviceTests
 
         var sink = new CapturingDeviceEventSink();
         var restarted = MatterStateHarness.RestartOver(first, sink);
+        await restarted.DeliverSubscribeEventAsync(NodeId, 1, Temperature, 0, "2050");
+        sink.TypedStates.Clear();
         await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "5000");
 
         sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
@@ -217,6 +219,8 @@ public sealed class MatterComposedDeviceTests
 
         var sink = new CapturingDeviceEventSink();
         var restarted = MatterStateHarness.RestartOver(first, sink);
+        await restarted.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
+        sink.TypedStates.Clear();
         await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "5100");
 
         sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));

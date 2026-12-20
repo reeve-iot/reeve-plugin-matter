@@ -74,10 +74,10 @@ internal static class MatterComposition
             return map(anchor, merged);
         }
 
-        return parts.Aggregate(own, (device, part) =>
-            map(part.EndpointId, part.Clusters) is not { } contribution ? device
-            : device is null ? contribution
-            : mergeSensors(device, contribution) ?? device);
+        return own is null
+            ? null
+            : parts.Aggregate(own, (device, part) =>
+                map(part.EndpointId, part.Clusters) is not { } contribution ? device : mergeSensors(device, contribution) ?? device);
     }
 
     public static ushort DeviceOf(IEnumerable<StoredComposition> compositions, ushort endpointId, uint clusterId) =>

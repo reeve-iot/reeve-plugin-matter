@@ -235,6 +235,7 @@ public sealed partial class MatterPlugin
             var answered = false;
             foreach (var (member, cluster) in composition.Members.SelectMany(m => m.Clusters.Select(c => (m.EndpointId, c))))
             {
+                if (cluster == MatterClusterMapper.ClusterPowerSource && !MemberServes(member, cluster)) continue;
                 _anyProbe = true;
                 try
                 {
@@ -249,6 +250,9 @@ public sealed partial class MatterPlugin
 
             return answered;
         }
+
+        private bool MemberServes(ushort endpointId, uint clusterId) =>
+            node.EndpointInterviews?.FirstOrDefault(i => i.EndpointId == endpointId)?.ServerList.Contains(clusterId) ?? false;
 
         private void RecordReachability()
         {

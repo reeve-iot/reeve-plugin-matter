@@ -175,6 +175,8 @@ public sealed class MatterThermostatFoldTests
 
         var sink = new CapturingDeviceEventSink();
         var restarted = MatterStateHarness.RestartOver(first, sink);
+        await restarted.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
+        sink.TypedStates.Clear();
         await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4000");
 
         sink.TypedStates.Should().NotBeEmpty();
@@ -363,7 +365,7 @@ public sealed class MatterThermostatFoldTests
     }
 
     [Fact]
-    public async Task AMemberReport_AfterARestartWithAnEmptyAnchor_ShowsTheMembersReadingOnTheClimateDevice()
+    public async Task AMemberReport_AfterARestartWithAnEmptyAnchor_PublishesNothing_UntilTheReEmitShowsTheClimateDevice()
     {
         var first = SplitShapedNode();
         await Discover(first);
@@ -373,7 +375,13 @@ public sealed class MatterThermostatFoldTests
         await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4000");
         await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4200");
 
+        sink.TypedStates.Where(s => s.SourceId == Source(1)).Should().BeEmpty();
+        sink.RawStates.Should().BeEmpty();
+
+        restarted.Adapter.SetClusterForEndpoint(2, Humidity, """{"0": 4200}""");
+        await restarted.Plugin.RefreshNodeStateAsync((await Stored(restarted))!, CancellationToken.None);
+
         sink.TypedStates.Last(s => s.SourceId == Source(1)).State
-            .Should().BeOfType<SensorDevice>().Which.Humidity.Should().Be(42);
+            .Should().BeOfType<ClimateDevice>().Which.CurrentHumidity.Should().Be(42);
     }
 }

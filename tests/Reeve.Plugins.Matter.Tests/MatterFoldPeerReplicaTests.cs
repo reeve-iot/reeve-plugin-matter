@@ -55,6 +55,7 @@ public sealed class MatterFoldPeerReplicaTests
         Parts(owner, 1, 2);
         await Discover(owner);
         (await Stored(owner)).Compositions.Should().NotBeNull();
+        await peer.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2100");
         peer.Time!.Advance(PastRevalidation);
         sink.TypedStates.Clear();
         await peer.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4100");

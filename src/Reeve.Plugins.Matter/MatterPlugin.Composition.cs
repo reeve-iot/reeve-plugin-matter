@@ -62,6 +62,9 @@ public sealed partial class MatterPlugin
     private StoredComposition? CompositionAnchoredAt(ulong nodeId, ushort endpointId) =>
         _compositions.TryGetValue(nodeId, out var all) ? all.FirstOrDefault(c => c.Anchor == endpointId) : null;
 
+    private bool IsComposedAnchor(string sourceId) =>
+        TryParseDeviceAddress(sourceId, out var nodeId, out var endpointId) && CompositionAnchoredAt(nodeId, endpointId) is not null;
+
     private IReadOnlyList<string> DevicesShowing(ulong nodeId, string updatedSource, uint clusterId)
     {
         if (!_compositions.TryGetValue(nodeId, out var all)

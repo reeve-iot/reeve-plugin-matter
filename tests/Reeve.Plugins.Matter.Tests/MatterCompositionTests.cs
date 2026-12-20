@@ -199,6 +199,19 @@ public sealed class MatterCompositionTests
     }
 
     [Fact]
+    public void AReadingThatMapsDifferentlyWithoutItsEndpointsContext_NeverJoinsAnotherDevice()
+    {
+        var attributes = new Dictionary<uint, string> { [Humidity] = "{}" };
+        TypedDiscoveredDevice Map(IReadOnlyDictionary<uint, string> input) =>
+            MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, 2), "Node", input, [TemperatureSensorType]);
+        TypedDiscoveredDevice MapWithoutContext(IReadOnlyDictionary<uint, string> input) =>
+            MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, 2), "Node", new Dictionary<uint, string>(), 0u);
+        var member = new ComposableEndpoint(2, true, attributes, attributes, Map, MapWithoutContext, [TemperatureSensorType]);
+
+        MatterComposition.Decide([Hot(1), member]).Should().BeEmpty();
+    }
+
+    [Fact]
     public void AReadingTheAssignmentGivesAMember_IsNeverTheAnchorsOwnReading()
     {
         var group = new[] { Hot(1), Probe(2, Humidity) };
