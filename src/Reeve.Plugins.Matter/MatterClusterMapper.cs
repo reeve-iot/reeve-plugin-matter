@@ -1476,13 +1476,16 @@ public static class MatterClusterMapper
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
     }
 
-    private static DiscoveredAirPurifierDevice MapAsAirPurifier(
+    private static TypedDiscoveredDevice MapAsAirPurifier(
         string sourceId,
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
         List<DiscoveredUnmappedProperty> unmapped)
     {
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
+        if (!clusterIds.Contains(ClusterOnOff) && !clusterIds.Contains(ClusterFanControl))
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+
         var fanJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterFanControl);
 
         var state = clusterIds.Contains(ClusterOnOff)

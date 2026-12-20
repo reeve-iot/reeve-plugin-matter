@@ -22,6 +22,10 @@ the release at preflight.
   `minSdkVersion` is 1.10.0.
 - An existing air purifier is published as an Air purifier device, so Reeve retires its Fan device and keeps its history.
   Scenes, automations and other references to the old device need repair.
+- A node whose composed devices were decided by an earlier mapping is decided again on the next reconnect, and when the
+  decision differs the node is walked once. For an air purifier this moves the readings of its sensor endpoints onto the
+  purifier: a thermostat beside it loses its current humidity to the purifier, an air quality sensor device beside it loses
+  the readings the purifier now shows, and an endpoint whose readings all moved is retired, so references to it need repair.
 
 ## [2.4.0] - 2026-12-20
 

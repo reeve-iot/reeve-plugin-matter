@@ -692,12 +692,14 @@ public static class MatterStateTranslator
         [2] = FilterChangeIndicationTokens.Critical,
     };
 
-    private static AirPurifierDevice BuildAirPurifier(
+    private static AirPurifierDevice? BuildAirPurifier(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
     {
         var modeOrdinal = ReadNumber(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanMode);
+        if (!snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff) && !snapshot.ContainsKey(MatterClusterMapper.ClusterFanControl))
+            return null;
         var isOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff)
             ?? (modeOrdinal is { } mode && (int)mode != 0);
         var fanMode = modeOrdinal is { } m && FanModeToken.TryGetValue((int)m, out var token) ? token : null;

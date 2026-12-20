@@ -167,8 +167,10 @@ public sealed partial class MatterPlugin
 
     private bool InterviewsCompose(StoredNode node, StoredEndpointInterview[] appInterviews)
     {
-        if (KnownCompositions(node).Length > 0) return false;
+        var known = KnownCompositions(node);
         if (appInterviews.Any(iv => IsBridged(iv) || iv.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator)))
+            return false;
+        if (known.Length > 0 && appInterviews.Any(iv => iv.DeviceTypes.Length == 0))
             return false;
 
         var endpoints = appInterviews.Select(iv =>
@@ -189,7 +191,8 @@ public sealed partial class MatterPlugin
                 clusters, readings, map, mapWithoutContext, iv.DeviceTypes,
                 iv.ServerList.Length > 0 ? iv.ServerList.ToHashSet() : null);
         }).ToList();
-        return MatterComposition.Decide(endpoints).Count > 0;
+        var decided = MatterComposition.Decide(endpoints);
+        return known.Length > 0 ? !SameCompositions(known, decided.ToArray()) : decided.Count > 0;
     }
 
     private static bool IsMeasurementEndpoint(WalkedEndpoint endpoint) =>

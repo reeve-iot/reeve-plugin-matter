@@ -373,4 +373,36 @@ public sealed class MatterComposedDeviceTests
         h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<ClimateDevice>()
             .Which.CurrentHumidity.Should().BeNull();
     }
+
+    [Fact]
+    public async Task ANodeWhoseStoredCompositionPredatesTheMapping_IsReDecidedByTheNextReconnect_AndMovesItsReadings()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3);
+        TypedEndpoint(h, 1, MatterClusterMapper.DeviceTypeAirPurifier,
+            (MatterClusterMapper.ClusterFanControl, """{"0": 1}"""));
+        Sensor(h, 2, (Temperature, """{"0": 2050}"""));
+        Sensor(h, 3, (Humidity, """{"0": 4000}"""));
+        await Discover(h);
+        var composed = (await Stored(h)).Compositions.Should().ContainSingle().Subject;
+        composed.Anchor.Should().Be(1);
+
+        var older = new[]
+        {
+            new StoredComposition(2, [new StoredComposedMember(3, [Humidity], [770u])]),
+        };
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { Compositions = older });
+        h.Sink.Discovered.Clear();
+        h.Sink.TypedStates.Clear();
+
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        (await Stored(h)).Compositions!.Select(c => c.Anchor).Should().Equal((ushort)1);
+        var purifier = h.Sink.Discovered.OfType<DiscoveredAirPurifierDevice>().Last(d => d.SourceId == Source(1));
+        purifier.Temperature.Should().NotBeNull();
+        purifier.Humidity.Should().NotBeNull();
+        purifier.Replacements!.Select(r => r.OldSourceId).Should().BeEquivalentTo(Source(2), Source(3));
+        h.Sink.Removed.Should().BeEmpty();
+    }
 }
