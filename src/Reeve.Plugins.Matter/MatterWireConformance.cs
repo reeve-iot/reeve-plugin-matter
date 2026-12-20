@@ -59,6 +59,9 @@ internal static class MatterWireConformance
         return (write.ClusterId, false, write.AttributeId);
     }
 
+    internal static bool Accepts(string clusterJson, uint commandId) =>
+        ListOf(clusterJson, AcceptedCommandList) is not { } advertised || advertised.Contains(commandId);
+
     private static string? Refusal(uint clusterId, bool isInvoke, uint id, IReadOnlyDictionary<uint, string> deviceSnapshot)
     {
         if (!deviceSnapshot.TryGetValue(clusterId, out var clusterJson)) return null;

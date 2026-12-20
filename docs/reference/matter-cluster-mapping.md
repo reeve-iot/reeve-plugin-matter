@@ -20,6 +20,7 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | Closure / Closure Panel | `0x0230`,`0x0231` | Cover; see "Closure `0x0104` and Closure Dimension `0x0105`" |
 | DoorLock | `0x000A` | Lock |
 | Fan | `0x002B` | Fan |
+| AirPurifier | `0x002D` | Air purifier; see "Air purifier" below |
 | WaterValve | `0x0042` | Valve |
 | Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
@@ -60,7 +61,8 @@ Used when no device type matched. A node implementing several mapped clusters re
 | FlowMeasurement | `0x0404` | Sensor (flow) | 0.1 m³/h |
 | SoilMeasurement | `0x0430` | Sensor (soil moisture) | `SoilMoistureMeasuredValue` `0x0001`, percent, nullable |
 | Concentration measurement | `0x040C`,`0x040D`,`0x0413`,`0x0415`,`0x042A`–`0x042F` | Sensor (air quality) | see units below. CO `0x040C` beside a SmokeCoAlarm fills the detector's `CoPpm` instead |
-| AirQuality | `0x005B` | (raw property only) | categorical enum — see "not mapped" below |
+| AirQuality | `0x005B` | Air purifier `airQuality`; on a Sensor the raw property only | categorical enum, see "Air purifier" and "Not mapped" below |
+| HEPA / Activated Carbon Filter Monitoring | `0x0071`,`0x0072` | Air purifier | filter life, change indication and the reset command. See "Air purifier" below |
 | BooleanState | `0x0045` | Sensor (contact, leak, freeze or rain) | ambiguous — resolved by the endpoint's device type; shares one Sensor with any measurement beside it |
 | PowerSource | `0x002F` | (battery enrichment) | half-percents: `BatPercentRemaining / 2`. See "Battery" below |
 | BridgedDeviceBasicInformation | `0x0039` | (name + reachability enrichment) | present on endpoints behind an Aggregator (`0x000E`); see "Bridged device names". `NodeLabel` `0x0005`, `ProductName` `0x0003` and `Reachable` `0x0011` are read; vendor, model and serial are not |
@@ -126,6 +128,18 @@ value the device does not list has its vendor values applied and its standard va
 ### Fan `0x0202`
 
 Percent is read from `PercentCurrent` `0x0003`, else `PercentSetting` `0x0002`. `FanMode` reads `0` stopped, `1` low, `2` medium, `3` high, `4` high, `5` auto. `AirflowDirection` `0x000B` reads `0` forward, `1` reverse.
+
+### Air purifier
+
+An endpoint with the AirPurifier device type `0x002D` is an Air purifier device. It holds the fan members of a Fan, the readings of a Sensor and the two filters, and declares a member only when its cluster, attribute or command is on the device.
+
+- `airpurifier.isOn` follows OnOff `0x0006` when the endpoint has it and writes On or Off. Without OnOff it reads true while FanMode is not 0 and writes FanMode On 4 / Off 0 like a Fan. `fanMode`, `percent` and `direction` read and write as on a Fan.
+- The readings are the clusters and units a Sensor maps: temperature, humidity, CO₂, VOC, PM1, PM2.5, PM10 and formaldehyde. `airQualityIndex` stays empty.
+- `airQuality` reads the AirQuality cluster `0x005B` ordinal 1–6 as `good`, `fair`, `moderate`, `poor`, `very_poor` or `extremely_poor`; Unknown (0) reads empty.
+- `hepaFilterLife` and `carbonFilterLife` read `Condition` (percent); `hepaFilterChange` and `carbonFilterChange` read `ChangeIndication` as `ok`, `warning` or `critical`. The HEPA filter is cluster `0x0071` and the activated carbon filter `0x0072`.
+- `airpurifier.command` offers `reset_hepa_filter` and `reset_carbon_filter` for each filter cluster whose AcceptedCommandList names `ResetCondition 0x00` (or that has no list), and sends `ResetCondition` to that cluster on the purifier's endpoint. A reset of a filter cluster the device does not have is refused and nothing is sent.
+
+A purifier's separate sensor endpoints join it through the rule in "Measurement endpoints of one physical device": a reading that the purifier shows as a field it does not show yet moves onto it. A reading whose only form on a Sensor is an untyped property also moves onto a device that has a field for it, which is how the AirQuality cluster of a separate Air Quality Sensor endpoint reaches the purifier.
 
 ### Valve `0x0081`
 
@@ -226,7 +240,7 @@ The strip is formed or dissolved only by a walk that read the PartsList and gave
 
 One physical device is one Reeve device wherever Reeve's device types can hold it. The group of a node without a bridge is all its application endpoints. Behind a bridge, each Bridged Node endpoint together with the endpoints its own `PartsList` names is one group, and an endpoint that two bridged nodes both name belongs to none. Endpoints of different groups never merge.
 
-An endpoint whose own mapping is a Sensor and which carries no manufacturer cluster is a measurement endpoint. Its readings are placed one by one, in ascending endpoint order. A reading goes to the first device of the group, other than a Sensor, that shows the reading as a typed field it does not show yet and whose meaning does not depend on the endpoint that hosts it: the reading maps to the same field alone, with its own device types and with none. Every other reading goes to the group's Sensor device, which shows each endpoint's reading as that endpoint's own device type maps it, so no reading is lost and a leak, contact, freeze or rain alarm stays that alarm. A reading whose field is already on that Sensor device starts the next Sensor device, which is anchored at the endpoint that brought it.
+An endpoint whose own mapping is a Sensor and which carries no manufacturer cluster is a measurement endpoint. Its readings are placed one by one, in ascending endpoint order. A reading goes to the first device of the group, other than a Sensor, that shows the reading as a typed field it does not show yet and whose meaning does not depend on the endpoint that hosts it: the reading maps to the same field alone, with its own device types and with none. A reading that a Sensor can show only as an untyped property goes to such a device when that device has a typed field for it. Every other reading goes to the group's Sensor device, which shows each endpoint's reading as that endpoint's own device type maps it, so no reading is lost and a leak, contact, freeze or rain alarm stays that alarm. A reading whose field is already on that Sensor device starts the next Sensor device, which is anchored at the endpoint that brought it.
 
 A thermostat with a separate endpoint of temperature and humidity is therefore one Climate device with `climate.currentHumidity` (the thermostat keeps its own `LocalTemperature`) and one Sensor device with the temperature. Two temperature probes are two Sensor devices; the second one holds only the temperature, and the other readings of its endpoint sit on the first. A water leak detector with a humidity reading next to a temperature probe is one Sensor device with the temperature, the humidity and the leak alarm. An endpoint with a manufacturer cluster, or with any cluster that makes it more than a measurement, is published per endpoint.
 
@@ -353,6 +367,6 @@ The same key consults different clusters depending on the verb: `start` resolves
 
 ## Not mapped
 
-- `AirQualityIndex`. Matter's AirQuality cluster (`0x005B`) is a categorical enum (ordinals 1–6), and the canonical slot is a 0 to 500 US-AQI numeric scale that other producers fill. The enum is surfaced as the raw property `matter_air_quality_enum` instead.
+- `AirQualityIndex`. Matter's AirQuality cluster (`0x005B`) is a categorical enum (ordinals 1–6), and the canonical slot is a 0 to 500 US-AQI numeric scale that other producers fill. On a Sensor the enum is surfaced as the raw property `matter_air_quality_enum` instead; an Air purifier has the typed `airQuality` for it.
 - `Noise`, `UvIndex`, `PresenceDetected`, `VibrationDetected` and `TamperDetected`. No cluster in the mapping table feeds them, so they stay unfilled.
 - Valve `state`. Matter's `ValveStateEnum` has `Transitioning`, which does not say whether the valve is opening or closing, so the token stays null and the raw ordinal survives in the snapshot. `IsOpen` is derived directly. Discovery still declares a `valve_state` enum feature (`opening`/`closing`/`stopped`) that state never fills.

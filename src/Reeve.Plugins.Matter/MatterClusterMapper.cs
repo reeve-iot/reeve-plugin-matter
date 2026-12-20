@@ -41,6 +41,11 @@ public static class MatterClusterMapper
     internal const string EemAttrCumulativeEnergyImported = "1";
     internal const string EemStructFieldEnergy            = "0";
     public const uint ClusterAirQuality = 0x005B;
+    public const uint ClusterHepaFilterMonitoring = 0x0071;
+    public const uint ClusterActivatedCarbonFilterMonitoring = 0x0072;
+    internal const string FilterMonitoringAttrCondition = "0";
+    internal const string FilterMonitoringAttrChangeIndication = "2";
+    internal const uint FilterMonitoringCommandResetCondition = 0x00;
     internal const string AirQualityAttr = "0";
     public const string AirQualityEnumUnmappedKey = "matter_air_quality_enum";
     public const string BatteryPercentUnmappedKey = "matter_battery_percent";
@@ -227,6 +232,7 @@ public static class MatterClusterMapper
     public const uint DeviceTypeOnOffPlugInUnit      = 0x010A;
     public const uint DeviceTypeDimmablePlugInUnit   = 0x010B;
     public const uint DeviceTypeFan                  = 0x002B;
+    public const uint DeviceTypeAirPurifier          = 0x002D;
     public const uint DeviceTypeDoorLock             = 0x000A;
     public const uint DeviceTypeWindowCovering       = 0x0202;
     public const uint DeviceTypeClosure              = 0x0230;
@@ -267,11 +273,12 @@ public static class MatterClusterMapper
             [DeviceTypeClosurePanel]          = DeviceClass.Cover,
             [DeviceTypeDoorLock]              = DeviceClass.Lock,
             [DeviceTypeFan]                   = DeviceClass.Fan,
+            [DeviceTypeAirPurifier]           = DeviceClass.AirPurifier,
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
             [DeviceTypeChime]                 = DeviceClass.Chime,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -408,6 +415,8 @@ public static class MatterClusterMapper
         ClusterNitrogenDioxideConcentration,
         ClusterOzoneConcentration,
         ClusterRadonConcentration,
+        ClusterHepaFilterMonitoring,
+        ClusterActivatedCarbonFilterMonitoring,
         ClusterSwitch,
         ClusterRvcRunMode,
         ClusterRvcCleanMode,
@@ -526,6 +535,8 @@ public static class MatterClusterMapper
         ClusterNitrogenDioxideConcentration => true,
         ClusterOzoneConcentration           => true,
         ClusterRadonConcentration           => true,
+        ClusterHepaFilterMonitoring         => true,
+        ClusterActivatedCarbonFilterMonitoring => true,
         ClusterSwitch                     => true,
         ClusterZoneManagement                       => true,
         ClusterCameraAvStreamManagement             => true,
@@ -928,6 +939,22 @@ public static class MatterClusterMapper
             => Mark(clusterId) ? new DiscoveredToggleFeature(key, label, false) : null;
     }
 
+    private sealed record AirReadingFeatures(
+        DiscoveredNumericFeature? Temperature, DiscoveredNumericFeature? Humidity, DiscoveredNumericFeature? Co2,
+        DiscoveredNumericFeature? Pm25, DiscoveredNumericFeature? Formaldehyde, DiscoveredNumericFeature? Pm1,
+        DiscoveredNumericFeature? Pm10, DiscoveredNumericFeature? Voc)
+    {
+        public static AirReadingFeatures Of(SensorFeatureSet set) => new(
+            set.Numeric(ClusterTemperatureMeasurement, "measured_value", "Temperature", null, null, 0.01, "°C"),
+            set.Numeric(ClusterRelativeHumidityMeasurement, "measured_value", "Humidity", 0, 100, 0.01, "%"),
+            set.Numeric(ClusterCarbonDioxideConcentration, "measured_value_co2", "CO₂", null, null, null, "ppm"),
+            set.Numeric(ClusterPm25Concentration, "measured_value_pm25", "PM2.5", null, null, null, MicrogramsPerCubicMetre),
+            set.Numeric(ClusterFormaldehydeConcentration, "measured_value_formaldehyde", "Formaldehyde", null, null, null, MicrogramsPerCubicMetre),
+            set.Numeric(ClusterPm1Concentration, "measured_value_pm1", "PM1", null, null, null, MicrogramsPerCubicMetre),
+            set.Numeric(ClusterPm10Concentration, "measured_value_pm10", "PM10", null, null, null, MicrogramsPerCubicMetre),
+            set.Numeric(ClusterTvocConcentration, "measured_value_voc", "VOC", null, null, null, MicrogramsPerCubicMetre));
+    }
+
     private static TypedDiscoveredDevice MapAsSensorOrUnknown(
         string sourceId,
         string friendlyName,
@@ -939,19 +966,20 @@ public static class MatterClusterMapper
     {
         var set = new SensorFeatureSet(clusterIds);
 
-        var temp = set.Numeric(ClusterTemperatureMeasurement, "measured_value", "Temperature", null, null, 0.01, "°C");
-        var humidity = set.Numeric(ClusterRelativeHumidityMeasurement, "measured_value", "Humidity", 0, 100, 0.01, "%");
+        var air = AirReadingFeatures.Of(set);
+        var temp = air.Temperature;
+        var humidity = air.Humidity;
         var occupancy = set.Toggle(ClusterOccupancySensing, "occupancy", "Occupancy Detected");
         var illuminance = set.Numeric(ClusterIlluminanceMeasurement, "measured_value", "Illuminance", null, null, null, "lx");
         var power = set.Numeric(ClusterElectricalPowerMeasurement, "active_power", "Power", null, null, null, "W");
         var voltage = set.Numeric(ClusterElectricalPowerMeasurement, "voltage", "Voltage", null, null, null, "V");
         var current = set.Numeric(ClusterElectricalPowerMeasurement, "active_current", "Current", null, null, null, "A");
-        var co2 = set.Numeric(ClusterCarbonDioxideConcentration, "measured_value_co2", "CO₂", null, null, null, "ppm");
-        var pm25 = set.Numeric(ClusterPm25Concentration, "measured_value_pm25", "PM2.5", null, null, null, MicrogramsPerCubicMetre);
-        var ch2o = set.Numeric(ClusterFormaldehydeConcentration, "measured_value_formaldehyde", "Formaldehyde", null, null, null, MicrogramsPerCubicMetre);
-        var pm1 = set.Numeric(ClusterPm1Concentration, "measured_value_pm1", "PM1", null, null, null, MicrogramsPerCubicMetre);
-        var pm10 = set.Numeric(ClusterPm10Concentration, "measured_value_pm10", "PM10", null, null, null, MicrogramsPerCubicMetre);
-        var voc = set.Numeric(ClusterTvocConcentration, "measured_value_voc", "VOC", null, null, null, MicrogramsPerCubicMetre);
+        var co2 = air.Co2;
+        var pm25 = air.Pm25;
+        var ch2o = air.Formaldehyde;
+        var pm1 = air.Pm1;
+        var pm10 = air.Pm10;
+        var voc = air.Voc;
         var co = clusterIds.Contains(ClusterSmokeCoAlarm)
             ? null
             : set.Numeric(ClusterCarbonMonoxideConcentration, "measured_value_co", "CO", null, null, null, "ppm");
@@ -1063,6 +1091,7 @@ public static class MatterClusterMapper
             DeviceClass.Cover => MapAsCover(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, declaresClosureDeviceType),
             DeviceClass.Lock => MapAsLock(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Fan => MapAsFan(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.AirPurifier => MapAsAirPurifier(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
@@ -1446,6 +1475,74 @@ public static class MatterClusterMapper
             Direction: direction,
             BatteryLow: BuildBatteryLowFeature(powerSourceJson));
     }
+
+    private static DiscoveredAirPurifierDevice MapAsAirPurifier(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
+        var fanJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterFanControl);
+
+        var state = clusterIds.Contains(ClusterOnOff)
+            ? new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true)
+            : new DiscoveredToggleFeature("fan_mode_on", "Fan On", true);
+        var fanMode = clusterIds.Contains(ClusterFanControl)
+            ? new DiscoveredEnumFeature("fan_mode", "Fan Mode", true, MatterCanonicalVocabulary.FanModes)
+            : null;
+        var speedPercent = ClusterExposesAttribute(fanJson, FanAttrPercentSetting)
+            ? new DiscoveredNumericFeature("percent_setting", "Speed", true, 0, 100, 1, "%")
+            : null;
+        var direction = ClusterExposesAttribute(fanJson, FanAttrAirflowDirection)
+            ? new DiscoveredEnumFeature("airflow_direction", "Direction", true,
+                [FanDirectionTokens.Forward, FanDirectionTokens.Reverse])
+            : null;
+
+        var air = AirReadingFeatures.Of(new SensorFeatureSet(clusterIds));
+        var airQuality = clusterIds.Contains(ClusterAirQuality)
+            ? new DiscoveredEnumFeature("air_quality", "Air Quality", false, AirQualityTokens.All)
+            : null;
+
+        var hepaJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterHepaFilterMonitoring);
+        var carbonJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterActivatedCarbonFilterMonitoring);
+        var verbs = new List<string>();
+        if (ClusterAcceptsCommand(hepaJson, FilterMonitoringCommandResetCondition)) verbs.Add(AirPurifierCommandTokens.ResetHepaFilter);
+        if (ClusterAcceptsCommand(carbonJson, FilterMonitoringCommandResetCondition)) verbs.Add(AirPurifierCommandTokens.ResetCarbonFilter);
+
+        return new DiscoveredAirPurifierDevice(sourceId, friendlyName, null, state,
+            FanMode: fanMode,
+            SpeedPercent: speedPercent,
+            Direction: direction,
+            Temperature: air.Temperature,
+            Humidity: air.Humidity,
+            Co2: air.Co2,
+            Voc: air.Voc,
+            Pm1: air.Pm1,
+            Pm25: air.Pm25,
+            Pm10: air.Pm10,
+            Formaldehyde: air.Formaldehyde,
+            AirQuality: airQuality,
+            HepaFilterLife: FilterLife(hepaJson, "hepa_filter_condition", "HEPA Filter Life"),
+            CarbonFilterLife: FilterLife(carbonJson, "carbon_filter_condition", "Carbon Filter Life"),
+            HepaFilterChange: FilterChange(hepaJson, "hepa_filter_change_indication", "HEPA Filter Change"),
+            CarbonFilterChange: FilterChange(carbonJson, "carbon_filter_change_indication", "Carbon Filter Change"),
+            Command: verbs.Count == 0 ? null : new DiscoveredEnumFeature("command", "Command", true, verbs),
+            UnmappedProperties: FilterUnmapped(unmapped));
+    }
+
+    private static DiscoveredNumericFeature? FilterLife(string? clusterJson, string key, string label) =>
+        ClusterExposesAttribute(clusterJson, FilterMonitoringAttrCondition)
+            ? new DiscoveredNumericFeature(key, label, false, 0, 100, 1, "%")
+            : null;
+
+    private static DiscoveredEnumFeature? FilterChange(string? clusterJson, string key, string label) =>
+        ClusterExposesAttribute(clusterJson, FilterMonitoringAttrChangeIndication)
+            ? new DiscoveredEnumFeature(key, label, false, FilterChangeIndicationTokens.All)
+            : null;
+
+    internal static bool ClusterAcceptsCommand(string? clusterJson, uint commandId) =>
+        !string.IsNullOrEmpty(clusterJson) && MatterWireConformance.Accepts(clusterJson, commandId);
 
     private static DiscoveredMediaPlayerDevice MapAsSpeaker(
         IReadOnlySet<uint> clusterIds,

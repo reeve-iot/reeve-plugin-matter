@@ -189,10 +189,13 @@ internal static class MatterComposition
             if (candidate.Map(lone) is not DiscoveredSensorDevice own) return false;
             if (Shape(own, withUnmapped: true) != Shape(candidate.MapWithoutContext(lone), withUnmapped: true)) return false;
             var ownFields = MatterDeviceFields.Typed(own).Count;
+            var unmappedOnly = ownFields == 0 && own.UnmappedProperties is { Count: > 0 };
+            if (ownFields == 0 && !unmappedOnly) return false;
             var before = ProjectTaken(_taken, _headClusters)!;
             var after = ProjectTaken(With(candidate.EndpointId, cluster, json), _headClusters)!;
-            if (ownFields == 0 || after.GetType() != before.GetType()) return false;
-            if (MatterDeviceFields.Typed(after).Except(MatterDeviceFields.Typed(before)).Count() != ownFields) return false;
+            if (after.GetType() != before.GetType()) return false;
+            var gained = MatterDeviceFields.Typed(after).Except(MatterDeviceFields.Typed(before)).Count();
+            if (unmappedOnly ? gained == 0 : gained != ownFields) return false;
             Take(candidate.EndpointId, cluster, json);
             return true;
         }

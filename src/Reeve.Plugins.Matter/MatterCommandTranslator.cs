@@ -132,7 +132,10 @@ public static class MatterCommandTranslator
                 TranslateClimate(command, writes, deviceSnapshot);
                 break;
             case DeviceType.Fan:
-                TranslateFan(command, writes);
+                TranslateFan(command, writes, "fan", null);
+                break;
+            case DeviceType.AirPurifier:
+                TranslateFan(command, writes, "airpurifier", deviceSnapshot);
                 break;
             case DeviceType.Valve:
                 TranslateValve(command, writes);
@@ -253,6 +256,11 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.Chime)
         {
             return (TranslateChimeInvokes(command), []);
+        }
+
+        if (command.DeviceType == DeviceType.AirPurifier)
+        {
+            return (TranslateAirPurifierInvokes(command, deviceSnapshot), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
@@ -746,29 +754,48 @@ public static class MatterCommandTranslator
         return AttrOccupiedHeatingSetpoint;
     }
 
-    private static void TranslateFan(DeviceCommand command, List<ClusterWrite> writes)
+    private static void TranslateFan(
+        DeviceCommand command, List<ClusterWrite> writes, string root, IReadOnlyDictionary<uint, string>? snapshot)
     {
-        if (TryGetBool(command, "fan.isOn", out var isOn))
+        if (TryGetBool(command, $"{root}.isOn", out var isOn))
         {
-            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(isOn ? (byte)4 : (byte)0)));
+            writes.Add(snapshot is not null && snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+                ? new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn))
+                : new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(isOn ? (byte)4 : (byte)0)));
         }
 
-        if (TryGetToken(command, "fan.fanMode", out var token) &&
+        if (TryGetToken(command, $"{root}.fanMode", out var token) &&
             TryMapToken(FanModeWire, token, out var wire))
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanMode, Int(wire)));
         }
 
-        if (TryGetNumber(command, "fan.percent", out var percent))
+        if (TryGetNumber(command, $"{root}.percent", out var percent))
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanPercentSetting, Int(PercentToFanPercent(percent))));
         }
 
-        if (TryGetToken(command, "fan.direction", out var directionToken) &&
+        if (TryGetToken(command, $"{root}.direction", out var directionToken) &&
             FanDirectionWire.TryGetValue(directionToken, out var directionWire))
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterFanControl, AttrFanAirflowDirection, Int(directionWire)));
         }
+    }
+
+    private static IReadOnlyList<ClusterInvoke> TranslateAirPurifierInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        if (snapshot is null || !TryGetToken(command, "airpurifier.command", out var verb)) return [];
+        var filterCluster = verb.Trim() switch
+        {
+            AirPurifierCommandTokens.ResetHepaFilter => MatterClusterMapper.ClusterHepaFilterMonitoring,
+            AirPurifierCommandTokens.ResetCarbonFilter => MatterClusterMapper.ClusterActivatedCarbonFilterMonitoring,
+            _ => 0u,
+        };
+        return filterCluster != 0 && snapshot.ContainsKey(filterCluster)
+            ? [new ClusterInvoke(filterCluster, MatterClusterMapper.FilterMonitoringCommandResetCondition,
+                MatterWriteCommandMapping.EmptyCommandPayload)]
+            : [];
     }
 
     private static void TranslateValve(DeviceCommand command, List<ClusterWrite> writes)

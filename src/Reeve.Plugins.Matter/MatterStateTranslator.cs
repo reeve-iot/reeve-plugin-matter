@@ -200,6 +200,8 @@ public static class MatterStateTranslator
                 BuildLock(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel, batteryLow),
             MatterClusterMapper.DeviceClass.Fan =>
                 BuildFan(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
+            MatterClusterMapper.DeviceClass.AirPurifier =>
+                BuildAirPurifier(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
             MatterClusterMapper.DeviceClass.Valve =>
                 BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.Speaker =>
@@ -352,6 +354,20 @@ public static class MatterStateTranslator
         }
     }
 
+    private readonly record struct AirReadings(
+        double? Temperature, double? Humidity, double? Co2, double? Pm25, double? Formaldehyde, double? Pm1,
+        double? Pm10, double? Voc);
+
+    private static AirReadings ReadAir(SensorReader reader) => new(
+        reader.Divided(MatterClusterMapper.ClusterTemperatureMeasurement, AttrMeasuredValue, CentiDegreePerDegree),
+        reader.Divided(MatterClusterMapper.ClusterRelativeHumidityMeasurement, AttrMeasuredValue, CentiDegreePerDegree),
+        reader.Concentration(MatterClusterMapper.ClusterCarbonDioxideConcentration, targetIsPpm: true),
+        reader.Concentration(MatterClusterMapper.ClusterPm25Concentration, targetIsPpm: false),
+        reader.Concentration(MatterClusterMapper.ClusterFormaldehydeConcentration, targetIsPpm: false),
+        reader.Concentration(MatterClusterMapper.ClusterPm1Concentration, targetIsPpm: false),
+        reader.Concentration(MatterClusterMapper.ClusterPm10Concentration, targetIsPpm: false),
+        reader.Concentration(MatterClusterMapper.ClusterTvocConcentration, targetIsPpm: false));
+
     private static SensorDevice? BuildSensor(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc, uint deviceTypeId,
@@ -360,19 +376,20 @@ public static class MatterStateTranslator
     {
         var reader = new SensorReader(snapshot);
 
-        var temperature = reader.Divided(MatterClusterMapper.ClusterTemperatureMeasurement, AttrMeasuredValue, CentiDegreePerDegree);
-        var humidity = reader.Divided(MatterClusterMapper.ClusterRelativeHumidityMeasurement, AttrMeasuredValue, CentiDegreePerDegree);
+        var air = ReadAir(reader);
+        var temperature = air.Temperature;
+        var humidity = air.Humidity;
         var occupancy = reader.Occupied();
         var illuminance = reader.Illuminance();
         var power = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActivePower, 1000.0);
         var voltage = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmVoltage, 1000.0);
         var current = reader.Divided(MatterClusterMapper.ClusterElectricalPowerMeasurement, AttrEpmActiveCurrent, 1000.0);
-        var co2 = reader.Concentration(MatterClusterMapper.ClusterCarbonDioxideConcentration, targetIsPpm: true);
-        var pm25 = reader.Concentration(MatterClusterMapper.ClusterPm25Concentration, targetIsPpm: false);
-        var formaldehyde = reader.Concentration(MatterClusterMapper.ClusterFormaldehydeConcentration, targetIsPpm: false);
-        var pm1 = reader.Concentration(MatterClusterMapper.ClusterPm1Concentration, targetIsPpm: false);
-        var pm10 = reader.Concentration(MatterClusterMapper.ClusterPm10Concentration, targetIsPpm: false);
-        var voc = reader.Concentration(MatterClusterMapper.ClusterTvocConcentration, targetIsPpm: false);
+        var co2 = air.Co2;
+        var pm25 = air.Pm25;
+        var formaldehyde = air.Formaldehyde;
+        var pm1 = air.Pm1;
+        var pm10 = air.Pm10;
+        var voc = air.Voc;
         var carbonMonoxide = snapshot.ContainsKey(MatterClusterMapper.ClusterSmokeCoAlarm)
             ? null
             : reader.Concentration(MatterClusterMapper.ClusterCarbonMonoxideConcentration, targetIsPpm: true);
@@ -657,6 +674,69 @@ public static class MatterStateTranslator
             Direction: direction,
             BatteryLow: batteryLow);
     }
+
+    private static readonly IReadOnlyDictionary<int, string> AirQualityToken = new Dictionary<int, string>
+    {
+        [1] = AirQualityTokens.Good,
+        [2] = AirQualityTokens.Fair,
+        [3] = AirQualityTokens.Moderate,
+        [4] = AirQualityTokens.Poor,
+        [5] = AirQualityTokens.VeryPoor,
+        [6] = AirQualityTokens.ExtremelyPoor,
+    };
+
+    private static readonly IReadOnlyDictionary<int, string> FilterChangeToken = new Dictionary<int, string>
+    {
+        [0] = FilterChangeIndicationTokens.Ok,
+        [1] = FilterChangeIndicationTokens.Warning,
+        [2] = FilterChangeIndicationTokens.Critical,
+    };
+
+    private static AirPurifierDevice BuildAirPurifier(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var modeOrdinal = ReadNumber(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanMode);
+        var isOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff)
+            ?? (modeOrdinal is { } mode && (int)mode != 0);
+        var fanMode = modeOrdinal is { } m && FanModeToken.TryGetValue((int)m, out var token) ? token : null;
+
+        var percentRaw = ReadNumber(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanPercentCurrent)
+                      ?? ReadNumber(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanPercentSetting);
+        int? percent = percentRaw is { } p ? (int)Math.Round(Math.Clamp(p, 0, 100), MidpointRounding.AwayFromZero) : null;
+        var direction = ReadEnum(snapshot, MatterClusterMapper.ClusterFanControl, AttrFanAirflowDirection, FanDirectionTokenMap);
+
+        var air = ReadAir(new SensorReader(snapshot));
+        var airQuality = ReadEnum(snapshot, MatterClusterMapper.ClusterAirQuality, AttrAirQuality, AirQualityToken);
+
+        return new AirPurifierDevice(id, sourceId, friendlyName, online, lastUpdateUtc, isOn,
+            FanMode: fanMode,
+            Percent: percent,
+            Direction: direction,
+            Temperature: air.Temperature,
+            Humidity: air.Humidity,
+            Co2: air.Co2,
+            Voc: air.Voc,
+            Pm1: air.Pm1,
+            Pm25: air.Pm25,
+            Pm10: air.Pm10,
+            Formaldehyde: air.Formaldehyde,
+            AirQuality: airQuality,
+            HepaFilterLife: FilterLifePercent(snapshot, MatterClusterMapper.ClusterHepaFilterMonitoring),
+            CarbonFilterLife: FilterLifePercent(snapshot, MatterClusterMapper.ClusterActivatedCarbonFilterMonitoring),
+            HepaFilterChange: ReadEnum(snapshot, MatterClusterMapper.ClusterHepaFilterMonitoring,
+                MatterClusterMapper.FilterMonitoringAttrChangeIndication, FilterChangeToken),
+            CarbonFilterChange: ReadEnum(snapshot, MatterClusterMapper.ClusterActivatedCarbonFilterMonitoring,
+                MatterClusterMapper.FilterMonitoringAttrChangeIndication, FilterChangeToken),
+            Command: null,
+            UnmappedProperties: unmapped);
+    }
+
+    private static double? FilterLifePercent(IReadOnlyDictionary<uint, string> snapshot, uint clusterId) =>
+        ReadNumber(snapshot, clusterId, MatterClusterMapper.FilterMonitoringAttrCondition) is { } condition
+            ? Math.Clamp(condition, 0, 100)
+            : null;
 
     private static SwitchDevice BuildSwitch(
         Guid id, string sourceId, string friendlyName,

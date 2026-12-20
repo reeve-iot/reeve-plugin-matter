@@ -6,6 +6,23 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+Built on Reeve SDK 1.10.0, so it needs a Reeve host that provides SDK 1.10.0 or a later 1.x. A backend with an older SDK refuses
+the release at preflight.
+
+### Added
+
+- An endpoint with the Air Purifier device type is an Air purifier device instead of a Fan: it holds the fan members, the
+  readings of its sensor endpoints, the air quality, and the HEPA and activated carbon filters with their life, change
+  indication and reset. The readings of the sensor endpoints of a purifier, and the AirQuality cluster of a separate air
+  quality sensor endpoint, now join the purifier.
+
+### Changed
+
+- The plugin, the adapter's `@reeve-iot/workload-client` and the `Reeve.PluginDev` tool move to Reeve SDK 1.10.0, and
+  `minSdkVersion` is 1.10.0.
+- An existing air purifier is published as an Air purifier device, so Reeve retires its Fan device and keeps its history.
+  Scenes, automations and other references to the old device need repair.
+
 ## [2.4.0] - 2026-12-20
 
 ### Changed
