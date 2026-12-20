@@ -67,6 +67,7 @@ public sealed partial class MatterPlugin
         private readonly List<StripCandidate> _switchCandidates = [];
         private readonly List<WalkedEndpoint> _held = [];
         private readonly Dictionary<ushort, IReadOnlyList<ushort>> _bridgedNodeParts = [];
+        private readonly Dictionary<ushort, string> _bridgedNodeNames = [];
 
         private bool _walkWasDegraded;
         private bool _ep1CarriesNoDevice;
@@ -308,6 +309,7 @@ public sealed partial class MatterPlugin
             if (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode))
                 _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
             var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
+            if (!string.IsNullOrEmpty(bridgedName)) _bridgedNodeNames[endpointId] = bridgedName;
             var friendlyName = isBridged ? EndpointFriendlyName(_friendlyName, bridgedName) : _friendlyName;
 
             var discovered = MapEndpoint(sourceId, friendlyName, attributes, allDeviceTypes, deviceTypeId);
@@ -355,8 +357,25 @@ public sealed partial class MatterPlugin
             _answeredButUnread.Add(endpointId);
         }
 
+        private WalkedEndpoint InheritBridgedNodeName(WalkedEndpoint endpoint)
+        {
+            if (!string.IsNullOrEmpty(endpoint.BridgedName) || !_bridgeSeen) return endpoint;
+            var owners = MatterComposition.BridgedNodeOwners(_bridgedNodeParts);
+            if (!owners.TryGetValue(endpoint.Id, out var owner) || owner == endpoint.Id
+                || !_bridgedNodeNames.TryGetValue(owner, out var name))
+                return endpoint;
+            return endpoint with
+            {
+                BridgedName = name,
+                FriendlyName = name,
+                Discovered = MapEndpoint(
+                    endpoint.SourceId, name, endpoint.Attributes, endpoint.AllDeviceTypes, endpoint.DeviceTypeId),
+            };
+        }
+
         private async Task PlaceEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
         {
+            endpoint = InheritBridgedNodeName(endpoint);
             if (IsPowerSourceEndpoint(endpoint))
             {
                 await RecordPowerSourceEndpointAsync(endpoint, ct);
@@ -458,7 +477,7 @@ public sealed partial class MatterPlugin
             _compositions = await _plugin.PublishHeldEndpointsAsync(
                 _node, _held, GroupOf, _noVerdict, _partsList, _batteryTargets, ct);
 
-            var members = _compositions.SelectMany(c => c.Members.Select(m => m.EndpointId)).ToHashSet();
+            var members = MatterComposition.RetiredEndpoints(_compositions);
             _applicationEndpoints.RemoveAll(members.Contains);
             _endpointInterviews.RemoveAll(iv => members.Contains(iv.EndpointId));
             Reclassify(

@@ -162,6 +162,12 @@ public sealed partial class MatterPlugin
                 clustersToRead = MatterClusterMapper.MappedClusterIds;
             }
 
+            if (plugin._compositions.TryGetValue(NodeId, out var composed))
+            {
+                var movedElsewhere = MatterComposition.ReadingsMovedElsewhere(composed, epId);
+                clustersToRead = clustersToRead.Where(c => !movedElsewhere.Contains(c)).ToList();
+            }
+
             var epAnyRead = await ReadClustersAsync(epId, epSourceId, clustersToRead, ct);
             if (await ReadComposedClustersAsync(epId, epSourceId, ct))
                 epAnyRead = true;

@@ -52,7 +52,7 @@ public sealed class MatterThermostatFoldTests
         var h = MatterStateHarness.Create();
         Parts(h, 1, 2);
         ThermostatEndpoint(h, 1);
-        MeasurementEndpoint(h, 2, humidity: 3500, temperature: 2050);
+        MeasurementEndpoint(h, 2, humidity: 3500, temperature: null);
         return h;
     }
 
@@ -80,7 +80,7 @@ public sealed class MatterThermostatFoldTests
             .Which.Should().BeOfType<DiscoveredClimateDevice>().Which.SourceId.Should().Be(Source(1));
         LastClimate(h, 1).CurrentHumidity.Should().NotBeNull();
         LastClimateState(h).CurrentHumidity.Should().Be(35);
-        LastClimateState(h).CurrentTemperature.Should().Be(21, "the thermostat's own reading stands over the second temperature endpoint");
+        LastClimateState(h).CurrentTemperature.Should().Be(21);
         var stored = await Stored(h);
         stored!.Endpoints.Should().Equal((ushort)1);
         stored.EndpointStructure!.Single(r => r.EndpointId == 2).Outcome.Should().Be(MatterEndpointOutcomes.Component);
@@ -91,7 +91,7 @@ public sealed class MatterThermostatFoldTests
     {
         var h = SplitShapedNode();
         h.Adapter.SetClusterForEndpoint(2, Descriptor,
-            $$"""{"0":[{"0":775,"1":1}],"1":[{{Descriptor}},{{Humidity}},{{Temperature}},{{MatterClusterMapper.ClusterPowerSource}},{{Identify}}]}""");
+            $$"""{"0":[{"0":775,"1":1}],"1":[{{Descriptor}},{{Humidity}},{{MatterClusterMapper.ClusterPowerSource}},{{Identify}}]}""");
         h.Adapter.SetClusterForEndpoint(2, MatterClusterMapper.ClusterPowerSource, """{"12": 180, "14": 0}""");
 
         await Discover(h);
@@ -164,7 +164,7 @@ public sealed class MatterThermostatFoldTests
         h.Sink.TypedStates.Clear();
         await h.DeliverSubscribeEventAsync(NodeId, 2, Temperature, 0, "1200");
 
-        h.Sink.TypedStates.Should().BeEmpty("a second temperature endpoint does not override the thermostat's reading");
+        h.Sink.TypedStates.Should().BeEmpty("a retired endpoint carries nothing but the readings it handed over");
     }
 
     [Fact]

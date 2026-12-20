@@ -160,6 +160,100 @@ public sealed class MatterComposedDeviceTests
             .And.OnlyContain(d => d.Replacements!.Count == 2);
     }
 
+    private static MatterStateHarness ThermostatBesideAnEndpointOfTemperatureAndHumidity()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        ThermostatEndpoint(h, 1);
+        Sensor(h, 2, (Temperature, """{"0": 2050}"""), (Humidity, """{"0": 4000}"""));
+        return h;
+    }
+
+    [Fact]
+    public async Task AThermostatBesideAnEndpointOfTemperatureAndHumidity_ShowsTheHumidityOnClimateAndTheTemperatureOnASensor()
+    {
+        var h = ThermostatBesideAnEndpointOfTemperatureAndHumidity();
+
+        await Discover(h);
+
+        var climate = h.Sink.Discovered.OfType<DiscoveredClimateDevice>().Should().ContainSingle().Subject;
+        climate.SourceId.Should().Be(Source(1));
+        climate.CurrentHumidity.Should().NotBeNull();
+        climate.Replacements.Should().BeNullOrEmpty("the sensor endpoint keeps its own device");
+        var sensor = h.Sink.Discovered.OfType<DiscoveredSensorDevice>().Should().ContainSingle().Subject;
+        sensor.SourceId.Should().Be(Source(2));
+        sensor.Temperature.Should().NotBeNull();
+        sensor.Humidity.Should().BeNull("the climate device holds the humidity");
+        h.Sink.Removed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task EachReadingOfASplitEndpoint_ReportsToTheDeviceThatHoldsIt()
+    {
+        var h = ThermostatBesideAnEndpointOfTemperatureAndHumidity();
+        await Discover(h);
+        h.Sink.TypedStates.Clear();
+
+        await h.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "5000");
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
+        h.Sink.TypedStates.Clear();
+
+        await h.DeliverSubscribeEventAsync(NodeId, 2, Temperature, 0, "2200");
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(2));
+    }
+
+    [Fact]
+    public async Task ASplitEndpointStaysSplitAfterARestart()
+    {
+        var first = ThermostatBesideAnEndpointOfTemperatureAndHumidity();
+        await Discover(first);
+
+        var sink = new CapturingDeviceEventSink();
+        var restarted = MatterStateHarness.RestartOver(first, sink);
+        await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "5100");
+
+        sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
+        (await Stored(restarted)).Compositions!.Select(c => c.Anchor).Should().Equal((ushort)1, (ushort)2);
+    }
+
+    [Fact]
+    public async Task AReadingNoDeviceCanHold_IsNeverLost()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        Sensor(h, 1, (Temperature, """{"0": 2050}"""));
+        Sensor(h, 2, (Temperature, """{"0": 2150}"""), (Humidity, """{"0": 4000}"""));
+
+        await Discover(h);
+
+        var sensors = h.Sink.Discovered.OfType<DiscoveredSensorDevice>().ToList();
+        sensors.Select(d => d.SourceId).Should().BeEquivalentTo(Source(1), Source(2));
+        sensors.Count(d => d.Temperature != null).Should().Be(2);
+        sensors.Count(d => d.Humidity != null).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ABridgedNodeWhoseEndpointsAreNotAllRead_DoesNotFreezeTheCompositionOfAnother()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3, 4, 5, 6, 7);
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, $$"""{"0":[{"0":14,"1":1}],"1":[{{Descriptor}}],"3":[2,3,4,5,6,7]}""");
+        foreach (var (node, children) in new[] { ((ushort)2, new ushort[] { 3, 4 }), ((ushort)5, new ushort[] { 6, 7 }) })
+        {
+            h.Adapter.SetClusterForEndpoint(node, Descriptor,
+                $$"""{"0":[{"0":19,"1":1}],"1":[{{Descriptor}},57],"3":[{{string.Join(",", children)}}]}""");
+            h.Adapter.SetClusterForEndpoint(node, MatterClusterMapper.ClusterBridgedDeviceBasicInformation,
+                $$"""{"3":"Probe {{node}}","5":"Probe {{node}}","17":true}""");
+            Sensor(h, children[0], (Temperature, """{"0": 2050}"""));
+            Sensor(h, children[1], (Humidity, """{"0": 4000}"""));
+        }
+
+        h.Adapter.RemoveClusterForEndpoint(7, Descriptor);
+        await Discover(h);
+
+        (await Stored(h)).Compositions!.Select(c => c.Anchor).Should().Equal((ushort)3);
+    }
+
     [Fact]
     public async Task ABridgedNode_ComposesOnlyTheEndpointsItsOwnPartsListNames()
     {

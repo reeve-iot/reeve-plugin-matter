@@ -8,13 +8,18 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ### Changed
 
-- The measurement endpoints of one physical device join the device that can hold their readings, so a thermostat with a
-  separate humidity endpoint, or a sensor made of several endpoints with different readings, is one Reeve device. This
-  replaces the thermostat-only fold and also works for each bridged node behind a bridge. Two probes that read the same
-  thing, or a reading the device's type has no field for, stay separate devices. A thermostat with a second endpoint of
-  temperature only no longer swallows that endpoint, and with two thermostats the first one takes the humidity.
-- A device that takes over the endpoints of others names their old sources as replaced, so Reeve retires the old devices and
-  keeps their names, rooms and history, instead of deleting them. References to a retired device are marked for repair.
+- The readings of one physical device's measurement endpoints join the device that can hold them, reading by reading, so a
+  thermostat with a separate humidity endpoint, or a sensor made of several endpoints with different readings, is one Reeve
+  device. A thermostat with an endpoint of temperature and humidity becomes a Climate device with the humidity plus a
+  Sensor device with the temperature. Every reading that no other device can show goes to a Sensor device, and a reading
+  that collides with one already there starts the next Sensor device, so no reading is lost. This replaces the
+  thermostat-only fold and also works for each bridged node behind a bridge. With two thermostats the first one takes
+  the humidity.
+- An endpoint whose readings all moved to other devices is retired: Reeve keeps its old device and its history, marks it
+  as replaced, and does not move its room. Scenes, automations and other references to a retired device need repair.
+- After an upgrade, a thermostat whose old fold had dropped a temperature-only endpoint now publishes that endpoint as a
+  Sensor device without history. A device that was already paired with a separate humidity endpoint is retired in favour
+  of the combined device on the next walk.
 
 ### Fixed
 

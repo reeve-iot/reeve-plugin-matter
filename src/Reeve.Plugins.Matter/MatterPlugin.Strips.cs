@@ -320,6 +320,14 @@ public sealed partial class MatterPlugin
             _describeCapture.Value = null;
         }
 
+        if (known && !capture.Devices.ContainsKey(sourceId)
+            && RetiredEndpointDevices(nodeId, TryParseDeviceAddress(sourceId, out _, out var endpointId) ? endpointId : RootEndpointId)
+                is { Count: > 0 } composedInto)
+        {
+            foreach (var anchor in composedInto.Where(capture.Devices.ContainsKey))
+                await PublishDiscoveredAsync(capture.Devices[anchor].Base, ct).ConfigureAwait(false);
+        }
+
         if (!known || !capture.Devices.ContainsKey(sourceId))
             return new RedescribeResult.Unreachable($"Node {nodeId} did not describe {sourceId}.");
 

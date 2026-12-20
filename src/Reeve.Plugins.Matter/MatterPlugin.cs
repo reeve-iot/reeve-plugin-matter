@@ -4674,8 +4674,11 @@ public sealed partial class MatterPlugin
 
                 if (reachable.HasValue)
                 {
-                    LogBridgedReachableChanged(_logger, _instanceId, deviceSourceId, reachable.Value);
-                    await _host.DeviceEvents.DeviceAvailabilityChangedAsync(deviceSourceId, reachable.Value, ct);
+                    foreach (var availabilityTarget in RetiredEndpointDevices(evt.NodeId, evt.EndpointId) ?? [deviceSourceId])
+                    {
+                        LogBridgedReachableChanged(_logger, _instanceId, availabilityTarget, reachable.Value);
+                        await _host.DeviceEvents.DeviceAvailabilityChangedAsync(availabilityTarget, reachable.Value, ct);
+                    }
                 }
                 return;
 
