@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-20
+
 ### Fixed
 
 - A camera's answer that reaches the plugin before the response to the offer is held until the response names its session,
