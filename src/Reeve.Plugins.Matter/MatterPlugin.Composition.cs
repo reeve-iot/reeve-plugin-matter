@@ -41,7 +41,8 @@ public sealed partial class MatterPlugin
         && (a ?? []).Zip(b ?? []).All(pair => pair.First.Anchor == pair.Second.Anchor
             && pair.First.Members.Length == pair.Second.Members.Length
             && pair.First.Members.Zip(pair.Second.Members).All(m =>
-                m.First.EndpointId == m.Second.EndpointId && m.First.Clusters.SequenceEqual(m.Second.Clusters)));
+                m.First.EndpointId == m.Second.EndpointId && m.First.Clusters.SequenceEqual(m.Second.Clusters)
+                && (m.First.DeviceTypes ?? []).SequenceEqual(m.Second.DeviceTypes ?? [])));
 
     private void SyncStoredCompositions(StoredNode current)
     {
@@ -67,12 +68,7 @@ public sealed partial class MatterPlugin
             || !TryParseDeviceAddress(updatedSource, out _, out var endpointId))
             return [updatedSource];
 
-        var holders = all
-            .Where(c => c.Members.Any(m => m.EndpointId == endpointId && m.Clusters.Contains(clusterId)))
-            .Select(c => DeviceSourceId(nodeId, c.Anchor));
-        var showsItself = !MatterComposition.RetiredEndpoints(all).Contains(endpointId)
-            && !MatterComposition.ReadingsMovedElsewhere(all, endpointId).Contains(clusterId);
-        return (showsItself ? [updatedSource] : Enumerable.Empty<string>()).Concat(holders).Distinct().ToList();
+        return MatterComposition.DeviceShowing(all, endpointId, clusterId) is { } device ? [DeviceSourceId(nodeId, device)] : [];
     }
 
     private IReadOnlyList<string>? RetiredEndpointDevices(ulong nodeId, ushort endpointId)
@@ -95,11 +91,7 @@ public sealed partial class MatterPlugin
 
     private IReadOnlyDictionary<uint, string> OwnReadings(
         ulong nodeId, ushort endpointId, IReadOnlyDictionary<uint, string> snapshot) =>
-        _compositions.TryGetValue(nodeId, out var all)
-            ? MatterComposition.ReadingsMovedElsewhere(all, endpointId) is { Count: > 0 } moved
-                ? snapshot.Where(c => !moved.Contains(c.Key)).ToDictionary()
-                : snapshot
-            : snapshot;
+        _compositions.TryGetValue(nodeId, out var all) ? MatterComposition.OwnReadings(all, endpointId, snapshot) : snapshot;
 
     private IEnumerable<ComposedMember> MembersOf(ulong nodeId, StoredComposition? composition) =>
         (composition?.Members ?? []).Select(m =>
@@ -186,10 +178,13 @@ public sealed partial class MatterPlugin
             Func<IReadOnlyDictionary<uint, string>, TypedDiscoveredDevice> map = input => iv.DeviceTypes.Length > 0
                 ? MatterClusterMapper.Map(sourceId, "-", input, iv.DeviceTypes)
                 : MatterClusterMapper.Map(sourceId, "-", input, node.DeviceTypeId);
+            Func<IReadOnlyDictionary<uint, string>, TypedDiscoveredDevice> mapWithoutContext = input =>
+                MatterClusterMapper.Map(sourceId, "-", input, 0u);
             return new ComposableEndpoint(
                 iv.EndpointId,
                 map(clusters) is DiscoveredSensorDevice && !iv.ServerList.Any(MatterClusterClassification.IsManufacturerCluster),
-                clusters, readings, map, iv.DeviceTypes);
+                clusters, readings, map, mapWithoutContext, iv.DeviceTypes,
+                iv.ServerList.Length > 0 ? iv.ServerList.ToHashSet() : null);
         }).ToList();
         return MatterComposition.Decide(endpoints).Count > 0;
     }
@@ -204,7 +199,9 @@ public sealed partial class MatterPlugin
             endpoint.Attributes,
             readingClusters.ToDictionary(id => id, id => endpoint.Attributes.GetValueOrDefault(id, "{}")),
             input => MapEndpoint(endpoint.SourceId, endpoint.FriendlyName, input, endpoint.AllDeviceTypes, endpoint.DeviceTypeId),
-            endpoint.AllDeviceTypes.Count > 0 ? endpoint.AllDeviceTypes : [endpoint.DeviceTypeId]);
+            input => MapEndpoint(endpoint.SourceId, endpoint.FriendlyName, input, [], 0),
+            endpoint.AllDeviceTypes.Count > 0 ? endpoint.AllDeviceTypes : [endpoint.DeviceTypeId],
+            endpoint.AdvertisedSet);
 
     private static IReadOnlyList<uint> ReadingClustersOf(WalkedEndpoint endpoint) =>
         (endpoint.AdvertisedSet is { } advertised

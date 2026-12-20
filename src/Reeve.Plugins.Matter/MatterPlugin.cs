@@ -4645,8 +4645,11 @@ public sealed partial class MatterPlugin
         foreach (var target in targets)
             _stateAccumulator.Update(target, evt.ClusterId, evt.AttributeId, evt.ValueJson);
 
-        if (evt.EndpointId != RootEndpointId) await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false);
-        var shown = targets.SelectMany(target => DevicesShowing(evt.NodeId, target, evt.ClusterId)).Distinct().ToList();
+        var compositionKnown = evt.EndpointId == RootEndpointId
+            || await EnsureCompositionLoadedAsync(evt.NodeId, ct).ConfigureAwait(false);
+        var shown = compositionKnown
+            ? targets.SelectMany(target => DevicesShowing(evt.NodeId, target, evt.ClusterId)).Distinct().ToList()
+            : [];
         return new ClusterReportRouting(ClusterReportRoute.Devices, shown);
     }
 

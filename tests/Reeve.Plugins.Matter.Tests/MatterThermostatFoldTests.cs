@@ -343,7 +343,37 @@ public sealed class MatterThermostatFoldTests
 
         await h.DeliverSubscribeEventAsync(NodeId, 2, MatterClusterMapper.ClusterPowerSource, 12, "120");
 
-        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotContain(Source(2));
-        MatterPluginTestSeam.AccumulatorSnapshot(h.Plugin, Source(2)).Should().BeEmpty("the endpoint is no device any more");
+        h.Sink.TypedStates.Select(s => s.SourceId).Should().NotBeEmpty().And.OnlyContain(id => id == Source(1));
+        LastClimateState(h).BatteryLevel.Should().Be(60);
+    }
+
+    [Fact]
+    public async Task AHumidityAStoredAnchorHoldsFromAnEarlierRelease_NeverOutranksTheMembersReading()
+    {
+        var h = SplitShapedNode();
+        await Discover(h);
+        MatterPluginTestSeam.SeedAccumulatorCluster(h.Plugin, Source(1), Humidity, """{"0": 9000}""");
+        h.Sink.TypedStates.Clear();
+
+        await h.DeliverSubscribeEventAsync(NodeId, 1, Thermostat, 0, "2200");
+        LastClimateState(h).CurrentHumidity.Should().Be(35);
+
+        await h.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4150");
+        LastClimateState(h).CurrentHumidity.Should().Be(41.5);
+    }
+
+    [Fact]
+    public async Task AMemberReport_AfterARestartWithAnEmptyAnchor_ShowsTheMembersReadingOnTheClimateDevice()
+    {
+        var first = SplitShapedNode();
+        await Discover(first);
+
+        var sink = new CapturingDeviceEventSink();
+        var restarted = MatterStateHarness.RestartOver(first, sink);
+        await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4000");
+        await restarted.DeliverSubscribeEventAsync(NodeId, 2, Humidity, 0, "4200");
+
+        sink.TypedStates.Last(s => s.SourceId == Source(1)).State
+            .Should().BeOfType<SensorDevice>().Which.Humidity.Should().Be(42);
     }
 }

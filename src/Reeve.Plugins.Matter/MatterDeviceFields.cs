@@ -10,12 +10,6 @@ namespace Reeve.Plugins.Matter;
 
 internal static class MatterDeviceFields
 {
-    private static readonly HashSet<string> NotFields =
-    [
-        "SourceId", "FriendlyName", "SourceTopic", "Id", "Type", "Online", "LastUpdateUtc", "ReportedKeys",
-        "Replacements", "UnmappedProperties", "EqualityContract",
-    ];
-
     private static readonly HashSet<string> Battery = ["BatteryLevel", "BatteryLow"];
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> FieldProperties = new();
@@ -26,7 +20,7 @@ internal static class MatterDeviceFields
         var node = JsonSerializer.SerializeToNode(
             device with { UnmappedProperties = null, Replacements = null }, MatterPluginJson.Default.TypedDiscoveredDevice)!.AsObject();
         return node
-            .Where(p => p.Value is not null && p.Key != "deviceKind" && !NotFields.Contains(p.Key) && !Battery.Contains(p.Key))
+            .Where(p => p.Value is JsonObject && !Battery.Contains(p.Key))
             .Select(p => p.Key)
             .ToHashSet();
     }
@@ -55,7 +49,7 @@ internal static class MatterDeviceFields
     {
         var merged = (T)typeof(T).GetMethod("<Clone>$")!.Invoke(first, null)!;
         var properties = FieldProperties.GetOrAdd(
-            typeof(T), type => PropertiesOf<T>().Where(p => !NotFields.Contains(p.Name)).ToArray());
+            typeof(T), type => PropertiesOf<T>().Where(p => p.DeclaringType == typeof(T)).ToArray());
         foreach (var property in properties)
         {
             if (property.GetValue(merged) is null && property.GetValue(second) is { } value) property.SetValue(merged, value);

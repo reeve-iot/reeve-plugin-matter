@@ -25,7 +25,10 @@ public sealed class MatterCompositionTests
             c => c, c => c == Thermostat ? """{"0":2100}""" : c == BooleanState ? """{"0":true}""" : "{}");
         TypedDiscoveredDevice Map(IReadOnlyDictionary<uint, string> input) =>
             MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, id), "Node", input, [deviceType]);
-        return new ComposableEndpoint(id, Map(attributes) is DiscoveredSensorDevice, attributes, attributes, Map, [deviceType]);
+        TypedDiscoveredDevice MapWithoutContext(IReadOnlyDictionary<uint, string> input) =>
+            MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, id), "Node", input, 0u);
+        return new ComposableEndpoint(
+            id, Map(attributes) is DiscoveredSensorDevice, attributes, attributes, Map, MapWithoutContext, [deviceType]);
     }
 
     private static ComposableEndpoint Hot(ushort id, params uint[] extra) => Endpoint(id, ThermostatType, [Thermostat, .. extra]);
@@ -38,8 +41,7 @@ public sealed class MatterCompositionTests
     {
         var byId = group.ToDictionary(e => e.EndpointId);
         var composition = compositions.Single(c => c.Anchor == anchor);
-        var moved = MatterComposition.ReadingsMovedElsewhere(compositions, anchor);
-        var own = byId[anchor].Clusters.Where(c => !moved.Contains(c.Key)).ToDictionary();
+        var own = MatterComposition.OwnReadings(compositions, anchor, byId[anchor].Clusters);
         var members = composition.Members.Select(m =>
             new ComposedMember(m.EndpointId, m.Clusters.ToDictionary(c => c, c => byId[m.EndpointId].Clusters[c])));
         return (DiscoveredSensorDevice)MatterComposition.Project<TypedDiscoveredDevice>(
@@ -73,7 +75,8 @@ public sealed class MatterCompositionTests
         result[0].Members.Should().ContainSingle().Which.Clusters.Should().Equal(Humidity);
         result[1].Members.Should().BeEmpty("the sensor keeps the temperature of its own endpoint");
         MatterComposition.RetiredEndpoints(result).Should().BeEmpty("endpoint 2 still anchors the temperature");
-        MatterComposition.ReadingsMovedElsewhere(result, 2).Should().Equal(Humidity);
+        MatterComposition.DeviceOf(result, 2, Humidity).Should().Be(1);
+        MatterComposition.DeviceOf(result, 2, Temperature).Should().Be(2);
     }
 
     [Fact]
@@ -135,7 +138,8 @@ public sealed class MatterCompositionTests
         var result = MatterComposition.Decide(group);
 
         result.Single(c => c.Anchor == 1).Members.Should().ContainSingle().Which.Clusters.Should().Equal(Humidity);
-        MatterComposition.ReadingsMovedElsewhere(result, 2).Should().Equal(Humidity);
+        MatterComposition.DeviceOf(result, 2, Humidity).Should().Be(1);
+        MatterComposition.DeviceOf(result, 2, BooleanState).Should().Be(2);
         MatterComposition.RetiredEndpoints(result).Should().BeEmpty("the leak alarm stays on the leak endpoint's own device");
     }
 
@@ -167,11 +171,44 @@ public sealed class MatterCompositionTests
         };
         TypedDiscoveredDevice Map(IReadOnlyDictionary<uint, string> input) =>
             MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, 2), "Node", input, [TemperatureSensorType]);
-        var member = new ComposableEndpoint(2, true, attributes, attributes.Where(a => a.Key == Humidity).ToDictionary(), Map);
+        var member = new ComposableEndpoint(
+            2, true, attributes, attributes.Where(a => a.Key == Humidity).ToDictionary(), Map, Map);
 
         var result = MatterComposition.Decide([Probe(1, Temperature), member]);
 
         result.Should().ContainSingle().Which.Members.Single().Clusters.Should().Contain(MatterClusterMapper.ClusterPowerSource);
+    }
+
+    [Fact]
+    public void ABatteryAMemberDoesNotServe_IsNotTakenFromIt()
+    {
+        var attributes = new Dictionary<uint, string>
+        {
+            [Humidity] = "{}",
+            [MatterClusterMapper.ClusterPowerSource] = """{"12":180,"14":1}""",
+        };
+        TypedDiscoveredDevice Map(IReadOnlyDictionary<uint, string> input) =>
+            MatterClusterMapper.Map(MatterPlugin.DeviceSourceId(1, 2), "Node", input, [TemperatureSensorType]);
+        var member = new ComposableEndpoint(
+            2, true, attributes, attributes.Where(a => a.Key == Humidity).ToDictionary(), Map, Map,
+            Served: new HashSet<uint> { Humidity });
+
+        var result = MatterComposition.Decide([Probe(1, Temperature), member]);
+
+        result.Should().ContainSingle().Which.Members.Single().Clusters.Should().Equal(Humidity);
+    }
+
+    [Fact]
+    public void AReadingTheAssignmentGivesAMember_IsNeverTheAnchorsOwnReading()
+    {
+        var group = new[] { Hot(1), Probe(2, Humidity) };
+        var result = MatterComposition.Decide(group);
+        var held = new Dictionary<uint, string> { [Thermostat] = "{}", [Humidity] = "{}" };
+
+        MatterComposition.OwnReadings(result, 1, held).Keys.Should().Equal(Thermostat);
+        MatterComposition.DeviceShowing(result, 2, Humidity).Should().Be((ushort)1);
+        MatterComposition.DeviceShowing(result, 1, Humidity).Should().BeNull();
+        MatterComposition.DeviceShowing(result, 2, Temperature).Should().BeNull("the endpoint is retired and the reading is assigned to no device");
     }
 
     [Fact]
@@ -203,7 +240,8 @@ public sealed class MatterCompositionTests
 
         var composition = result.Should().ContainSingle().Subject;
         composition.Members.Should().ContainSingle().Which.EndpointId.Should().Be(2);
-        MatterComposition.ReadingsMovedElsewhere(result, 3).Should().BeEmpty("endpoint 3 keeps the readings the thermostat did not take");
+        MatterComposition.DeviceOf(result, 3, Humidity).Should().Be(3);
+        MatterComposition.DeviceOf(result, 3, Illuminance).Should().Be(3, "endpoint 3 keeps the readings the thermostat did not take");
     }
 
     [Fact]

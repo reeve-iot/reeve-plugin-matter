@@ -9,7 +9,9 @@ internal readonly record struct ComposableEndpoint(
     IReadOnlyDictionary<uint, string> Clusters,
     IReadOnlyDictionary<uint, string> Readings,
     Func<IReadOnlyDictionary<uint, string>, TypedDiscoveredDevice> Map,
-    IReadOnlyList<uint>? DeviceTypes = null);
+    Func<IReadOnlyDictionary<uint, string>, TypedDiscoveredDevice> MapWithoutContext,
+    IReadOnlyList<uint>? DeviceTypes = null,
+    IReadOnlySet<uint>? Served = null);
 
 internal readonly record struct ComposedMember(ushort EndpointId, IReadOnlyDictionary<uint, string> Clusters);
 
@@ -41,7 +43,8 @@ internal static class MatterComposition
         var anchors = sensors.Select(s => s.Anchor).ToHashSet();
         foreach (var endpoint in ordered.Where(e => e.IsMeasurement && !anchors.Contains(e.EndpointId)))
         {
-            if (!endpoint.Clusters.TryGetValue(MatterClusterMapper.ClusterPowerSource, out var battery)) continue;
+            if (!endpoint.Clusters.TryGetValue(MatterClusterMapper.ClusterPowerSource, out var battery)
+                || endpoint.Served is { } served && !served.Contains(MatterClusterMapper.ClusterPowerSource)) continue;
             devices.Any(device => device.TryTakeBattery(endpoint.EndpointId, battery));
         }
 
@@ -62,18 +65,43 @@ internal static class MatterComposition
     {
         var parts = members.Where(m => m.Clusters.Count > 0).OrderBy(m => m.EndpointId).ToList();
         var own = map(anchor, anchorClusters);
-        if (own is null || parts.Count == 0) return own;
+        if (parts.Count == 0) return own;
 
-        if (!isSensor(own))
+        if (own is not null && !isSensor(own))
         {
             var merged = new Dictionary<uint, string>(anchorClusters);
-            foreach (var (cluster, json) in parts.SelectMany(p => p.Clusters)) merged.TryAdd(cluster, json);
+            foreach (var (cluster, json) in parts.SelectMany(p => p.Clusters)) merged[cluster] = json;
             return map(anchor, merged);
         }
 
         return parts.Aggregate(own, (device, part) =>
-            map(part.EndpointId, part.Clusters) is { } contribution ? mergeSensors(device, contribution) ?? device : device);
+            map(part.EndpointId, part.Clusters) is not { } contribution ? device
+            : device is null ? contribution
+            : mergeSensors(device, contribution) ?? device);
     }
+
+    public static ushort DeviceOf(IEnumerable<StoredComposition> compositions, ushort endpointId, uint clusterId) =>
+        compositions.FirstOrDefault(c => c.Members.Any(m => m.EndpointId == endpointId && m.Clusters.Contains(clusterId)))?.Anchor
+        ?? endpointId;
+
+    public static bool IsOwnReading(IReadOnlyCollection<StoredComposition> compositions, ushort endpointId, uint clusterId) =>
+        DeviceOf(compositions, endpointId, clusterId) == endpointId
+        && !(compositions.FirstOrDefault(c => c.Anchor == endpointId)?.Members.Any(m => m.Clusters.Contains(clusterId)) ?? false);
+
+    public static ushort? DeviceShowing(IReadOnlyCollection<StoredComposition> compositions, ushort endpointId, uint clusterId)
+    {
+        var device = DeviceOf(compositions, endpointId, clusterId);
+        if (device != endpointId) return device;
+        return IsOwnReading(compositions, endpointId, clusterId) && !RetiredEndpoints(compositions).Contains(endpointId)
+            ? endpointId
+            : null;
+    }
+
+    public static IReadOnlyDictionary<uint, string> OwnReadings(
+        IReadOnlyCollection<StoredComposition> compositions, ushort endpointId, IReadOnlyDictionary<uint, string> snapshot) =>
+        compositions.Count == 0
+            ? snapshot
+            : snapshot.Where(c => IsOwnReading(compositions, endpointId, c.Key)).ToDictionary();
 
     public static IReadOnlySet<ushort> RetiredEndpoints(IEnumerable<StoredComposition> compositions)
     {
@@ -81,11 +109,6 @@ internal static class MatterComposition
         var anchors = all.Select(c => c.Anchor).ToHashSet();
         return all.SelectMany(c => c.Members.Select(m => m.EndpointId)).Where(id => !anchors.Contains(id)).ToHashSet();
     }
-
-    public static IReadOnlySet<uint> ReadingsMovedElsewhere(IEnumerable<StoredComposition> compositions, ushort endpointId) =>
-        compositions.Where(c => c.Anchor != endpointId)
-            .SelectMany(c => c.Members.Where(m => m.EndpointId == endpointId).SelectMany(m => m.Clusters))
-            .ToHashSet();
 
     public static IReadOnlyDictionary<ushort, ushort> BridgedNodeOwners(
         IReadOnlyDictionary<ushort, IReadOnlyList<ushort>> partsOfBridgedNodes) =>
@@ -162,7 +185,9 @@ internal static class MatterComposition
         private bool TryJoin(ComposableEndpoint candidate, uint cluster, string json)
         {
             if (_headClusters.ContainsKey(cluster) || _taken.Values.Any(t => t.ContainsKey(cluster))) return false;
-            if (candidate.Map(new Dictionary<uint, string> { [cluster] = json }) is not DiscoveredSensorDevice own) return false;
+            var lone = new Dictionary<uint, string> { [cluster] = json };
+            if (candidate.Map(lone) is not DiscoveredSensorDevice own) return false;
+            if (Shape(own, withUnmapped: true) != Shape(candidate.MapWithoutContext(lone), withUnmapped: true)) return false;
             var ownFields = MatterDeviceFields.Typed(own).Count;
             var before = Project(_taken, _headClusters)!;
             var after = Project(With(candidate.EndpointId, cluster, json), _headClusters)!;
