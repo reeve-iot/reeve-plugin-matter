@@ -20,6 +20,7 @@ import { buildBleProxyLinkStatusPayload } from './protocol/bleProxyLinkStatusPay
 import { MATTER_COMMAND_KINDS, MatterCommandKind, MatterDataKind } from './protocol/matterSessionFrames.js';
 import { ADAPTER_PROTOCOL } from './protocol/sessionProtocolRange.js';
 import { LongCommandDispatcher } from './session/LongCommandDispatcher.js';
+import { NodeCommandLanes } from './session/NodeCommandLanes.js';
 import { CapturingTransportFactory, chainInterceptors } from './session/MatterSessionTransport.js';
 import { MatterSessionOwner } from './session/MatterSessionOwner.js';
 import { createClusterInvokeHandler } from './session/handlers/clusterInvoke.js';
@@ -221,7 +222,9 @@ export function run(config: AdapterConfig, hooks: RunHooks = {}): RunHandle {
     timeoutMs: config.kvRequestTimeoutMs,
     log,
   });
-  transportFactory.setInboundInterceptor(chainInterceptors(kvRpc, new LongCommandDispatcher(owner, undefined, log)));
+  transportFactory.setInboundInterceptor(
+    chainInterceptors(kvRpc, new LongCommandDispatcher(owner, undefined, log), new NodeCommandLanes(owner, undefined, log)),
+  );
 
   let storageFatal: Error | undefined;
   let storageLastError: string | undefined;

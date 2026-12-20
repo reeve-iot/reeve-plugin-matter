@@ -176,11 +176,13 @@ class CapturingTransport implements WorkloadClientTransport, InterceptorReplyCha
 
   async close(code: number, reason: string): Promise<void> {
     this.closed = true;
+    this.interceptor?.()?.onTransportEnded?.('the transport was closed');
     await this.inner.close(code, reason);
   }
 
   async dispose(): Promise<void> {
     this.closed = true;
+    this.interceptor?.()?.onTransportEnded?.('the transport was disposed');
     await this.inner.dispose();
   }
 }

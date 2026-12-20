@@ -584,6 +584,8 @@ public sealed partial class MatterPlugin
         _instanceId = instanceId;
         _host = host;
         _logger = host.Logger;
+        _cameraSessions = new MatterCameraSessionRegistry(
+            signal => LogUnwatchedSignal(_logger, _instanceId, signal.PeerNodeId, signal.Command, signal.SessionId));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _typedCommands = new MatterTypedCommandSender(this, this, _timeProvider, _logger, instanceId);
         _frameRouter = new MatterAdapterFrameRouter(this);
