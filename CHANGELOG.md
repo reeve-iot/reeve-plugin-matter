@@ -6,6 +6,14 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Fixed
+
+- A camera's answer that reaches the plugin before the response to the offer is held until the response names its session,
+  instead of being dropped. A camera that answered within a few milliseconds never showed a live view.
+- The adapter runs ordinary commands on one queue per node, so a node that cannot be reached no longer holds up commands to
+  every other node for up to 90 seconds. A command that waited more than 10 seconds for its node is refused instead of
+  running after the plugin gave up on it.
+
 ## [2.3.1] - 2026-12-17
 
 ### Added

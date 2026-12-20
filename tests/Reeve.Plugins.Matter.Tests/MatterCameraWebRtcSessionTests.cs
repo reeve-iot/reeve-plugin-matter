@@ -346,6 +346,205 @@ public sealed class MatterCameraWebRtcSessionTests
         session.SessionId.Should().Be(RecordingSignalling.AllocatedSession);
     }
 
+    private static MatterCameraSignalEvent EarlyAnswer(int sessionId, string sdp = "v=0 from the camera") =>
+        new("answer", SessionId: sessionId, PeerNodeId: "7", Sdp: sdp);
+
+    [Fact]
+    public async Task An_answer_that_overtakes_the_offer_response_reaches_the_viewer()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling { HoldOffer = true };
+        var sink = new RecordingSink();
+        await using var session = new MatterCameraWebRtcSession(Target, sink, signalling, registry);
+
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        var routed = await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+        signalling.ReleaseOffer();
+        await offering;
+
+        routed.Should().Be(MatterCameraSignalRouting.Held);
+        sink.Raised.Should().ContainSingle().Which.Kind.Should().Be(CameraSignalKind.Answer);
+        sink.Raised[0].Sdp.Should().Be("v=0 from the camera");
+    }
+
+    [Fact]
+    public async Task An_early_answer_reaches_the_viewer_before_a_candidate_that_arrives_after_the_response()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling { HoldOffer = true };
+        var sink = new BlockingFirstSink();
+        await using var session = new MatterCameraWebRtcSession(Target, sink, signalling, registry);
+
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+        signalling.ReleaseOffer();
+        await sink.FirstReached;
+
+        var candidateRouting = registry.RouteAsync(new MatterCameraSignalEvent(
+            "iceCandidates",
+            SessionId: RecordingSignalling.AllocatedSession,
+            PeerNodeId: "7",
+            Candidates: [new MatterCameraIceCandidate(Candidate, "0", 0)]));
+        candidateRouting.IsCompleted.Should().BeFalse("the early answer is still being handed to the viewer");
+        sink.ReleaseFirst();
+        await offering;
+        await candidateRouting;
+
+        sink.Completed.Select(signal => signal.Kind).Should().Equal(CameraSignalKind.Answer, CameraSignalKind.Candidate);
+    }
+
+    [Fact]
+    public async Task An_early_signal_for_another_session_is_not_delivered_and_is_dropped_once_the_offer_resolves()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling { HoldOffer = true };
+        var sink = new RecordingSink();
+        await using var session = new MatterCameraWebRtcSession(Target, sink, signalling, registry);
+
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        var early = await registry.RouteAsync(EarlyAnswer(99));
+        signalling.ReleaseOffer();
+        await offering;
+        var late = await registry.RouteAsync(EarlyAnswer(99));
+
+        early.Should().Be(MatterCameraSignalRouting.Held);
+        sink.Raised.Should().BeEmpty();
+        late.Should().Be(MatterCameraSignalRouting.NoViewer);
+    }
+
+    [Fact]
+    public async Task A_refused_offer_discards_what_arrived_early()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling
+        {
+            HoldOffer = true,
+            OfferRefusal = "the camera refused the offer",
+        };
+        var sink = new RecordingSink();
+        await using var session = new MatterCameraWebRtcSession(Target, sink, signalling, registry);
+
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+        signalling.ReleaseOffer();
+        await offering;
+
+        sink.Raised.Should().ContainSingle().Which.Kind.Should().Be(CameraSignalKind.End);
+        var late = await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+        late.Should().Be(MatterCameraSignalRouting.NoViewer);
+    }
+
+    [Fact]
+    public async Task A_cancelled_offer_stops_holding_signals_for_its_node()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling { HoldOffer = true };
+        await using var session = new MatterCameraWebRtcSession(Target, new RecordingSink(), signalling, registry);
+        using var cut = new CancellationTokenSource();
+
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp), cut.Token).AsTask();
+        await cut.CancelAsync();
+        await offering.Invoking(t => t.WaitAsync(TimeSpan.FromSeconds(10)))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        var routed = await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+        signalling.ReleaseOffer();
+
+        routed.Should().Be(MatterCameraSignalRouting.NoViewer);
+    }
+
+    [Fact]
+    public async Task Two_viewers_offering_to_one_camera_each_receive_only_their_own_early_answer()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling { HoldOffer = true, Allocations = [41, 42] };
+        var firstSink = new RecordingSink();
+        var secondSink = new RecordingSink();
+        await using var first = new MatterCameraWebRtcSession(Target, firstSink, signalling, registry);
+        await using var second = new MatterCameraWebRtcSession(Target, secondSink, signalling, registry);
+
+        var firstOffering = first.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        var secondOffering = second.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        await registry.RouteAsync(EarlyAnswer(42, "for the second"));
+        await registry.RouteAsync(EarlyAnswer(41, "for the first"));
+        signalling.ReleaseOffer();
+        await Task.WhenAll(firstOffering, secondOffering);
+
+        firstSink.Raised.Should().ContainSingle().Which.Sdp.Should().Be("for the first");
+        secondSink.Raised.Should().ContainSingle().Which.Sdp.Should().Be("for the second");
+    }
+
+    [Fact]
+    public async Task With_no_offer_pending_a_signal_for_an_unknown_session_has_no_viewer()
+    {
+        var registry = new MatterCameraSessionRegistry();
+
+        var routed = await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+
+        routed.Should().Be(MatterCameraSignalRouting.NoViewer);
+    }
+
+    [Fact]
+    public async Task A_camera_cannot_make_the_registry_hold_more_than_a_bounded_number_of_signals()
+    {
+        var registry = new MatterCameraSessionRegistry();
+        var signalling = new RecordingSignalling { HoldOffer = true };
+        await using var session = new MatterCameraWebRtcSession(
+            Target, new RecordingSink(), signalling, registry);
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+
+        var outcomes = new List<MatterCameraSignalRouting>();
+        for (var i = 0; i < MatterCameraSessionRegistry.ParkedLimitPerNode + 1; i++)
+        {
+            outcomes.Add(await registry.RouteAsync(EarlyAnswer(99)));
+        }
+        signalling.ReleaseOffer();
+        await offering;
+
+        outcomes.Count(o => o == MatterCameraSignalRouting.Held).Should().Be(MatterCameraSessionRegistry.ParkedLimitPerNode);
+        outcomes[^1].Should().Be(MatterCameraSignalRouting.NoViewer);
+    }
+
+    [Fact]
+    public async Task A_refused_offers_early_answer_is_reported_as_discarded()
+    {
+        var discarded = new List<MatterCameraSignalEvent>();
+        var registry = new MatterCameraSessionRegistry(discarded.Add);
+        var signalling = new RecordingSignalling { HoldOffer = true, OfferRefusal = "the camera refused the offer" };
+        await using var session = new MatterCameraWebRtcSession(Target, new RecordingSink(), signalling, registry);
+
+        var offering = session.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: OfferSdp)).AsTask();
+        await registry.RouteAsync(EarlyAnswer(RecordingSignalling.AllocatedSession));
+        signalling.ReleaseOffer();
+        await offering;
+
+        discarded.Should().ContainSingle().Which.Command.Should().Be("answer");
+    }
+
+    private sealed class BlockingFirstSink : ICameraSignalSink
+    {
+        private readonly TaskCompletionSource _firstReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _firstReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public List<CameraSignal> Completed { get; } = [];
+
+        public Task FirstReached => _firstReached.Task;
+
+        public void ReleaseFirst() => _firstReleased.TrySetResult();
+
+        public async ValueTask RaiseAsync(CameraSignal signal, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                _firstReached.TrySetResult();
+                await _firstReleased.Task;
+            }
+
+            Completed.Add(signal);
+        }
+    }
+
     private sealed class RecordingSink : ICameraSignalSink
     {
         public List<CameraSignal> Raised { get; } = [];
@@ -386,13 +585,13 @@ public sealed class MatterCameraWebRtcSessionTests
             MatterCameraProvideOfferRequest request, CancellationToken ct)
         {
             Offers.Add(request);
+            var allocation = Allocations[Math.Min(Offers.Count, Allocations.Count) - 1];
             if (HoldOffer)
             {
                 await _held.Task;
             }
             return OfferRefusal is null
-                ? new MatterCameraProvideOfferResponse(
-                    request.CorrelationId, true, Allocations[Math.Min(Offers.Count, Allocations.Count) - 1])
+                ? new MatterCameraProvideOfferResponse(request.CorrelationId, true, allocation)
                 : new MatterCameraProvideOfferResponse(
                     request.CorrelationId, false, RefusedWithSession, OfferRefusal);
         }

@@ -40,9 +40,10 @@ The session client's receive loop awaits the command handler inline, so a slow c
 | `matter.node.forget` | `fabric` | the peer set and the fabric-composition report | a fabric reset, a decommission, another forget | the lane |
 | `matter.ota.check` | `ota` | the software-update manager | another check | the lane |
 | `matter.thread.read-shared-dataset`, `matter.thread.list-sharing-code-offers` | `threadSharing` | the mDNS offer cache and one ePSKc session to a hub | each other | the lane |
-| every other kind (cluster operations, commissioning-window open and revoke, camera, `ota.available` / `start` / `status` / `cancel`, `thread.get-dataset`, `thread.set-network`, vendor schema) | client loop | one node, or memory | each other, as the loop serves one at a time | the client's receive loop |
+| cluster operations, commissioning-window open and revoke, camera, `ota.available` / `start` / `status` / `cancel` that name a node | node lane (one per node id) | one node | commands to the same node, which run in arrival order | the lane; a command that waited more than 10 s is refused `busy`, and a lane holding 256 commands refuses new ones |
+| every other kind (`thread.get-dataset`, `thread.set-network`, vendor schema, a command naming no node) | client loop | memory | each other, as the loop serves one at a time | the client's receive loop |
 
-A slow cluster operation on an unreachable node still delays the ones behind it on the client's loop. The plugin walks the nodes it knows to be unreachable last and subscribes each node once per adapter session, which keeps the queue behind such a node short.
+A slow cluster operation on an unreachable node delays only the commands to that node; commands to other nodes run concurrently. The plugin walks the nodes it knows to be unreachable last and subscribes each node once per adapter session, which keeps the queue behind such a node short.
 
 #### Pairing and reset
 
@@ -131,7 +132,7 @@ Matter events carry a device-side `eventNumber` that re-subscribing replays. The
 
 ## Subscriptions, ICD check-ins and reachability
 
-- Subscribe is single-flight per scope and terms: a second caller joins the in-flight establish and can never reject or evict it. Commands reach the handler one at a time, so the join covers only overlapping calls; a subscribe that arrives after the first one established replaces it. Keeping to one subscribe per node per adapter session is the plugin's job. Live subscriptions are tracked so shutdown can close them.
+- Subscribe is single-flight per scope and terms: a second caller joins the in-flight establish and can never reject or evict it. Commands to one node reach the handler one at a time, so the join covers only overlapping calls; a subscribe that arrives after the first one established replaces it. Keeping to one subscribe per node per adapter session is the plugin's job. Live subscriptions are tracked so shutdown can close them.
 - The adapter's own subscription is a sustained matter.js subscription (`sustain: true`): the adapter keeps it alive across the loss of the peer instead of reporting the loss and waiting for the plugin to subscribe again. The contract, by case:
 
   | Case | What the adapter does | What the gateway and plugin see |

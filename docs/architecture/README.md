@@ -94,6 +94,7 @@ The plugin awaits an adapter command that the adapter bounds with its own deadli
 | Fabric reset | waits for a running pairing | 240 s (commission await + 30 s) | A pairing past the secure session cannot be stopped, so a reset must outwait it |
 | Queued pairing | answers `busy` after 20 s in its lane | 210 s | The plugin's await starts when it sends, the adapter's deadline when the command starts |
 | Firmware check | 120 s | 150 s | A slow ledger reads as the adapter's timeout |
+| Ordinary command waiting for its node | a command that waited more than 10 s in its node's lane is refused and does not start; a started command is not bounded | read 15 s / write 12 s / invoke 30 s | A command the plugin has already abandoned must not run later |
 | Camera offer | | 45 s | The ceiling on the direct path. A host-negotiated ingest is cut by the host's own budget first: 12 s by default, 14 s at most ([camera-media-plane.md](./camera-media-plane.md#budgets)) |
 | Cluster read / invoke / write | | 15 s / 30 s / 12 s | Writes are short so a lost write fails fast instead of hanging a page |
 | BLE proxy connect timeout | adapter request deadline 120 s | | The configured connect timeout is capped at 57.5 s, because one connect can spend it twice (hear the device again, then connect) |

@@ -11,7 +11,7 @@ public sealed partial class MatterPlugin : IMatterCameraSignalling, IMatterCamer
 {
     private static readonly TimeSpan SignalAwaitTimeout = TimeSpan.FromSeconds(10);
 
-    private readonly MatterCameraSessionRegistry _cameraSessions = new();
+    private readonly MatterCameraSessionRegistry _cameraSessions;
 
     private MatterCameraWebRtcSource? _cameraWebRtc;
 
@@ -132,6 +132,7 @@ public sealed partial class MatterPlugin : IMatterCameraSignalling, IMatterCamer
         switch (await _cameraSessions.RouteAsync(signal).ConfigureAwait(false))
         {
             case MatterCameraSignalRouting.Delivered:
+            case MatterCameraSignalRouting.Held:
                 return;
             case MatterCameraSignalRouting.AmbiguousCaller:
                 _logger.LogWarning(

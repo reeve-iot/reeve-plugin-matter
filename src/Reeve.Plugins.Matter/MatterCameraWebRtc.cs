@@ -26,6 +26,8 @@ public sealed class MatterCameraWebRtcSession(
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
+    private readonly SemaphoreSlim _inbound = new(1, 1);
+
     private const long NoSession = -1;
 
     private const string UserHangupReason = "userHangup";
@@ -75,6 +77,19 @@ public sealed class MatterCameraWebRtcSession(
     }
 
     public async Task ReceiveAsync(MatterCameraSignalEvent inbound, CancellationToken cancellationToken = default)
+    {
+        await _inbound.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await DeliverAsync(inbound, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inbound.Release();
+        }
+    }
+
+    private async Task DeliverAsync(MatterCameraSignalEvent inbound, CancellationToken cancellationToken)
     {
         if (_disposed || inbound.SessionId is not { } addressed || Volatile.Read(ref _session) != addressed)
         {
@@ -148,27 +163,66 @@ public sealed class MatterCameraWebRtcSession(
             IceServers: [],
             IceTransportPolicy: "all");
 
-        var invoke = signalling.ProvideOfferAsync(request, CancellationToken.None);
-
+        registry?.Expect(target.NodeId);
+        var expecting = true;
         MatterCameraProvideOfferResponse answer;
         try
         {
-            answer = await invoke.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var invoke = signalling.ProvideOfferAsync(request, CancellationToken.None);
+
+            try
+            {
+                answer = await invoke.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                ReleaseWhenAnswered(invoke);
+                throw;
+            }
+
+            if (answer.Success && answer.WebRtcSessionId is { } allocated)
+            {
+                expecting = false;
+                await AdoptAsync(allocated).ConfigureAwait(false);
+                return;
+            }
         }
-        catch (OperationCanceledException)
+        finally
         {
-            ReleaseWhenAnswered(invoke);
-            throw;
+            if (expecting)
+            {
+                registry?.Withdraw(target.NodeId);
+            }
         }
 
-        if (answer.Success && answer.WebRtcSessionId is { } allocated)
+        await RefuseAsync(answer, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task AdoptAsync(int allocated)
+    {
+        await _inbound.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
         {
             Interlocked.Exchange(ref _ended, NoSession);
             Volatile.Write(ref _session, allocated);
-            registry?.Track(target.NodeId, allocated, this);
-            return;
-        }
+            if (registry is null)
+            {
+                return;
+            }
 
+            foreach (var early in registry.Adopt(target.NodeId, allocated, this))
+            {
+                await DeliverAsync(early, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _inbound.Release();
+        }
+    }
+
+    private async Task RefuseAsync(MatterCameraProvideOfferResponse answer, CancellationToken cancellationToken)
+    {
         await sink.RaiseAsync(
             new CameraSignal(
                 CameraSignalKind.End,
