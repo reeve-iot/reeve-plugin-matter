@@ -4650,6 +4650,34 @@ public sealed partial class MatterPlugin
         return new ClusterReportRouting(ClusterReportRoute.Devices, shown);
     }
 
+    private static bool? ParseReachable(string? valueJson)
+    {
+        if (string.IsNullOrWhiteSpace(valueJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(valueJson);
+            return doc.RootElement.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task EmitReachableAsync(IEnumerable<string> targets, bool reachable, CancellationToken ct)
+    {
+        foreach (var target in targets)
+        {
+            LogBridgedReachableChanged(_logger, _instanceId, target, reachable);
+            await _host.DeviceEvents.DeviceAvailabilityChangedAsync(target, reachable, ct);
+        }
+    }
+
     private async Task RunClusterReportEffectsAsync(
         MatterClusterSubscribeEvent evt, ClusterReportRouting routing, CancellationToken ct)
     {
@@ -4657,26 +4685,8 @@ public sealed partial class MatterPlugin
         switch (routing.Route)
         {
             case ClusterReportRoute.Availability:
-                bool? reachable = null;
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(evt.ValueJson))
-                    {
-                        using var doc = JsonDocument.Parse(evt.ValueJson);
-                        if (doc.RootElement.ValueKind == JsonValueKind.True) reachable = true;
-                        else if (doc.RootElement.ValueKind == JsonValueKind.False) reachable = false;
-                    }
-                }
-                catch (JsonException) { }
-
-                if (reachable.HasValue)
-                {
-                    foreach (var availabilityTarget in RetiredEndpointDevices(evt.NodeId, evt.EndpointId) ?? [deviceSourceId])
-                    {
-                        LogBridgedReachableChanged(_logger, _instanceId, availabilityTarget, reachable.Value);
-                        await _host.DeviceEvents.DeviceAvailabilityChangedAsync(availabilityTarget, reachable.Value, ct);
-                    }
-                }
+                if (ParseReachable(evt.ValueJson) is { } reachable)
+                    await EmitReachableAsync(RetiredEndpointDevices(evt.NodeId, evt.EndpointId) ?? [deviceSourceId], reachable, ct);
                 return;
 
             case ClusterReportRoute.PartsList:

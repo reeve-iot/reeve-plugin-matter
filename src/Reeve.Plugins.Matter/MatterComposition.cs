@@ -45,7 +45,7 @@ internal static class MatterComposition
         {
             if (!endpoint.Clusters.TryGetValue(MatterClusterMapper.ClusterPowerSource, out var battery)
                 || endpoint.Served is { } served && !served.Contains(MatterClusterMapper.ClusterPowerSource)) continue;
-            devices.Any(device => device.TryTakeBattery(endpoint.EndpointId, battery));
+            _ = devices.Any(device => device.TryTakeBattery(endpoint.EndpointId, battery));
         }
 
         var members = devices.SelectMany(d => d.Members.Select(m => m.Key)).ToHashSet();
@@ -118,13 +118,13 @@ internal static class MatterComposition
             .Where(claims => claims.Count() == 1)
             .ToDictionary(claims => claims.Key, claims => claims.Single().Owner);
 
-    private static string Shape(TypedDiscoveredDevice device, bool withUnmapped) =>
-        JsonSerializer.Serialize(
-            device with { UnmappedProperties = withUnmapped ? device.UnmappedProperties : null, Replacements = null },
-            MatterPluginJson.Default.TypedDiscoveredDevice);
-
     private sealed class ComposedDevice
     {
+        private static string Shape(TypedDiscoveredDevice device, bool withUnmapped) =>
+            JsonSerializer.Serialize(
+                device with { UnmappedProperties = withUnmapped ? device.UnmappedProperties : null, Replacements = null },
+                MatterPluginJson.Default.TypedDiscoveredDevice);
+
         private readonly ComposableEndpoint _head;
         private readonly IReadOnlyDictionary<ushort, ComposableEndpoint> _endpoints;
         private readonly Dictionary<uint, string> _headClusters;
@@ -175,8 +175,8 @@ internal static class MatterComposition
         {
             if (!_taken.TryGetValue(endpointId, out var contribution) || contribution.ContainsKey(MatterClusterMapper.ClusterPowerSource))
                 return false;
-            var before = Project(_taken, _headClusters)!;
-            var after = Project(With(endpointId, MatterClusterMapper.ClusterPowerSource, json), _headClusters)!;
+            var before = ProjectTaken(_taken, _headClusters)!;
+            var after = ProjectTaken(With(endpointId, MatterClusterMapper.ClusterPowerSource, json), _headClusters)!;
             if (after.GetType() != before.GetType() || Shape(after, IsSensor) == Shape(before, IsSensor)) return false;
             contribution[MatterClusterMapper.ClusterPowerSource] = json;
             return true;
@@ -189,8 +189,8 @@ internal static class MatterComposition
             if (candidate.Map(lone) is not DiscoveredSensorDevice own) return false;
             if (Shape(own, withUnmapped: true) != Shape(candidate.MapWithoutContext(lone), withUnmapped: true)) return false;
             var ownFields = MatterDeviceFields.Typed(own).Count;
-            var before = Project(_taken, _headClusters)!;
-            var after = Project(With(candidate.EndpointId, cluster, json), _headClusters)!;
+            var before = ProjectTaken(_taken, _headClusters)!;
+            var after = ProjectTaken(With(candidate.EndpointId, cluster, json), _headClusters)!;
             if (ownFields == 0 || after.GetType() != before.GetType()) return false;
             if (MatterDeviceFields.Typed(after).Except(MatterDeviceFields.Typed(before)).Count() != ownFields) return false;
             Take(candidate.EndpointId, cluster, json);
@@ -207,7 +207,7 @@ internal static class MatterComposition
                 : MatterDeviceFields.Taken(candidate.Map(contribution));
             var added = MatterDeviceFields.Taken(after).Except(already).ToList();
             if (added.Count == 0) return false;
-            var others = MatterDeviceFields.Taken(Project(_taken.Where(t => t.Key != candidate.EndpointId), _headClusters));
+            var others = MatterDeviceFields.Taken(ProjectTaken(_taken.Where(t => t.Key != candidate.EndpointId), _headClusters));
             if (added.Any(others.Contains)) return false;
             Take(candidate.EndpointId, cluster, json);
             return true;
@@ -223,7 +223,7 @@ internal static class MatterComposition
             _taken.Where(t => t.Key != endpointId)
                 .Append(new(endpointId, new Dictionary<uint, string>(_taken.GetValueOrDefault(endpointId) ?? []) { [cluster] = json }));
 
-        private TypedDiscoveredDevice? Project(
+        private TypedDiscoveredDevice? ProjectTaken(
             IEnumerable<KeyValuePair<ushort, Dictionary<uint, string>>> taken, Dictionary<uint, string> headClusters) =>
             MatterComposition.Project<TypedDiscoveredDevice>(
                 (endpoint, clusters) => _endpoints[endpoint].Map(clusters),
