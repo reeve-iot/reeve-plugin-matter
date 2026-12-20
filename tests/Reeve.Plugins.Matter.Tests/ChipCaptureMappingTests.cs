@@ -20,7 +20,7 @@ public sealed class ChipCaptureMappingTests
     private static readonly IReadOnlyDictionary<string, (ushort Endpoint, DeviceType Type)[]> Expected =
         new Dictionary<string, (ushort, DeviceType)[]>
     {
-        ["all-devices-app/air-purifier"] = [(1, DeviceType.Fan)],
+        ["all-devices-app/air-purifier"] = [(1, DeviceType.AirPurifier)],
         ["all-devices-app/air-quality-sensor"] = [(2, DeviceType.Sensor)],
         ["all-devices-app/air-quality-sensor-full"] = [(3, DeviceType.Sensor)],
         ["all-devices-app/ambient-context-sensor"] = [],
@@ -81,7 +81,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/water-valve"] = [(59, DeviceType.Valve)],
         ["all-devices-app/window-covering"] = [(60, DeviceType.Cover)],
         ["all-devices-app/bridged-on-off-light"] = [(63, DeviceType.Light)],
-        ["chip-air-purifier-app/air-purifier"] = [(1, DeviceType.Fan), (2, DeviceType.Sensor), (5, DeviceType.Climate)],
+        ["chip-air-purifier-app/air-purifier"] = [(1, DeviceType.AirPurifier), (2, DeviceType.Sensor), (5, DeviceType.Climate)],
         ["chip-camera-app/camera"] = [(1, DeviceType.Camera)],
         ["chip-electrical-protection-app/electrical-protection"] = [(2, DeviceType.Switch)],
         ["chip-energy-gateway-app/energy-gateway"] = [],
@@ -120,6 +120,8 @@ public sealed class ChipCaptureMappingTests
         new(DeviceType.Cover, d => Cover(d).TiltPercent is null ? [] : [N("cover.tiltPercent", 30)]),
         new(DeviceType.Fan, d => [B("fan.isOn", true), T("fan.fanMode", "low")]),
         new(DeviceType.Fan, d => ((DiscoveredFanDevice)d).SpeedPercent is null ? [] : [N("fan.percent", 40)]),
+        new(DeviceType.AirPurifier, d => [B("airpurifier.isOn", true), B("airpurifier.isOn", false)]),
+        new(DeviceType.AirPurifier, d => ((DiscoveredAirPurifierDevice)d).Command?.AllowedValues.Select(token => T("airpurifier.command", token)) ?? []),
         new(DeviceType.Lock, d => [T("lock.lockState", "locked"), T("lock.lockState", "unlocked")]),
         new(DeviceType.Valve, d => [B("valve.isOpen", true), B("valve.isOpen", false)]),
         new(DeviceType.Valve, d => ((DiscoveredValveDevice)d).Position is null ? [] : [N("valve.position", 50)]),
@@ -231,15 +233,34 @@ public sealed class ChipCaptureMappingTests
     }
 
     [Fact]
-    public async Task The_recorded_air_purifier_gives_its_humidity_to_the_thermostat_and_its_temperature_to_the_air_quality_sensor()
+    public async Task The_recorded_air_purifier_holds_the_readings_of_its_sensor_endpoints_and_leaves_the_thermostat_its_own()
     {
         var harness = await DiscoveredAsync(new ChipCapture("chip-air-purifier-app", "air-purifier"));
 
+        var purifier = harness.Sink.Discovered.OfType<DiscoveredAirPurifierDevice>().Should().ContainSingle().Subject;
+        purifier.Temperature.Should().NotBeNull();
+        purifier.Humidity.Should().NotBeNull();
+        purifier.Pm25.Should().NotBeNull();
+        purifier.AirQuality.Should().NotBeNull();
+        purifier.Replacements!.Select(r => r.OldSourceId).Should().Contain($"{NodeId}:3").And.Contain($"{NodeId}:4");
         harness.Sink.Discovered.OfType<DiscoveredClimateDevice>().Should().ContainSingle()
-            .Which.CurrentHumidity.Should().NotBeNull();
-        var sensor = harness.Sink.Discovered.OfType<DiscoveredSensorDevice>().Should().ContainSingle().Subject;
-        sensor.Temperature.Should().NotBeNull();
-        sensor.Replacements!.Select(r => r.OldSourceId).Should().Equal($"{NodeId}:3");
+            .Which.CurrentHumidity.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_recorded_air_purifier_resets_each_filter_on_its_own_cluster()
+    {
+        var harness = await DiscoveredAsync(new ChipCapture("chip-air-purifier-app", "air-purifier"));
+        var purifier = harness.Sink.Discovered.OfType<DiscoveredAirPurifierDevice>().Should().ContainSingle().Subject;
+        purifier.Command!.AllowedValues.Should().Equal("reset_hepa_filter", "reset_carbon_filter");
+
+        await harness.Plugin.SendDeviceCommandAsync(
+            purifier.SourceId, new DeviceCommand(DeviceType.AirPurifier, [T("airpurifier.command", "reset_carbon_filter")]),
+            CancellationToken.None);
+
+        var reset = harness.Adapter.InvokeRequests.Should().ContainSingle().Which;
+        (reset.EndpointId, reset.ClusterId, reset.CommandId)
+            .Should().Be(((ushort)1, MatterClusterMapper.ClusterActivatedCarbonFilterMonitoring, 0x00u));
     }
 
     [Fact]
@@ -335,6 +356,7 @@ public sealed class ChipCaptureMappingTests
         DiscoveredCoverDevice => DeviceType.Cover,
         DiscoveredLockDevice => DeviceType.Lock,
         DiscoveredFanDevice => DeviceType.Fan,
+        DiscoveredAirPurifierDevice => DeviceType.AirPurifier,
         DiscoveredValveDevice => DeviceType.Valve,
         DiscoveredSmokeCoDetectorDevice => DeviceType.SmokeCoDetector,
         DiscoveredVacuumDevice => DeviceType.Vacuum,

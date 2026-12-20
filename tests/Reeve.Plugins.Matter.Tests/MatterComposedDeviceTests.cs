@@ -373,4 +373,170 @@ public sealed class MatterComposedDeviceTests
         h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<ClimateDevice>()
             .Which.CurrentHumidity.Should().BeNull();
     }
+
+    [Fact]
+    public async Task ANodeWhoseStoredCompositionCarriesNoBuild_IsWalkedOnceByTheNextReconnect_AndMovesItsReadings()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3);
+        TypedEndpoint(h, 1, MatterClusterMapper.DeviceTypeAirPurifier,
+            (MatterClusterMapper.ClusterFanControl, """{"0": 1}"""));
+        Sensor(h, 2, (Temperature, """{"0": 2050}"""));
+        Sensor(h, 3, (Humidity, """{"0": 4000}"""));
+        await Discover(h);
+        var composed = (await Stored(h)).Compositions.Should().ContainSingle().Subject;
+        composed.Anchor.Should().Be(1);
+
+        var older = new[]
+        {
+            new StoredComposition(2, [new StoredComposedMember(3, [Humidity], [770u])]),
+        };
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { Compositions = older, CompositionBuild = null });
+        h.Sink.Discovered.Clear();
+        h.Sink.TypedStates.Clear();
+
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        (await Stored(h)).Compositions!.Select(c => c.Anchor).Should().Equal((ushort)1);
+        var purifier = h.Sink.Discovered.OfType<DiscoveredAirPurifierDevice>().Last(d => d.SourceId == Source(1));
+        purifier.Temperature.Should().NotBeNull();
+        purifier.Humidity.Should().NotBeNull();
+        purifier.Replacements!.Select(r => r.OldSourceId).Should().BeEquivalentTo(Source(2), Source(3));
+        h.Sink.Removed.Should().BeEmpty();
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+
+        h.Adapter.ReadRequests.Clear();
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        DescriptorReads(h).Should().Be(0, "the composition was decided by the build that runs now");
+    }
+
+    private static int DescriptorReads(MatterStateHarness h) =>
+        h.Adapter.ReadRequests.Count(r => r.ClusterId == Descriptor);
+
+    [Fact]
+    public async Task ANodeWithRetiredMembers_IsNotWalkedAgainByReconnectsOfTheSameBuild()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        h.Adapter.ReadRequests.Clear();
+
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        DescriptorReads(h).Should().Be(0);
+        (await Stored(h)).Compositions.Should().ContainSingle().Which.Members.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ANodeWhoseStoredCompositionWasDecidedByAnotherBuild_IsWalkedOnce()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { CompositionBuild = "an-older-build" });
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        h.Adapter.ReadRequests.Clear();
+
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        var first = DescriptorReads(h);
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+
+        first.Should().BeGreaterThan(0);
+        DescriptorReads(h).Should().Be(first);
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+    }
+
+    private static async Task<(int First, int Second)> ReconnectTwice(MatterStateHarness h)
+    {
+        var epoch = MatterPluginTestSeam.SessionEpoch(h.Plugin);
+        h.Adapter.ReadRequests.Clear();
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        var first = DescriptorReads(h);
+        h.Adapter.ReadRequests.Clear();
+        await MatterPluginTestSeam.RunSessionEstablishedReEmit(h.Plugin, epoch, CancellationToken.None);
+        return (first, DescriptorReads(h));
+    }
+
+    [Fact]
+    public async Task ALegacyFoldRecord_IsWalkedOnceByTheNextReconnect_AndStampedByIt()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        ThermostatEndpoint(h, 1);
+        Sensor(h, 2, (Humidity, """{"0": 3500}"""));
+        await Discover(h);
+        var key = MatterFabricStore.NodeKeyFor(h.InstanceId, NodeId);
+        var record = JsonNode.Parse(await h.Storage.GetBytesAsync(key))!.AsObject();
+        record.Remove("compositions");
+        record.Remove("compositionBuild");
+        record["measurementFold"] = new JsonObject { ["anchor"] = 1, ["members"] = new JsonArray(2), ["humidityEndpoint"] = 2 };
+        await h.Storage.PutBytesAsync(key, Encoding.UTF8.GetBytes(record.ToJsonString()), options: null);
+        h.Plugin.FabricStore.ClearNodeCache();
+
+        var (first, second) = await ReconnectTwice(h);
+
+        first.Should().BeGreaterThan(0);
+        second.Should().Be(0);
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+    }
+
+    [Fact]
+    public async Task ABridgedNodeWhoseStoredCompositionWasDecidedByAnotherBuild_IsWalkedOnce()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3, 4);
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, $$"""{"0":[{"0":14,"1":1}],"1":[{{Descriptor}}],"3":[2,3,4]}""");
+        h.Adapter.SetClusterForEndpoint(2, Descriptor, $$"""{"0":[{"0":19,"1":1}],"1":[{{Descriptor}},57],"3":[3,4]}""");
+        h.Adapter.SetClusterForEndpoint(2, MatterClusterMapper.ClusterBridgedDeviceBasicInformation,
+            """{"3":"Probe","5":"Probe","17":true}""");
+        Sensor(h, 3, (Temperature, """{"0": 2050}"""));
+        Sensor(h, 4, (Humidity, """{"0": 4000}"""));
+        await Discover(h);
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { CompositionBuild = null });
+
+        var (first, second) = await ReconnectTwice(h);
+
+        first.Should().BeGreaterThan(0);
+        second.Should().Be(0);
+        (await Stored(h)).CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+    }
+
+    [Fact]
+    public async Task APartialWalk_LeavesTheStampOfAStoredCompositionAlone()
+    {
+        var h = SeveralSensorEndpoints();
+        await Discover(h);
+        await h.Plugin.FabricStore.UpdateNodeAsync(NodeId, n => n with { CompositionBuild = "an-older-build" });
+        foreach (var cluster in new[] { Descriptor, Illuminance }) h.Adapter.RemoveClusterForEndpoint(3, cluster);
+
+        await Discover(h);
+
+        (await Stored(h)).CompositionBuild.Should().Be("an-older-build");
+    }
+
+    [Fact]
+    public async Task APartialWalk_StampsAFirstCompositionThatKeptNothingOlder()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2, 3, 4, 5, 6, 7);
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, $$"""{"0":[{"0":14,"1":1}],"1":[{{Descriptor}}],"3":[2,3,4,5,6,7]}""");
+        foreach (var (node, children) in new[] { ((ushort)2, new ushort[] { 3, 4 }), ((ushort)5, new ushort[] { 6, 7 }) })
+        {
+            h.Adapter.SetClusterForEndpoint(node, Descriptor,
+                $$"""{"0":[{"0":19,"1":1}],"1":[{{Descriptor}},57],"3":[{{string.Join(",", children)}}]}""");
+            h.Adapter.SetClusterForEndpoint(node, MatterClusterMapper.ClusterBridgedDeviceBasicInformation,
+                $$"""{"3":"Probe {{node}}","5":"Probe {{node}}","17":true}""");
+            Sensor(h, children[0], (Temperature, """{"0": 2050}"""));
+            Sensor(h, children[1], (Humidity, """{"0": 4000}"""));
+        }
+        h.Adapter.RemoveClusterForEndpoint(7, Humidity);
+
+        await Discover(h);
+
+        var stored = await Stored(h);
+        stored.Compositions.Should().NotBeNull();
+        stored.CompositionBuild.Should().Be(MatterPlugin.RunningBuild);
+    }
 }

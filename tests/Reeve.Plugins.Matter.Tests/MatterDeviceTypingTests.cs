@@ -323,7 +323,7 @@ public sealed class MatterDeviceTypingTests
         { "air purifier with a PM2.5 sensor", [0x002Du],
             [(MatterClusterMapper.ClusterFanControl, """{"0": 1}"""),
              (MatterClusterMapper.ClusterPm25Concentration, """{"0": 12, "8": 4}""")],
-            "FanDevice" },
+            "AirPurifierDevice" },
     };
 
     [Theory]
