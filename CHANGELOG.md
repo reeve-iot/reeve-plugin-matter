@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-21
+
 This release needs a host with SDK 1.12.0 or a later 1.x.
 
 ### Added
