@@ -282,7 +282,7 @@ On a multi-endpoint node the application clusters live on endpoint 1 and up, and
 
 ### Outlet
 
-An endpoint with the OnOffPlugInUnit or DimmablePlugInUnit device type is an Outlet device with one channel, numbered 1. The level of a dimmable plug is not shown.
+An endpoint with the OnOffPlugInUnit or DimmablePlugInUnit device type is an Outlet device with one channel, numbered 1. A DimmablePlugInUnit whose endpoint serves LevelControl gives the channel a `brightness` member: `CurrentLevel` as a percentage like a light (0 to 254 is 0 to 100), with `MinLevel` and `MaxLevel` as the member's range. Writing `outlet.channels[n].brightness` sets the level; 0 switches the plug off, and a value above 100, below 0 or outside the range the device serves is refused. A plug of another type, or without LevelControl, has no brightness member and refuses a write to it.
 
 Power comes from ElectricalPowerMeasurement on the same endpoint when the cluster is served. Voltage and current are declared only when the cluster serves `Voltage` and `ActiveCurrent`; the Sensor mapping follows the same rule. Energy comes from ElectricalEnergyMeasurement on the same endpoint and only when `CumulativeEnergyImported` is served. A plug that serves neither has no power members. A separate Electrical Sensor endpoint (`0x0510`) of the same node joins the Outlet by the rule in "Measurement endpoints of one physical device", so its readings show on the plug and its own device is retired.
 

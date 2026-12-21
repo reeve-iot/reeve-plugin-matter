@@ -120,8 +120,11 @@ public static class MatterCommandTranslator
                 TranslateLight(command, writes);
                 break;
             case DeviceType.Switch:
+                TranslateChannels(command, writes);
+                break;
             case DeviceType.Outlet:
                 TranslateChannels(command, writes);
+                TranslateOutletBrightness(command, writes, deviceSnapshot, deviceTypeId);
                 break;
             case DeviceType.Lock:
                 TranslateLock(command, writes, deviceSnapshot);
@@ -493,6 +496,23 @@ public static class MatterCommandTranslator
                 writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentX, Int(x)));
                 writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentY, Int(y)));
             }
+        }
+    }
+
+    private static void TranslateOutletBrightness(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot, uint deviceTypeId)
+    {
+        foreach (var value in command.Values)
+        {
+            if (value.Kind != CapabilityKind.Number || value.NumberValue is not { } percent
+                || !CanonicalPropertyKey.TryParseMember(value.Key, out _, out var channel, out var member)
+                || !member.Key.EndsWith("." + MatterOutletBrightness.Member, StringComparison.Ordinal))
+                continue;
+
+            if (channel is not (0 or 1))
+                throw new MatterCommandNotTranslatableException(
+                    $"'{value.Key}' addresses channel {channel}, which this single endpoint does not have; nothing was sent.");
+            writes.AddRange(MatterOutletBrightness.Write(deviceTypeId, snapshot, percent));
         }
     }
 

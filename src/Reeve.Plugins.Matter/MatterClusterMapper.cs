@@ -1112,7 +1112,7 @@ public static class MatterClusterMapper
             return MapAsSwitch(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
         if (deviceClass == DeviceClass.Outlet)
-            return MapAsOutlet(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+            return MapAsOutlet(sourceId, friendlyName, clusterAttributeJsonByClusterId, deviceTypeId);
 
         if (deviceClass == DeviceClass.Camera)
             return MapAsCamera(sourceId, friendlyName, clusterAttributeJsonByClusterId);
@@ -1180,14 +1180,20 @@ public static class MatterClusterMapper
     private static TypedDiscoveredDevice MapAsOutlet(
         string sourceId,
         string friendlyName,
-        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        uint deviceTypeId)
     {
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
         var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
         if (!clusterIds.Contains(ClusterOnOff))
             return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
 
-        var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true);
+        var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true)
+        {
+            Members = MatterOutletBrightness.Declare(deviceTypeId, clusterAttributeJsonByClusterId) is { } brightness
+                ? [brightness]
+                : null,
+        };
         if (clusterIds.Contains(ClusterPowerSource))
             AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
 

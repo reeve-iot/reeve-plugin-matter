@@ -75,17 +75,97 @@ public sealed class MatterOutletTests
         state.Power.Should().BeNull();
     }
 
+    private const string LevelJson = """{"0":127,"2":1,"3":254,"65531":[0]}""";
+
+    private static DeviceCommand Brightness(int channel, double percent) =>
+        new(DeviceType.Outlet, [DeviceCommandValue.Number(CanonicalPropertyKey.Format("outlet", channel, "brightness"), percent)]);
+
     [Fact]
-    public void A_dimmable_plug_is_an_outlet_that_only_switches_and_keeps_its_level_out()
+    public void A_dimmable_plug_declares_a_brightness_member_with_the_range_of_its_level_control()
     {
-        var clusters = Plug((Level, """{"0":127,"65531":[0]}"""));
+        var clusters = Plug((Level, """{"0":127,"2":26,"3":228}"""));
 
-        var device = Discover(clusters, DimmablePlugType);
-        var state = State(clusters, DimmablePlugType);
+        var channel = Discover(clusters, DimmablePlugType).Channels.Should().ContainSingle().Subject;
 
-        device.Channels.Should().ContainSingle().Which.IsControllable.Should().BeTrue();
-        device.UnmappedProperties.Should().BeNullOrEmpty();
-        state.Channels.Should().ContainSingle();
+        var member = channel.Members.Should().ContainSingle().Subject;
+        (member.Member, member.IsControllable, member.MinValue, member.MaxValue).Should().Be(("brightness", true, 10d, 90d));
+        channel.ToChannelDeclaration().Members!.Select(m => m.Member).Should().Equal("isOn", "brightness");
+        State(clusters, DimmablePlugType).Channels.Single().Brightness.Should().Be(50);
+    }
+
+    [Fact]
+    public void A_plug_without_the_dimmable_type_or_without_level_control_declares_no_brightness()
+    {
+        Discover(Plug((Level, LevelJson)), PlugType).Channels.Single().Members.Should().BeNull();
+        Discover(Plug(), DimmablePlugType).Channels.Single().Members.Should().BeNull();
+        State(Plug((Level, LevelJson)), PlugType).Channels.Single().Brightness.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_brightness_write_converts_percent_to_a_level_and_zero_switches_off()
+    {
+        var clusters = Plug((Level, LevelJson));
+
+        MatterCommandTranslator.Translate(Brightness(1, 50), clusters, deviceTypeId: DimmablePlugType)
+            .Should().ContainSingle().Which.Should().Match<MatterCommandTranslator.ClusterWrite>(
+                write => write.ClusterId == Level && write.ValueJson == "127");
+        MatterCommandTranslator.Translate(Brightness(1, 0), clusters, deviceTypeId: DimmablePlugType)
+            .Should().ContainSingle().Which.ClusterId.Should().Be(OnOff);
+    }
+
+    [Theory]
+    [InlineData(101)]
+    [InlineData(-1)]
+    public void A_brightness_outside_the_percent_range_is_refused(double percent)
+    {
+        var act = () => MatterCommandTranslator.Translate(
+            Brightness(1, percent), Plug((Level, LevelJson)), deviceTypeId: DimmablePlugType);
+
+        act.Should().Throw<MatterCommandNotTranslatableException>();
+    }
+
+    [Fact]
+    public void A_brightness_outside_the_range_the_device_serves_is_refused()
+    {
+        var clusters = Plug((Level, """{"0":127,"2":26,"3":228}"""));
+
+        var act = () => MatterCommandTranslator.Translate(Brightness(1, 95), clusters, deviceTypeId: DimmablePlugType);
+
+        act.Should().Throw<MatterCommandNotTranslatableException>();
+    }
+
+    [Fact]
+    public void A_brightness_write_to_a_plug_without_the_member_or_to_another_channel_is_refused()
+    {
+        var plain = () => MatterCommandTranslator.Translate(Brightness(1, 50), Plug(), deviceTypeId: PlugType);
+        var other = () => MatterCommandTranslator.Translate(
+            Brightness(2, 50), Plug((Level, LevelJson)), deviceTypeId: DimmablePlugType);
+
+        plain.Should().Throw<MatterCommandNotTranslatableException>();
+        other.Should().Throw<MatterCommandNotTranslatableException>();
+    }
+
+    [Fact]
+    public async Task Dimmable_plugs_of_one_strip_each_declare_brightness_and_a_write_reaches_that_endpoint()
+    {
+        var h = MatterStateHarness.Create();
+        Parts(h, 1, 2);
+        Endpoint(h, 1, DimmablePlugType, (OnOff, OnJson), (Level, LevelJson));
+        Endpoint(h, 2, PlugType, (OnOff, OnJson));
+        await Discover(h);
+        h.Adapter.InvokeRequests.Clear();
+
+        var strip = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredOutletDevice>().Subject;
+        strip.Channels.Single(c => c.Index == 1).Members.Should().ContainSingle();
+        strip.Channels.Single(c => c.Index == 2).Members.Should().BeNull();
+        h.Sink.TypedStates.Last(s => s.SourceId == Source(1)).State.Should().BeOfType<OutletDevice>().Subject
+            .Channels.Single(c => c.Index == 1).Brightness.Should().Be(50);
+
+        await h.Plugin.SendDeviceCommandAsync(Source(1), Brightness(1, 20), CancellationToken.None);
+        h.Adapter.WriteRequests.Should().ContainSingle().Which.EndpointId.Should().Be((ushort)1);
+
+        var refused = async () => await h.Plugin.SendDeviceCommandAsync(Source(1), Brightness(2, 20), CancellationToken.None);
+        await refused.Should().ThrowAsync<MatterCommandNotTranslatableException>();
     }
 
     [Fact]

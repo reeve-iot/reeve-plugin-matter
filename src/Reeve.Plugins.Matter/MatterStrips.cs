@@ -5,7 +5,8 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.Matter;
 
-internal readonly record struct MatterStripMember(ushort EndpointId, string Label);
+internal readonly record struct MatterStripMember(
+    ushort EndpointId, string Label, IReadOnlyList<DiscoveredChannelMember>? Members = null);
 
 internal static class MatterStrips
 {
@@ -52,7 +53,11 @@ internal static class MatterStrips
         var anchorSource = MatterPlugin.DeviceSourceId(nodeId, anchor);
 
         var channels = ordered
-            .Select(m => new DiscoveredSwitchChannel(m.EndpointId, m.Label, "on_off", true) { SourceId = $"ep{m.EndpointId}" })
+            .Select(m => new DiscoveredSwitchChannel(m.EndpointId, m.Label, "on_off", true)
+            {
+                SourceId = $"ep{m.EndpointId}",
+                Members = m.Members is { Count: > 0 } ? m.Members : null,
+            })
             .ToList();
 
         var oldAnchor = previous.Count > 0 ? previous.Min() : (ushort?)null;
@@ -165,45 +170,58 @@ internal static class MatterStrips
     }
 
     public static IReadOnlyList<OutletChannel>? OutletChannelsOf(
-        IReadOnlyList<ushort> members, Func<ushort, IReadOnlyDictionary<uint, string>> snapshotOf)
+        IReadOnlyList<ushort> members, Func<ushort, IReadOnlyDictionary<uint, string>> snapshotOf,
+        Func<ushort, uint> deviceTypeOf)
     {
         var channels = new List<OutletChannel>(members.Count);
         foreach (var endpoint in members)
         {
             var snapshot = snapshotOf(endpoint);
             if (ReadOn(snapshot) is not { } on) return null;
-            channels.Add(new OutletChannel(endpoint, on, MatterStateTranslator.ReadPowerSpec(snapshot), null));
+            channels.Add(new OutletChannel(endpoint, on, MatterStateTranslator.ReadPowerSpec(snapshot), null)
+            {
+                Brightness = MatterOutletBrightness.Percent(deviceTypeOf(endpoint), snapshot),
+            });
         }
 
         return channels;
     }
 
-    public static IReadOnlyList<(ushort EndpointId, bool On)> ResolveCommand(
-        DeviceCommand command, IReadOnlyCollection<ushort> members)
+    public readonly record struct StripWrite(ushort EndpointId, bool? On, double? Brightness);
+
+    public static IReadOnlyList<StripWrite> ResolveCommand(DeviceCommand command, IReadOnlyCollection<ushort> members)
     {
         if (command.Values.Count == 0)
             throw new MatterCommandNotTranslatableException("The switch command carries no value.");
 
-        var targets = new List<(ushort EndpointId, bool On)>(command.Values.Count);
+        var targets = new Dictionary<ushort, StripWrite>();
         foreach (var value in command.Values)
         {
-            if (value.Kind != CapabilityKind.Toggle || value.BoolValue is not { } on
-                || !CanonicalPropertyKey.TryParse(value.Key, out var path, out var channel, out _)
-                || path is not ("switch" or "outlet"))
+            var isOn = value.Kind == CapabilityKind.Toggle && value.BoolValue is not null
+                && CanonicalPropertyKey.TryParse(value.Key, out var onPath, out var onChannel, out _)
+                && onPath is "switch" or "outlet";
+            var isBrightness = value.Kind == CapabilityKind.Number && value.NumberValue is not null
+                && CanonicalPropertyKey.TryParseMember(value.Key, out var brightnessPath, out var brightnessChannel, out var member)
+                && brightnessPath == "outlet" && member.Key.EndsWith("." + MatterOutletBrightness.Member, StringComparison.Ordinal);
+            if (!isOn && !isBrightness)
                 throw new MatterCommandNotTranslatableException(
-                    $"'{value.Key}' is not an on/off channel of this switch; nothing was sent.");
+                    $"'{value.Key}' is not an on/off or brightness channel of this switch; nothing was sent.");
+
+            CanonicalPropertyKey.TryParseMember(value.Key, out _, out var channel, out _);
+            if (isOn) CanonicalPropertyKey.TryParse(value.Key, out _, out channel, out _);
 
             if (channel < 0 || channel > ushort.MaxValue || !members.Contains((ushort)channel))
                 throw new MatterCommandNotTranslatableException(
                     $"Channel {channel} is not a channel of this switch (channels: {string.Join(", ", members.Order())}); nothing was sent.");
 
-            if (targets.Any(t => t.EndpointId == channel))
+            var endpoint = (ushort)channel;
+            var held = targets.GetValueOrDefault(endpoint, new StripWrite(endpoint, null, null));
+            if (isOn ? held.On is not null : held.Brightness is not null)
                 throw new MatterCommandNotTranslatableException(
                     $"Channel {channel} is named twice in one command; nothing was sent.");
-
-            targets.Add(((ushort)channel, on));
+            targets[endpoint] = isOn ? held with { On = value.BoolValue } : held with { Brightness = value.NumberValue };
         }
 
-        return targets;
+        return [.. targets.Values];
     }
 }

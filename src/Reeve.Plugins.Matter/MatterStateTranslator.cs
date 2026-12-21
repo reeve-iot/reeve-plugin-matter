@@ -186,7 +186,7 @@ public static class MatterStateTranslator
                 ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
                 : null,
             MatterClusterMapper.DeviceClass.Outlet => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                ? BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch, deviceTypeId)
                 : null,
             MatterClusterMapper.DeviceClass.SceneController =>
                 new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
@@ -859,10 +859,13 @@ public static class MatterStateTranslator
     private static OutletDevice BuildOutlet(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
-        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId)
     {
         var on = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false;
-        var channels = new List<OutletChannel> { new(1, on, null, "On/Off") };
+        var channels = new List<OutletChannel>
+        {
+            new(1, on, null, "On/Off") { Brightness = MatterOutletBrightness.Percent(deviceTypeId, snapshot) },
+        };
         return new OutletDevice(id, sourceId, friendlyName, online, ts, channels, ReadPowerSpec(snapshot),
             UnmappedProperties: unmapped);
     }
