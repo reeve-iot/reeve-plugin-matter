@@ -23,6 +23,13 @@ internal static class MatterCameraMembers
     public static IReadOnlySet<uint> ControllingClusters { get; } =
         new HashSet<uint> { MatterClusterMapper.ClusterOnOff, MatterClusterMapper.ClusterSwitch };
 
+    public static IReadOnlySet<MatterClusterMapper.DeviceClass> ChildClasses { get; } =
+        new HashSet<MatterClusterMapper.DeviceClass>
+        {
+            MatterClusterMapper.DeviceClass.Light,
+            MatterClusterMapper.DeviceClass.SceneController,
+        };
+
     public static IReadOnlySet<uint> ConsumedByHost { get; } =
         new HashSet<uint> { MatterClusterMapper.ClusterOccupancySensing };
 

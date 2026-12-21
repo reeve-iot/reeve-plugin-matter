@@ -48,6 +48,11 @@ This release needs a host with SDK 1.12.0 or a later 1.x.
   dishwasher that showed a Switch is published as an Appliance device. Reeve retires the old device and
   keeps its history, and the new one starts without history. Scenes, automations and other references to the old device need
   repair. A microwave oven, and a washer, dryer or dishwasher without On/Off, that showed nothing now appears.
+- A Casting Video Player or Basic Video Player that was published as a Switch is published as a media player under the same
+  source id, an EVSE that was published as a Sensor is published as an EV charger under the same source id, and a video
+  doorbell's Doorbell or Generic Switch endpoint, which an older version folded into the node's button device, is part of
+  the camera, whose press is the first event of the press. Reeve retires the old devices and keeps their history, and the new
+  ones start without history. Scenes, automations and other references to them need repair.
 - A valve no longer declares a stopped state, which Matter cannot do.
 - An endpoint with the On/Off Plug-in Unit or Dimmable Plug-in Unit device type is an Outlet device instead of a Switch.
   It shows power, voltage and current from ElectricalPowerMeasurement and energy from ElectricalEnergyMeasurement when the

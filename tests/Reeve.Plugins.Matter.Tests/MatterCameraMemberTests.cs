@@ -16,6 +16,7 @@ public sealed class MatterCameraMemberTests
     private const uint Level = MatterClusterMapper.ClusterLevelControl;
     private const uint Av = MatterClusterMapper.ClusterCameraAvStreamManagement;
     private const uint Switch = MatterClusterMapper.ClusterSwitch;
+    private const uint CameraType = 0x0142u;
     private const uint FloodlightCamera = 0x0144u;
     private const uint VideoDoorbell = 0x0143u;
     private const uint Doorbell = 0x0148u;
@@ -183,17 +184,137 @@ public sealed class MatterCameraMemberTests
         camera.AvailableEventTypes.Should().Equal(DeviceEventTypeTokens.CameraDoorbellPressed);
     }
 
-    [Fact]
-    public async Task A_press_of_the_doorbell_child_is_raised_on_the_camera_and_a_long_press_is_not()
-    {
-        var h = await DoorbellChildAsync();
+    private const uint Ms = 0x02, Msl = 0x08, Msr = 0x04, Msm = 0x10;
+    private const uint InitialPress = 0x01, LongPress = 0x02, ShortRelease = 0x03, LongRelease = 0x04, MultiPressComplete = 0x06;
 
-        await Deliver(h, eventId: 0x03, number: 1);
-        await Deliver(h, eventId: 0x02, number: 2);
+    private static string SwitchWith(uint featureMap) =>
+        $$"""{"0":0,"1":2,"2":0,"65528":[],"65529":[],"65531":[0,1,2,65532],"65532":{{featureMap}}}""";
+
+    [Theory]
+    [InlineData(Ms, new[] { InitialPress })]
+    [InlineData(Ms | Msr, new[] { InitialPress, ShortRelease })]
+    [InlineData(Ms | Msr | Msl, new[] { InitialPress, LongPress, LongRelease })]
+    [InlineData(Ms | Msr | Msm, new[] { InitialPress, ShortRelease, MultiPressComplete })]
+    public async Task One_press_of_a_doorbell_child_rings_the_camera_once_whatever_its_switch_features(uint featureMap, uint[] emitted)
+    {
+        var h = await NodeAsync(h =>
+        {
+            Endpoint(h, 1, VideoDoorbell, [2], (Av, AvJson));
+            Endpoint(h, 2, Doorbell, [], (Switch, SwitchWith(featureMap)));
+        }, [1, 2]);
+
+        ulong number = 0;
+        foreach (var eventId in emitted) await Deliver(h, eventId, ++number);
 
         var raised = h.Sink.Events.Should().ContainSingle().Subject;
         raised.Event.EventType.Should().Be(DeviceEventTypeTokens.CameraDoorbellPressed);
         raised.SourceId.Should().Be(Src(1));
+    }
+
+    [Fact]
+    public async Task A_doorbell_press_raises_nothing_from_the_events_after_the_initial_press()
+    {
+        var h = await DoorbellChildAsync();
+
+        foreach (var (eventId, number) in new[] { (ShortRelease, 1ul), (LongPress, 2ul), (LongRelease, 3ul), (MultiPressComplete, 4ul) })
+            await Deliver(h, eventId, number);
+
+        h.Sink.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_video_doorbell_that_is_a_tree_with_a_camera_child_rings_the_camera_child()
+    {
+        var h = await NodeAsync(h =>
+        {
+            Endpoint(h, 1, VideoDoorbell, [2, 3]);
+            Endpoint(h, 2, CameraType, [], (Av, AvJson));
+            Endpoint(h, 3, Doorbell, [], (Switch, SwitchWith(Ms)));
+        }, [1, 2, 3]);
+
+        Camera(h).SourceId.Should().Be(Src(2));
+        Camera(h).AvailableEventTypes.Should().Equal(DeviceEventTypeTokens.CameraDoorbellPressed);
+        await Deliver(h, InitialPress, 1, endpoint: 3);
+        h.Sink.Events.Should().ContainSingle().Which.SourceId.Should().Be(Src(2));
+    }
+
+    [Fact]
+    public async Task A_floodlight_that_is_a_tree_with_a_camera_child_and_a_light_child_is_one_camera_with_the_light()
+    {
+        var h = await NodeAsync(h =>
+        {
+            Endpoint(h, 1, FloodlightCamera, [2, 3]);
+            Endpoint(h, 2, CameraType, [], (Av, AvJson));
+            Endpoint(h, 3, DimmableLight, [], (OnOff, OnOffJson), (Level, LevelJson));
+        }, [1, 2, 3]);
+
+        var camera = h.Sink.Discovered.OfType<DiscoveredCameraDevice>().Should().ContainSingle().Subject;
+        camera.SourceId.Should().Be(Src(2));
+        camera.Light.Should().NotBeNull();
+        h.Sink.Discovered.Should().NotContain(d => d.SourceId == Src(1) || d.SourceId == Src(3));
+    }
+
+    [Fact]
+    public async Task A_featureless_camera_parent_with_two_camera_children_takes_nothing()
+    {
+        var h = await NodeAsync(h =>
+        {
+            Endpoint(h, 1, FloodlightCamera, [2, 3, 4]);
+            Endpoint(h, 2, CameraType, [], (Av, AvJson));
+            Endpoint(h, 3, CameraType, [], (Av, AvJson));
+            Endpoint(h, 4, DimmableLight, [], (OnOff, OnOffJson));
+        }, [1, 2, 3, 4]);
+
+        h.Sink.Discovered.OfType<DiscoveredCameraDevice>().Should().HaveCount(2).And.OnlyContain(c => c.Light == null);
+        h.Sink.Discovered.Should().Contain(d => d.SourceId == Src(4));
+    }
+
+    [Fact]
+    public async Task A_speaker_beneath_a_camera_is_not_taken_as_its_light()
+    {
+        var h = await NodeAsync(h =>
+        {
+            Endpoint(h, 1, FloodlightCamera, [2], (Av, AvJson));
+            Endpoint(h, 2, 0x0022u, [], (OnOff, OnOffJson), (Level, LevelJson));
+        }, [1, 2]);
+
+        h.Sink.Discovered.OfType<DiscoveredCameraDevice>().Should().ContainSingle().Which.Light.Should().BeNull();
+        h.Sink.Discovered.Should().Contain(d => d.SourceId == Src(2) && d is DiscoveredMediaPlayerDevice);
+    }
+
+    [Fact]
+    public async Task A_doorbell_that_an_older_build_folded_into_the_node_button_device_retires_that_device_when_it_joins_the_camera()
+    {
+        var h = await NodeAsync(h =>
+        {
+            Endpoint(h, 1, CameraType, [], (Av, AvJson));
+            Endpoint(h, 2, Doorbell, [], (Switch, SwitchWith(Ms | Msr)));
+        }, [1, 2]);
+        var old = h.Sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should().ContainSingle().Subject.SourceId;
+        h.Sink.Discovered.Clear();
+        Endpoint(h, 1, CameraType, [2], (Av, AvJson));
+
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+        Camera(h).AvailableEventTypes.Should().Equal(DeviceEventTypeTokens.CameraDoorbellPressed);
+        h.Sink.Removed.Should().Contain(old);
+        await Deliver(h, InitialPress, 9);
+        h.Sink.Events.Should().ContainSingle().Which.SourceId.Should().Be(Src(1));
+    }
+
+    [Fact]
+    public async Task A_root_battery_reaches_the_camera_once_whatever_the_number_of_joined_endpoints()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29,47],"3":[1,2,3]}""");
+        h.Adapter.SetClusterForEndpoint(0, MatterClusterMapper.ClusterPowerSource, """{"0":1,"12":150,"14":0,"31":[],"65531":[0,12,14,31]}""");
+        Endpoint(h, 1, VideoDoorbell, [2, 3], (Av, AvJson));
+        Endpoint(h, 2, DimmableLight, [], (OnOff, OnOffJson));
+        Endpoint(h, 3, Doorbell, [], (Switch, SwitchWith(Ms)));
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+        var unmapped = Camera(h).UnmappedProperties ?? [];
+        unmapped.Count(p => p.Key.StartsWith("matter_battery_percent", StringComparison.Ordinal)).Should().Be(1);
     }
 
     [Fact]

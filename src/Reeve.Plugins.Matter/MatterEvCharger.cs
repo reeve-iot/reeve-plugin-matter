@@ -24,9 +24,11 @@ internal static class MatterEvCharger
     private const string AttrStateOfCharge = "48";
     private const string AttrSessionDuration = "65";
     private const string AttrSessionEnergyCharged = "66";
-    private const int SupplyChargingEnabled = 1;
     private const int SupplyDisabled = 0;
-    private const int SupplyDischargingEnabled = 2;
+    private const int SupplyChargingEnabled = 1;
+    private const int SupplyDisabledError = 3;
+    private const int SupplyDisabledDiagnostics = 4;
+    private const int SupplyEnabled = 5;
     private const double Milli = 1000.0;
 
     private static readonly IReadOnlyList<string> States =
@@ -94,9 +96,12 @@ internal static class MatterEvCharger
             : null;
 
     public static bool? ReadChargingEnabled(IReadOnlyDictionary<uint, string> snapshot) =>
-        Number(snapshot, AttrSupplyState) is { } supply
-            ? supply == SupplyChargingEnabled ? true : supply == SupplyDischargingEnabled ? null : supply >= SupplyDisabled ? false : null
-            : null;
+        Number(snapshot, AttrSupplyState) switch
+        {
+            SupplyChargingEnabled or SupplyEnabled => true,
+            SupplyDisabled or SupplyDisabledError or SupplyDisabledDiagnostics => false,
+            _ => null,
+        };
 
     public static string? ReadFault(IReadOnlyDictionary<uint, string> snapshot) =>
         Number(snapshot, AttrFaultState) is { } fault && Faults.TryGetValue((int)fault, out var name) ? name : null;

@@ -18,7 +18,8 @@ internal interface IMatterClusterOperations
         int? timedInvokeTimeoutMs = null);
 
     Task<string?> InvokeCommandForResponseAsync(
-        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct);
+        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct,
+        int? timedInvokeTimeoutMs = null);
 }
 
 internal interface IMatterCommandStateView
@@ -50,8 +51,6 @@ internal sealed partial class MatterTypedCommandSender(
     private static readonly TimeSpan WarningRepeatInterval = TimeSpan.FromMinutes(1);
 
     private const int ReadRoundsPerCommand = 3;
-
-    private const int TimedInvokeTimeoutMs = 10_000;
 
     private long _lastOwnershipBudgetWarningTicks;
 
@@ -258,10 +257,9 @@ internal sealed partial class MatterTypedCommandSender(
             if (write.ClusterId != MatterClusterMapper.ClusterOnOff &&
                 MatterWriteCommandMapping.TryMap(write.ClusterId, write.AttributeId, write.ValueJson, out var cmdId, out var cmdJson))
             {
-                var timedMs = write.ClusterId is MatterClusterMapper.ClusterDoorLock
-                    or MatterClusterMapper.ClusterClosureControl or MatterClusterMapper.ClusterClosureDimension
-                    ? (int?)TimedInvokeTimeoutMs : null;
-                await cluster.InvokeCommandAsync(target.NodeId, target.EndpointFor(write.ClusterId), write.ClusterId, cmdId, cmdJson, ct, timedMs);
+                await cluster.InvokeCommandAsync(
+                    target.NodeId, target.EndpointFor(write.ClusterId), write.ClusterId, cmdId, cmdJson, ct,
+                    MatterTimedInteraction.TimeoutFor(write.ClusterId));
                 continue;
             }
 
@@ -275,7 +273,8 @@ internal sealed partial class MatterTypedCommandSender(
         foreach (var invoke in invokes)
         {
             var responseJson = await cluster.InvokeCommandForResponseAsync(
-                target.NodeId, target.EndpointFor(invoke.ClusterId), invoke.ClusterId, invoke.CommandId, invoke.CommandJson, ct);
+                target.NodeId, target.EndpointFor(invoke.ClusterId), invoke.ClusterId, invoke.CommandId, invoke.CommandJson, ct,
+                MatterTimedInteraction.TimeoutFor(invoke.ClusterId));
 
             if (DescribeRvcRefusal(invoke.ClusterId, invoke.CommandId, responseJson) is { } refusal)
             {

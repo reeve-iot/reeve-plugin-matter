@@ -62,6 +62,6 @@ internal static class MatterWaterHeaterBoost
                 $"A boost duration is a whole number of seconds from {MinDurationSeconds} to {MaxDurationSeconds}, not {seconds}; nothing was sent.");
         return new MatterCommandTranslator.ClusterInvoke(
             MatterClusterMapper.ClusterWaterHeaterManagement, CommandBoost,
-            $"{{\"0\":{((long)seconds).ToString(CultureInfo.InvariantCulture)}}}");
+            $"{{\"0\":{{\"0\":{((long)seconds).ToString(CultureInfo.InvariantCulture)}}}}}");
     }
 }

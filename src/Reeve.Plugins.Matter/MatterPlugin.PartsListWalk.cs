@@ -602,6 +602,10 @@ public sealed partial class MatterPlugin
             {
                 await EmitSceneControllerAggregateAsync(ct);
             }
+            else if (EveryEndpointRead && _plugin.NodeHasFoldedSceneControllerAggregate(_node))
+            {
+                await RetireSceneControllerAggregateAsync(ct);
+            }
             else if (!_plugin._buttonEndpointOrdinals.ContainsKey(NodeId))
             {
                 _plugin._buttonEndpointOrdinals.TryRemove(NodeId, out _);
@@ -614,6 +618,14 @@ public sealed partial class MatterPlugin
                     + "to {SourceId}. A later successful re-interview replaces it.",
                     InstanceId, NodeId, DeviceSourceId(NodeId, RootEndpointId));
             }
+        }
+
+        private async Task RetireSceneControllerAggregateAsync(CancellationToken ct)
+        {
+            var source = DeviceSourceId(NodeId, RootEndpointId);
+            if (!_plugin.DescribingOnly) await _plugin._host.DeviceEvents.DeviceRemovedAsync(source, ct);
+            _plugin.ForgetFoldedAggregate(NodeId, source);
+            _foldedButtonEndpoints = [];
         }
 
         private void KeepExistingAggregate()

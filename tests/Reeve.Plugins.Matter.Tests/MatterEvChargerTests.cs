@@ -74,7 +74,9 @@ public sealed class MatterEvChargerTests
     [Theory]
     [InlineData(0, false)]
     [InlineData(3, false)]
+    [InlineData(4, false)]
     [InlineData(1, true)]
+    [InlineData(5, true)]
     public void Charging_enabled_follows_the_supply_state(int supply, bool expected)
     {
         var state = MatterStateTranslator.Translate(Guid.Empty, SourceId, "Garage",
@@ -167,5 +169,25 @@ public sealed class MatterEvChargerTests
 
         var charger = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredEvChargerDevice>().Subject;
         charger.Power.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Enabling_and_disabling_charging_travel_as_timed_invokes(bool enable)
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1]}""");
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, $$"""{"0":[{"0":{{Type}},"1":1}],"1":[29,153],"3":[]}""");
+        h.Adapter.SetClusterForEndpoint(1, Evse, EvseJson);
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(971UL), "Node", CancellationToken.None);
+        h.Adapter.InvokeRequests.Clear();
+
+        await h.Plugin.SendDeviceCommandAsync(
+            MatterPlugin.DeviceSourceId(971UL, 1),
+            Command(new DeviceCommandValue("evcharger.chargingEnabled", CapabilityKind.Toggle, BoolValue: enable)),
+            CancellationToken.None);
+
+        h.Adapter.InvokeRequests.Should().ContainSingle(r => r.ClusterId == Evse).Which.TimedInvokeTimeoutMs.Should().BePositive();
     }
 }

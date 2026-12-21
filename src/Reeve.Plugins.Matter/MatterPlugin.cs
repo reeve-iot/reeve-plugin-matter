@@ -1570,8 +1570,9 @@ public sealed partial class MatterPlugin
         InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct, timedInvokeTimeoutMs);
 
     Task<string?> IMatterClusterOperations.InvokeCommandForResponseAsync(
-        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct) =>
-        InvokeCommandForResponseAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct);
+        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct,
+        int? timedInvokeTimeoutMs) =>
+        InvokeCommandForResponseAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct, timedInvokeTimeoutMs);
 
     private async Task ReadBackAndEmitAsync(ulong nodeId, CancellationToken ct)
     {
@@ -2940,6 +2941,19 @@ public sealed partial class MatterPlugin
                 _instanceId, nodeId);
             return null;
         }
+    }
+
+    private void ForgetFoldedAggregate(ulong nodeId, string aggregateSource)
+    {
+        _foldedAggregatesEmitted.TryRemove(nodeId, out _);
+        if (_buttonEndpointOrdinals.TryRemove(nodeId, out var buttons))
+            foreach (var endpoint in buttons)
+            {
+                _switchFeatureMap.TryRemove((nodeId, endpoint), out _);
+                _lastSwitchEventNumber.TryRemove((nodeId, endpoint), out _);
+            }
+        _stateAccumulator.Remove(aggregateSource);
+        ForgetMemberSource(aggregateSource);
     }
 
     private bool NodeHasFoldedSceneControllerAggregate(StoredNode node) =>
@@ -5055,6 +5069,12 @@ public sealed partial class MatterPlugin
     {
         var key = (evt.NodeId, evt.EndpointId);
 
+        if (await CameraTakingPressesAsync(evt.NodeId, evt.EndpointId, ct) is { } camera)
+        {
+            if (evt.EventId == SwitchEventInitialPress) await RaiseDoorbellPressedAsync(evt, camera, ct);
+            return;
+        }
+
         string eventType;
         int? clickCount = null;
 
@@ -5094,18 +5114,6 @@ public sealed partial class MatterPlugin
                 return;
         }
 
-        if (await CameraTakingPressesAsync(evt.NodeId, evt.EndpointId, ct) is { } camera)
-        {
-            if (evt.EventId is not (SwitchEventShortRelease or SwitchEventMultiPressComplete)) return;
-            await _host.DeviceEvents.DeviceEventOccurredAsync(
-                DeviceSourceId(evt.NodeId, camera),
-                new DeviceEventOccurredEvent(
-                    await ResolveDeviceIdAsync(evt.NodeId, ct), DeviceEventTypeTokens.CameraDoorbellPressed,
-                    new DeviceEventPayload(ButtonIndex: null, ClickCount: null, SceneId: null, Raw: null), evt.Timestamp),
-                rawPayload: null, observedAtUtc: evt.Timestamp, ct);
-            return;
-        }
-
         var newPosition = ParseSwitchPosition(evt.PayloadJson, field: "0");
 
         var ordinals = await ResolveFoldedButtonOrdinalsAsync(evt.NodeId, ct);
@@ -5136,6 +5144,14 @@ public sealed partial class MatterPlugin
         await _host.DeviceEvents.DeviceEventOccurredAsync(
             deviceSourceId, occurred, rawPayload: null, observedAtUtc: evt.Timestamp, ct);
     }
+
+    private async Task RaiseDoorbellPressedAsync(MatterClusterEventReceived evt, ushort camera, CancellationToken ct) =>
+        await _host.DeviceEvents.DeviceEventOccurredAsync(
+            DeviceSourceId(evt.NodeId, camera),
+            new DeviceEventOccurredEvent(
+                await ResolveDeviceIdAsync(evt.NodeId, ct), DeviceEventTypeTokens.CameraDoorbellPressed,
+                new DeviceEventPayload(ButtonIndex: null, ClickCount: null, SceneId: null, Raw: null), evt.Timestamp),
+            rawPayload: null, observedAtUtc: evt.Timestamp, ct);
 
     private static string MultiPressEventType(int count) => count switch
     {

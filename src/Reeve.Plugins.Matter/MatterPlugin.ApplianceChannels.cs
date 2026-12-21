@@ -25,7 +25,7 @@ public sealed partial class MatterPlugin
         foreach (var action in actions)
         {
             if (action.CommandId is { } commandId)
-                await InvokeCommandAsync(nodeId, action.EndpointId, action.ClusterId, commandId, action.Json, ct, null);
+                await InvokeCommandAsync(nodeId, action.EndpointId, action.ClusterId, commandId, action.Json, ct, MatterTimedInteraction.TimeoutFor(action.ClusterId));
             else
                 await WriteClusterAttributeAsync(nodeId, action.EndpointId, action.ClusterId, 0, action.Json, ct);
         }

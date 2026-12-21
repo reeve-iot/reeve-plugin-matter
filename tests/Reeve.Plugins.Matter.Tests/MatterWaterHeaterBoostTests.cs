@@ -72,7 +72,7 @@ public sealed class MatterWaterHeaterBoostTests
         var snapshot = Heater(Full);
 
         MatterCommandTranslator.TranslateInvokes(Command(Boost(true), Duration(1800)), snapshot, HeaterType).Should().ContainSingle()
-            .Which.Should().Be(new MatterCommandTranslator.ClusterInvoke(Management, 0x00, """{"0":1800}"""));
+            .Which.Should().Be(new MatterCommandTranslator.ClusterInvoke(Management, 0x00, """{"0":{"0":1800}}"""));
         MatterCommandTranslator.TranslateInvokes(Command(Boost(false)), snapshot, HeaterType).Should().ContainSingle()
             .Which.Should().Be(new MatterCommandTranslator.ClusterInvoke(Management, 0x01, MatterWriteCommandMapping.EmptyCommandPayload));
     }
