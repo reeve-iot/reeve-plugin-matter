@@ -178,7 +178,15 @@ The same rule has a second mode, where the joining endpoint's clusters become me
 
 ### Retiring a device
 
-The plugin removes a device it published (`DeviceRemoved`) only from a live walk, and only on positive evidence that nothing is left to show. A walk that only describes a device never removes a device and never changes the stored markers a later live walk decides from (the button ordinals, the folded button endpoints, the endpoint list), so the first live walk after it still retires what it should. Evidence is what an endpoint's Descriptor lists and what was read: a cluster that an endpoint advertises but whose read failed is unknown, not absent, and marks the endpoint as answered but unread (as an unread OnOff does), which makes the walk incomplete and keeps every device and marker the walk would otherwise retire. A device is retired only when every endpoint answered and none of them serves what the device was built from. Devices a composition absorbs are not deleted by the plugin: their sources are named in the replacements of the device that took them, and the host retires them.
+The plugin removes a device it published (`DeviceRemoved`) in these places:
+
+- **Node removed or decommissioned.** Every source named in the stored endpoint list of the node is removed, and so is the node's state.
+- **Endpoint leaves the PartsList.** A `PartsList` report that drops an endpoint removes that endpoint's device, except that a member of a switch strip other than the strip's first endpoint is not removed while another member remains.
+- **Endpoint 1.** A live walk removes the device at endpoint 1 when the node's `PartsList` no longer lists it and no button folds from it, or when endpoint 1 carries no device (for example it serves only a power source). A strip that keeps endpoint 1 as its first member keeps the device.
+- **Power source endpoint.** A live walk removes the device published at an endpoint that serves a power source and nothing else; the battery is shown on the device it belongs to.
+- **Aggregate button device.** A live walk removes the device a node's folded buttons were published as (source `0`) when no endpoint serves a button any more. This retire needs every endpoint to have answered, and a node with an unread endpoint keeps the device and its button routing as they were.
+
+A walk that only describes a device (a redescribe) runs none of the live-walk retires and leaves the folded button endpoints and ordinals as they were, so the first live walk after it still retires what it should. What an endpoint serves is read from its Descriptor and from the clusters read: a cluster that an endpoint advertises but whose read failed (OnOff or Switch) is unknown, not absent, and marks the endpoint as answered but unread, which makes the walk incomplete. A walk that persists keeps endpoint 0 in the stored endpoint list while the aggregate button device exists and was neither re-emitted nor retired, so removing the node afterwards still removes that device. Devices a composition absorbs are not deleted by the plugin: their sources are named in the replacements of the device that took them, and the host retires them.
 
 ### Walks
 

@@ -679,7 +679,8 @@ public sealed partial class MatterPlugin
             AddEp0BatteryInterviewIfPresent(_endpointInterviews, _ep0PowerSourceJson);
             if (_utilityBatteryInterview is { } utilityInterview) _endpointInterviews.Add(utilityInterview);
             var keptEndpoints = _node.Endpoints?.Where(ep =>
-                _noVerdict.Contains(ep) || (_keepExistingAggregate && ep == RootEndpointId)) ?? [];
+                _noVerdict.Contains(ep)
+                || ((_keepExistingAggregate || _foldedButtonEndpoints is null) && ep == RootEndpointId)) ?? [];
             var keptInterviews = _node.EndpointInterviews?.Where(iv =>
                 _noVerdict.Contains(iv.EndpointId)
                 && _endpointInterviews.All(fresh => fresh.EndpointId != iv.EndpointId)) ?? [];
