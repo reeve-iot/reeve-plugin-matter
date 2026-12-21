@@ -120,8 +120,11 @@ public static class MatterCommandTranslator
                 TranslateLight(command, writes);
                 break;
             case DeviceType.Switch:
+                TranslateChannels(command, writes);
+                break;
             case DeviceType.Outlet:
                 TranslateChannels(command, writes);
+                TranslateOutletBrightness(command, writes, deviceSnapshot, deviceTypeId);
                 break;
             case DeviceType.Lock:
                 TranslateLock(command, writes, deviceSnapshot);
@@ -142,7 +145,10 @@ public static class MatterCommandTranslator
                 TranslateValve(command, writes);
                 break;
             case DeviceType.MediaPlayer:
-                TranslateSpeaker(command, writes);
+                if (MatterClusterMapper.DeclaredClass(deviceTypeId) == MatterClusterMapper.DeviceClass.VideoPlayer)
+                    TranslateVideoPlayer(command, writes);
+                else
+                    TranslateSpeaker(command, writes);
                 break;
             case DeviceType.Camera:
                 TranslateCamera(command, writes, deviceSnapshot);
@@ -155,6 +161,9 @@ public static class MatterCommandTranslator
                 break;
             case DeviceType.WaterHeater:
                 TranslateWaterHeater(command, writes, deviceSnapshot);
+                break;
+            case DeviceType.EvCharger:
+                writes.AddRange(MatterEvCharger.Writes(command, deviceSnapshot));
                 break;
 
             default:
@@ -216,8 +225,11 @@ public static class MatterCommandTranslator
         DeviceCommandValue value,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
         MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
-        uint deviceTypeId = 0)
+        uint deviceTypeId = 0,
+        DeviceCommand? whole = null)
     {
+        if (deviceType == DeviceType.WaterHeater && whole is not null && MatterWaterHeaterBoost.IsBoostKey(value.Key))
+            return TranslateInvokes(whole, deviceSnapshot, deviceTypeId).Count > 0;
         var single = new DeviceCommand(deviceType, [value]);
         return Translate(single, deviceSnapshot, coverFlavour, deviceTypeId).Count > 0
             || TranslateInvokes(single, deviceSnapshot, deviceTypeId).Count > 0;
@@ -246,6 +258,28 @@ public static class MatterCommandTranslator
         uint deviceTypeId = 0)
         => PlanInvokes(command, deviceSnapshot, deviceTypeId).Withheld;
 
+    private static List<ClusterInvoke> TranslateMediaPlayerInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? deviceSnapshot, uint deviceTypeId)
+    {
+        var invokes = TranslateSpeakerInvokes(command, deviceSnapshot).ToList();
+        if (MatterClusterMapper.DeclaredClass(deviceTypeId) == MatterClusterMapper.DeviceClass.VideoPlayer
+            && MatterVideoPlayer.PlanCommand(command, deviceSnapshot) is { } playback)
+            invokes.Add(playback);
+        return invokes;
+    }
+
+    private static List<ClusterInvoke> TranslateEvChargerInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? deviceSnapshot)
+    {
+        var invokes = new List<ClusterInvoke>();
+        if (MatterEvCharger.PlanSupply(command, deviceSnapshot) is { } supply) invokes.Add(supply);
+        if (deviceSnapshot is not null && TryGetOpenEnum(command, MatterEvCharger.ModeKey, out var modeLabel)
+            && deviceSnapshot.ContainsKey(MatterClusterMapper.ClusterEnergyEvseMode)
+            && ChangeToModeByLabel(deviceSnapshot, MatterClusterMapper.ClusterEnergyEvseMode, modeLabel) is { } modeChange)
+            invokes.Add(modeChange);
+        return invokes;
+    }
+
     private static (IReadOnlyList<ClusterInvoke> Invokes, IReadOnlyList<WithheldValue> Withheld) PlanInvokes(
         DeviceCommand command,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
@@ -260,7 +294,7 @@ public static class MatterCommandTranslator
 
         if (command.DeviceType == DeviceType.MediaPlayer)
         {
-            return (TranslateSpeakerInvokes(command, deviceSnapshot), []);
+            return (TranslateMediaPlayerInvokes(command, deviceSnapshot, deviceTypeId), []);
         }
 
         if (command.DeviceType == DeviceType.Chime)
@@ -286,6 +320,11 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.WaterHeater)
         {
             return (TranslateWaterHeaterInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.EvCharger)
+        {
+            return (TranslateEvChargerInvokes(command, deviceSnapshot), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)
@@ -493,6 +532,23 @@ public static class MatterCommandTranslator
                 writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentX, Int(x)));
                 writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentY, Int(y)));
             }
+        }
+    }
+
+    private static void TranslateOutletBrightness(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot, uint deviceTypeId)
+    {
+        foreach (var value in command.Values)
+        {
+            if (value.Kind != CapabilityKind.Number || value.NumberValue is not { } percent
+                || !CanonicalPropertyKey.TryParseMember(value.Key, out _, out var channel, out var member)
+                || !member.Key.EndsWith("." + MatterOutletBrightness.Member, StringComparison.Ordinal))
+                continue;
+
+            if (channel is not (0 or 1))
+                throw new MatterCommandNotTranslatableException(
+                    $"'{value.Key}' addresses channel {channel}, which this single endpoint does not have; nothing was sent.");
+            writes.AddRange(MatterOutletBrightness.Write(deviceTypeId, snapshot, percent));
         }
     }
 
@@ -892,11 +948,13 @@ public static class MatterCommandTranslator
     private static IReadOnlyList<ClusterInvoke> TranslateWaterHeaterInvokes(
         DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
     {
-        if (snapshot is null || !TryGetOpenEnum(command, "waterheater.mode", out var label)
-            || !snapshot.ContainsKey(MatterClusterMapper.ClusterWaterHeaterMode)
-            || ChangeToModeByLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode, label) is not { } change)
-            return [];
-        return [change];
+        var invokes = new List<ClusterInvoke>();
+        if (snapshot is not null && MatterWaterHeaterBoost.Plan(command, snapshot) is { } boost) invokes.Add(boost);
+        if (snapshot is not null && TryGetOpenEnum(command, "waterheater.mode", out var label)
+            && snapshot.ContainsKey(MatterClusterMapper.ClusterWaterHeaterMode)
+            && ChangeToModeByLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode, label) is { } change)
+            invokes.Add(change);
+        return invokes;
     }
 
     private static ClusterInvoke? ChangeToModeByLabel(
@@ -967,6 +1025,12 @@ public static class MatterCommandTranslator
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(!isMuted)));
         }
+    }
+
+    private static void TranslateVideoPlayer(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, MatterVideoPlayer.IsOnKey, out var isOn))
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
     }
 
     private static IReadOnlyList<ClusterInvoke> TranslateSpeakerInvokes(
@@ -1092,6 +1156,7 @@ public static class MatterCommandTranslator
             AddPtzPreset();
             AddChimeSound();
             AddPtz();
+            writes.AddRange(MatterCameraMembers.Write(command, snapshot));
         }
 
         private void AddPtzPreset()

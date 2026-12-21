@@ -1513,25 +1513,39 @@ public sealed partial class MatterPlugin
             command = command with { Values = rest };
         }
 
-        if (command.DeviceType is DeviceType.Switch or DeviceType.Outlet)
+        if (command.DeviceType == DeviceType.Appliance && command.Values.Any(v => MatterApplianceChannelView.IsChannelKey(v.Key)))
         {
-            if (!await EnsureStripLoadedAsync(nodeId, cancellationToken))
-                throw new MatterCommandNotTranslatableException(
-                    $"Node {nodeId} could not be checked for switch channels, so '{deviceSourceId}' was not sent anything.");
-            if (TryGetStrip(deviceSourceId, out _, out var stripMembers))
-            {
-                await SendStripCommandAsync(nodeId, stripMembers, deviceSourceId, command, cancellationToken);
-                return;
-            }
+            command = await SendApplianceChannelCommandAsync(nodeId, endpointId, deviceSourceId, command, cancellationToken);
+            if (command.Values.Count == 0) return;
         }
 
+        if (command.DeviceType == DeviceType.Camera && !await EnsureCompositionLoadedAsync(nodeId, cancellationToken))
+            throw new MatterCommandNotTranslatableException(
+                $"Node {nodeId} could not be checked for composed devices, so '{deviceSourceId}' was not sent anything.");
+
+        if (await SendThroughStripAsync(nodeId, deviceSourceId, command, cancellationToken)) return;
+
         await _typedCommands.SendAsync(deviceSourceId, nodeId, endpointId, command, cancellationToken);
+    }
+
+    private async Task<bool> SendThroughStripAsync(
+        ulong nodeId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        if (command.DeviceType is not (DeviceType.Switch or DeviceType.Outlet)) return false;
+        if (!await EnsureStripLoadedAsync(nodeId, cancellationToken))
+            throw new MatterCommandNotTranslatableException(
+                $"Node {nodeId} could not be checked for switch channels, so '{deviceSourceId}' was not sent anything.");
+        if (!TryGetStrip(deviceSourceId, out _, out var stripMembers)) return false;
+        await SendStripCommandAsync(nodeId, stripMembers, deviceSourceId, command, cancellationToken);
+        return true;
     }
 
     public bool SupportsTypedCommands => true;
 
     IReadOnlyDictionary<uint, string> IMatterCommandStateView.AccumulatedState(string deviceSourceId) =>
-        _stateAccumulator.Snapshot(deviceSourceId);
+        SnapshotWithMembers(deviceSourceId);
+
+    IReadOnlyDictionary<uint, ushort> IMatterCommandStateView.MemberRouting(string deviceSourceId) => MemberRouting(deviceSourceId);
 
     uint IMatterCommandStateView.DeclaredDeviceTypeId(string deviceSourceId) =>
         _deviceTypeIds.TryGetValue(deviceSourceId, out var deviceTypeId) ? deviceTypeId : 0u;
@@ -1558,8 +1572,9 @@ public sealed partial class MatterPlugin
         InvokeCommandAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct, timedInvokeTimeoutMs);
 
     Task<string?> IMatterClusterOperations.InvokeCommandForResponseAsync(
-        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct) =>
-        InvokeCommandForResponseAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct);
+        ulong nodeId, ushort endpointId, uint clusterId, uint commandId, string commandJson, CancellationToken ct,
+        int? timedInvokeTimeoutMs) =>
+        InvokeCommandForResponseAsync(nodeId, endpointId, clusterId, commandId, commandJson, ct, timedInvokeTimeoutMs);
 
     private async Task ReadBackAndEmitAsync(ulong nodeId, CancellationToken ct)
     {
@@ -2930,6 +2945,19 @@ public sealed partial class MatterPlugin
         }
     }
 
+    private void ForgetFoldedAggregate(ulong nodeId, string aggregateSource)
+    {
+        _foldedAggregatesEmitted.TryRemove(nodeId, out _);
+        if (_buttonEndpointOrdinals.TryRemove(nodeId, out var buttons))
+            foreach (var endpoint in buttons)
+            {
+                _switchFeatureMap.TryRemove((nodeId, endpoint), out _);
+                _lastSwitchEventNumber.TryRemove((nodeId, endpoint), out _);
+            }
+        _stateAccumulator.Remove(aggregateSource);
+        ForgetMemberSource(aggregateSource);
+    }
+
     private bool NodeHasFoldedSceneControllerAggregate(StoredNode node) =>
         _buttonEndpointOrdinals.ContainsKey(node.NodeId)
         || node.FoldedButtonEndpoints is { Length: > 0 }
@@ -3361,9 +3389,15 @@ public sealed partial class MatterPlugin
     private bool InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now) =>
         _nodeUnreachableBackoff.TryGetValue(nodeId, out var backoff) && now < backoff.NextAttemptAtUtc;
 
-    private bool CarriesNoMappedState(ulong nodeId, StoredEndpointInterview interview) =>
-        !_stateAccumulator.Snapshot(DeviceSourceId(nodeId, interview.EndpointId)).Keys.Any(
-            cluster => cluster != MatterClusterMapper.ClusterDescriptor && MatterClusterMapper.IsMappedCluster(cluster));
+    private bool CarriesNoMappedState(ulong nodeId, StoredEndpointInterview interview)
+    {
+        var channels = CompositionAnchoredAt(nodeId, interview.EndpointId) is { } composition && MatterAbsorption.IsAbsorbed(composition)
+            ? composition.Members.Select(m => m.EndpointId)
+            : [];
+        var endpoints = channels.Append(interview.EndpointId);
+        return !endpoints.Any(endpoint => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, endpoint)).Keys.Any(
+            cluster => cluster != MatterClusterMapper.ClusterDescriptor && MatterClusterMapper.IsMappedCluster(cluster)));
+    }
 
     private void RememberDeviceTypes(StoredNode node)
     {
@@ -5037,6 +5071,12 @@ public sealed partial class MatterPlugin
     {
         var key = (evt.NodeId, evt.EndpointId);
 
+        if (await CameraTakingPressesAsync(evt.NodeId, evt.EndpointId, ct) is { } camera)
+        {
+            if (evt.EventId == SwitchEventInitialPress) await RaiseDoorbellPressedAsync(evt, camera, ct);
+            return;
+        }
+
         string eventType;
         int? clickCount = null;
 
@@ -5080,23 +5120,7 @@ public sealed partial class MatterPlugin
 
         var ordinals = await ResolveFoldedButtonOrdinalsAsync(evt.NodeId, ct);
 
-        string deviceSourceId;
-        int? buttonIndexFinal;
-        if (ordinals is not null)
-        {
-            deviceSourceId = DeviceSourceId(evt.NodeId, RootEndpointId);
-            var ordinal = -1;
-            for (var i = 0; i < ordinals.Count; i++)
-            {
-                if (ordinals[i] == evt.EndpointId) { ordinal = i; break; }
-            }
-            buttonIndexFinal = ordinal >= 0 ? ordinal : null;
-        }
-        else
-        {
-            deviceSourceId = DeviceSourceId(evt.NodeId, evt.EndpointId);
-            buttonIndexFinal = newPosition;
-        }
+        var (deviceSourceId, buttonIndexFinal) = ButtonSource(evt, ordinals, newPosition);
 
         var deviceId = await ResolveDeviceIdAsync(evt.NodeId, ct);
         var raw = newPosition is null ? null : $"{{\"newPosition\":{newPosition}}}";
@@ -5106,6 +5130,26 @@ public sealed partial class MatterPlugin
         await _host.DeviceEvents.DeviceEventOccurredAsync(
             deviceSourceId, occurred, rawPayload: null, observedAtUtc: evt.Timestamp, ct);
     }
+
+    private static (string DeviceSourceId, int? ButtonIndex) ButtonSource(
+        MatterClusterEventReceived evt, IReadOnlyList<ushort>? ordinals, int? newPosition)
+    {
+        if (ordinals is null) return (DeviceSourceId(evt.NodeId, evt.EndpointId), newPosition);
+        var ordinal = -1;
+        for (var i = 0; i < ordinals.Count; i++)
+        {
+            if (ordinals[i] == evt.EndpointId) { ordinal = i; break; }
+        }
+        return (DeviceSourceId(evt.NodeId, RootEndpointId), ordinal >= 0 ? ordinal : null);
+    }
+
+    private async Task RaiseDoorbellPressedAsync(MatterClusterEventReceived evt, ushort camera, CancellationToken ct) =>
+        await _host.DeviceEvents.DeviceEventOccurredAsync(
+            DeviceSourceId(evt.NodeId, camera),
+            new DeviceEventOccurredEvent(
+                await ResolveDeviceIdAsync(evt.NodeId, ct), DeviceEventTypeTokens.CameraDoorbellPressed,
+                new DeviceEventPayload(ButtonIndex: null, ClickCount: null, SceneId: null, Raw: null), evt.Timestamp),
+            rawPayload: null, observedAtUtc: evt.Timestamp, ct);
 
     private static string MultiPressEventType(int count) => count switch
     {

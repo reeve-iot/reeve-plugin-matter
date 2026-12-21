@@ -30,7 +30,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/closure-no-ps-no-sp"] = [(8, DeviceType.Cover), (72, DeviceType.Cover), (73, DeviceType.Cover), (74, DeviceType.Cover), (75, DeviceType.Light)],
         ["all-devices-app/color-temperature-light"] = [(9, DeviceType.Light)],
         ["all-devices-app/contact-sensor"] = [(10, DeviceType.Sensor)],
-        ["all-devices-app/cooktop"] = [(76, DeviceType.Switch)],
+        ["all-devices-app/cooktop"] = [(11, DeviceType.Appliance)],
         ["all-devices-app/device-energy-management"] = [],
         ["all-devices-app/dimmable-light"] = [(13, DeviceType.Light)],
         ["all-devices-app/dimmable-plug-in-unit"] = [(14, DeviceType.Outlet)],
@@ -58,14 +58,14 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/on-off-light"] = [(36, DeviceType.Light)],
         ["all-devices-app/on-off-light-switch"] = [],
         ["all-devices-app/on-off-plug-in-unit"] = [(38, DeviceType.Outlet)],
-        ["all-devices-app/oven"] = [(82, DeviceType.Switch)],
-        ["all-devices-app/oven-2"] = [(85, DeviceType.Switch)],
+        ["all-devices-app/oven"] = [(39, DeviceType.Appliance)],
+        ["all-devices-app/oven-2"] = [(40, DeviceType.Appliance)],
         ["all-devices-app/power-source"] = [],
         ["all-devices-app/pressure-sensor"] = [(42, DeviceType.Sensor)],
         ["all-devices-app/proximity-ranger"] = [],
         ["all-devices-app/rain-sensor"] = [(44, DeviceType.Sensor)],
-        ["all-devices-app/refrigerator"] = [],
-        ["all-devices-app/refrigerator-2"] = [],
+        ["all-devices-app/refrigerator"] = [(45, DeviceType.Appliance)],
+        ["all-devices-app/refrigerator-2"] = [(46, DeviceType.Appliance)],
         ["all-devices-app/robotic-vacuum-cleaner"] = [(47, DeviceType.Vacuum)],
         ["all-devices-app/room-air-conditioner"] = [(48, DeviceType.Climate)],
         ["all-devices-app/room-air-conditioner-with-sensors"] = [(49, DeviceType.Climate), (89, DeviceType.Sensor), (90, DeviceType.Sensor)],
@@ -85,11 +85,11 @@ public sealed class ChipCaptureMappingTests
         ["chip-camera-app/camera"] = [(1, DeviceType.Camera)],
         ["chip-electrical-protection-app/electrical-protection"] = [(2, DeviceType.Switch)],
         ["chip-energy-gateway-app/energy-gateway"] = [],
-        ["chip-evse-app/evse"] = [(1, DeviceType.Sensor)],
+        ["chip-evse-app/evse"] = [(1, DeviceType.EvCharger)],
         ["chip-lock-app/door-lock"] = [(1, DeviceType.Lock)],
         ["chip-microwave-oven-app/microwave-oven"] = [(1, DeviceType.Appliance)],
         ["chip-rvc-app/robotic-vacuum-cleaner"] = [(1, DeviceType.Vacuum)],
-        ["chip-tv-app/tv"] = [(1, DeviceType.Switch), (2, DeviceType.MediaPlayer)],
+        ["chip-tv-app/tv"] = [(1, DeviceType.MediaPlayer), (2, DeviceType.MediaPlayer)],
         ["closure-app/closure"] = [(1, DeviceType.Cover), (2, DeviceType.Cover), (3, DeviceType.Cover)],
         ["fabric-bridge-app/fabric-bridge"] = [],
         ["lit-icd-app/contact-sensor"] = [(1, DeviceType.Sensor)],
@@ -100,9 +100,9 @@ public sealed class ChipCaptureMappingTests
     private static readonly IReadOnlyDictionary<string, string[]> RefusedDeclaredCommands =
         new Dictionary<string, string[]>
     {
-        ["all-devices-app/cooktop"] = ["76 switch.channels[76].isOn=True", "76 switch.channels[77].isOn=True"],
-        ["all-devices-app/oven"] = ["82 switch.channels[0].isOn=True"],
-        ["all-devices-app/oven-2"] = ["85 switch.channels[0].isOn=True"],
+        ["all-devices-app/cooktop"] = ["11 appliance.channels[76].isOn=True", "11 appliance.channels[77].isOn=True"],
+        ["all-devices-app/oven"] = ["39 appliance.channels[82].isOn=True"],
+        ["all-devices-app/oven-2"] = ["40 appliance.channels[85].isOn=True"],
         ["chip-electrical-protection-app/electrical-protection"] = ["2 switch.channels[0].isOn=True"],
     };
 
@@ -132,6 +132,15 @@ public sealed class ChipCaptureMappingTests
         new(DeviceType.Climate, d => Climate(d).ChildLock is null ? [] : [T("climate.childLock", "locked")]),
         new(DeviceType.Climate, d => [T("climate.mode", "system_off")]),
         new(DeviceType.Vacuum, d => [T("vacuum.command", "start"), T("vacuum.command", "pause"), T("vacuum.command", "return_to_base")]),
+        new(DeviceType.Appliance, d => (((DiscoveredApplianceDevice)d).Channels ?? []).SelectMany(c => (c.Members ?? [])
+            .Where(m => m.IsControllable)
+            .SelectMany(m => m.Member switch
+            {
+                "isOn" => new[] { B($"appliance.channels[{c.Index}].isOn", true), B($"appliance.channels[{c.Index}].isOn", false) },
+                "targetTemperature" => new[] { N($"appliance.channels[{c.Index}].targetTemperature", ((m.MinValue ?? 0) + (m.MaxValue ?? 0)) / 2) },
+                "temperatureLevel" => m.AllowedValues!.Select(t => O($"appliance.channels[{c.Index}].temperatureLevel", t)).ToArray(),
+                _ => [],
+            }))),
         new(DeviceType.Appliance, d => ((DiscoveredApplianceDevice)d).Command?.AllowedValues.Select(token => T("appliance.command", token)) ?? []),
         new(DeviceType.Appliance, d => ((DiscoveredApplianceDevice)d).Mode is { IsControllable: true } mode
             ? mode.AllowedValues.Select(token => O("appliance.mode", token))
@@ -378,6 +387,7 @@ public sealed class ChipCaptureMappingTests
         DiscoveredChimeDevice => DeviceType.Chime,
         DiscoveredSceneControllerDevice => DeviceType.SceneController,
         DiscoveredMediaPlayerDevice => DeviceType.MediaPlayer,
+        DiscoveredEvChargerDevice => DeviceType.EvCharger,
         DiscoveredUnknownDevice => DeviceType.Unknown,
         _ => throw new InvalidOperationException($"{device.GetType().Name} has no device type in this test"),
     };

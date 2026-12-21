@@ -158,6 +158,16 @@ public static class MatterStateTranslator
         finally { LastScopeParses = ActiveParseScope?.ParseCount ?? 0; ActiveParseScope?.Dispose(); ActiveParseScope = null; }
     }
 
+    private static CanonicalDevice BuildOnOffDevice(
+        MatterClusterMapper.DeviceClass? deviceClass, Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId) => deviceClass switch
+    {
+        MatterClusterMapper.DeviceClass.Light => BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+        MatterClusterMapper.DeviceClass.Switch => BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+        _ => BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, deviceTypeId),
+    };
+
     private static CanonicalDevice? TranslateCore(
         Guid id, string sourceId, string friendlyName, IReadOnlyDictionary<uint, string> snapshot,
         bool online, DateTimeOffset? lastUpdateUtc, uint deviceTypeId)
@@ -171,7 +181,8 @@ public static class MatterStateTranslator
             ? AppendBatteryUnmapped(unmapped, batteryLevel, batteryLow)
             : unmapped;
 
-        return MatterClusterMapper.ClassOf(deviceTypeId, clusters) switch
+        var deviceClass = MatterClusterMapper.ClassOf(deviceTypeId, clusters);
+        return deviceClass switch
         {
             MatterClusterMapper.DeviceClass.Camera =>
                 BuildCamera(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
@@ -179,15 +190,12 @@ public static class MatterStateTranslator
                 BuildVacuum(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel),
             MatterClusterMapper.DeviceClass.Chime =>
                 BuildChime(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
-            MatterClusterMapper.DeviceClass.Light => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                : null,
-            MatterClusterMapper.DeviceClass.Switch => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                : null,
-            MatterClusterMapper.DeviceClass.Outlet => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                : null,
+            MatterClusterMapper.DeviceClass.Light or MatterClusterMapper.DeviceClass.Switch or MatterClusterMapper.DeviceClass.Outlet
+                => clusters.Contains(MatterClusterMapper.ClusterOnOff)
+                    ? BuildOnOffDevice(
+                        deviceClass, id, sourceId, friendlyName, snapshot, online, lastUpdateUtc,
+                        unmappedForLightSwitch, deviceTypeId)
+                    : null,
             MatterClusterMapper.DeviceClass.SceneController =>
                 new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
                     UnmappedProperties: unmapped, BatteryLevel: batteryLevel, BatteryLow: batteryLow),
@@ -213,6 +221,12 @@ public static class MatterStateTranslator
                 BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.Speaker =>
                 BuildSpeaker(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch),
+            MatterClusterMapper.DeviceClass.EvCharger => MatterEvCharger.Publishes(snapshot)
+                ? BuildEvCharger(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped)
+                : null,
+            MatterClusterMapper.DeviceClass.VideoPlayer => MatterVideoPlayer.Publishes(snapshot)
+                ? BuildVideoPlayer(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                : null,
             _ => BuildSensor(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, deviceTypeId,
                 unmapped, batteryLevel, batteryLow),
         };
@@ -361,7 +375,10 @@ public static class MatterStateTranslator
             TargetTemperature: target is { } t ? t / CentiDegreePerDegree : null,
             Mode: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode),
             AwayMode: null,
-            UnmappedProperties: unmapped);
+            UnmappedProperties: unmapped)
+        {
+            Boost = MatterWaterHeaterBoost.ReadBoost(snapshot),
+        };
     }
 
     private readonly record struct BooleanStateReading(
@@ -859,10 +876,13 @@ public static class MatterStateTranslator
     private static OutletDevice BuildOutlet(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
-        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId)
     {
         var on = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false;
-        var channels = new List<OutletChannel> { new(1, on, null, "On/Off") };
+        var channels = new List<OutletChannel>
+        {
+            new(1, on, null, "On/Off") { Brightness = MatterOutletBrightness.Percent(deviceTypeId, snapshot) },
+        };
         return new OutletDevice(id, sourceId, friendlyName, online, ts, channels, ReadPowerSpec(snapshot),
             UnmappedProperties: unmapped);
     }
@@ -973,7 +993,11 @@ public static class MatterStateTranslator
             StatusLight: ReadBool(snapshot, av, MatterClusterMapper.CameraAttrStatusLightEnabled),
             ChimeEnabled: ReadBool(snapshot, MatterClusterMapper.ClusterChime, MatterClusterMapper.ChimeAttrEnabled),
             MotionSensitivity: ReadInt(snapshot, MatterClusterMapper.ClusterZoneManagement, MatterClusterMapper.ZoneAttrSensitivity),
-            UnmappedProperties: unmapped);
+            UnmappedProperties: unmapped)
+        {
+            Light = MatterCameraMembers.ReadLight(snapshot),
+            LightBrightness = MatterCameraMembers.ReadBrightness(snapshot),
+        };
     }
 
     private readonly record struct LightColor(int? Temperature, ColorValue? Color, string? Mode);
@@ -1052,6 +1076,43 @@ public static class MatterStateTranslator
             IsMuted: isOn is { } on ? !on : null,
             UnmappedProperties: unmapped);
     }
+
+    private static EvChargerDevice BuildEvCharger(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var power = ReadPowerSpec(snapshot);
+        return new EvChargerDevice(id, sourceId, friendlyName, online, ts,
+            State: MatterEvCharger.ReadState(snapshot),
+            ChargingEnabled: MatterEvCharger.ReadChargingEnabled(snapshot),
+            MaximumChargeCurrent: MatterEvCharger.ReadMaximumChargeCurrent(snapshot),
+            CircuitCapacity: MatterEvCharger.ReadCircuitCapacity(snapshot),
+            SessionEnergy: MatterEvCharger.ReadSessionEnergy(snapshot),
+            SessionDuration: MatterEvCharger.ReadSessionDuration(snapshot),
+            Power: power?.Power,
+            Energy: power?.Energy,
+            Mode: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterEnergyEvseMode),
+            Fault: MatterEvCharger.ReadFault(snapshot),
+            StateOfCharge: MatterEvCharger.ReadStateOfCharge(snapshot),
+            UnmappedProperties: unmapped);
+    }
+
+    private static MediaPlayerDevice BuildVideoPlayer(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped) =>
+        new(id, sourceId, friendlyName, online, ts,
+            State: MatterVideoPlayer.ReadState(snapshot),
+            Volume: ReadNumber(snapshot, MatterClusterMapper.ClusterLevelControl, AttrCurrentLevel) is { } level
+                ? ZclLevelToPercent(level)
+                : null,
+            UnmappedProperties: unmapped,
+            Position: MatterVideoPlayer.ReadPosition(snapshot),
+            Duration: MatterVideoPlayer.ReadDuration(snapshot))
+        {
+            IsOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff),
+        };
 
     private static ValveDevice BuildValve(
         Guid id, string sourceId, string friendlyName,
@@ -1318,7 +1379,7 @@ public static class MatterStateTranslator
         return null;
     }
 
-    private static bool? ReadBool(IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId)
+    internal static bool? ReadBool(IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId)
     {
         if (!TryGetAttribute(snapshot, clusterId, attrId, out var el)) return null;
         return el.ValueKind switch

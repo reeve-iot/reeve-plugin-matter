@@ -1,3 +1,4 @@
+using Reeve.Contracts;
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -336,6 +337,16 @@ internal sealed class CapturingDeviceEventSink : IDeviceEventSink
 
     public Task DeviceCapabilitiesChangedAsync(string deviceSourceId, CapabilityAvailabilityDescriptor descriptor, CancellationToken cancellationToken)
         => Task.CompletedTask;
+
+    public List<(string SourceId, DeviceEventOccurredEvent Event)> Events { get; } = new();
+
+    public Task DeviceEventOccurredAsync(
+        string deviceSourceId, DeviceEventOccurredEvent @event, string? rawPayload, DateTimeOffset? observedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        lock (_gate) Events.Add((deviceSourceId, @event));
+        return Task.CompletedTask;
+    }
 
     public List<(string SourceId, bool Online)> AvailabilityChanges { get; } = new();
     private readonly object _availGate = new();

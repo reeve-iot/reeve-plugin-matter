@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+This release needs a host with SDK 1.12.0 or a later 1.x.
+
 ### Added
 
 - A Thermostat or Room Air Conditioner is a Climate device. It shows the running state from the thermostat's relay
@@ -20,13 +22,35 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   device accepts it.
 - An endpoint with the Water Heater device type is a Water heater device. It shows and sets on and off, the target
   temperature within the device's limits and the mode, and shows the current temperature.
+- A Refrigerator, Cooktop or Oven with Temperature Controlled Cabinet or Cook Surface endpoints beneath it is one Appliance
+  device with a channel per cabinet or cook surface, each showing and setting only what the cabinet serves: on and off, target
+  temperature within the range the device serves, temperature level, and the measured temperature. A dimmable plug shows and
+  sets its brightness.
+- A refrigerator, cooktop or oven becomes an Appliance device, also without endpoints beneath it: a cooktop or oven that
+  serves On/Off shows and sets whether it is on, and a refrigerator with nothing to show stays unmapped. The device that
+  was a Switch moves to the Appliance device once, under the same source id. A refrigerator, cooktop or oven endpoint that
+  serves its own measurements or operational state is not combined with its cabinets or cook surfaces, so those readings stay.
+- A camera shows and sets its light and brightness, from OnOff and LevelControl on the camera endpoint or on a light endpoint beneath it, and declares `camera.doorbellPressed` when a Doorbell or Generic Switch endpoint beneath it or on it exists; a press raises the event on the camera. A light with colour stays its own device.
+- A water heater shows and sets boost and its duration where the device accepts the Boost command.
+- An endpoint with the EVSE device type is an EV charger device, showing state, charging enabled, charge current limits, session energy and duration, mode, fault, power, energy and state of charge where served, and enabling and disabling charging.
+- A Casting Video Player or Basic Video Player is a media player with power, playback state, position, duration, volume and the playback commands the device lists.
+- A reading of an endpoint that joins an appliance or a camera and that the device type cannot show, such as its battery, now reaches Reeve as an unmapped property of the joined device.
 
 ### Changed
 
+- An Audio Doorbell or Video Doorbell is a Camera device by device type. A Doorbell, Generic Switch or light endpoint beneath a camera or doorbell is part of the camera, so it is no longer a device of its own; Reeve retires the old device and keeps its history, and references to it need repair.
+- A refrigerator, cooktop or oven that was published as separate devices, or as a switch strip of its cook surfaces, is one
+  Appliance device. Reeve retires the old devices and keeps their history, and the new one starts without history. Scenes,
+  automations and other references to the old devices need repair.
 - An existing water heater is published as a Water heater device instead of a Climate device, and an existing washer, dryer,
   dishwasher that showed a Switch is published as an Appliance device. Reeve retires the old device and
   keeps its history, and the new one starts without history. Scenes, automations and other references to the old device need
   repair. A microwave oven, and a washer, dryer or dishwasher without On/Off, that showed nothing now appears.
+- A Casting Video Player or Basic Video Player that was published as a Switch is published as a media player under the same
+  source id, an EVSE that was published as a Sensor is published as an EV charger under the same source id, and a video
+  doorbell's Doorbell or Generic Switch endpoint, which an older version folded into the node's button device, is part of
+  the camera, whose press is the first event of the press. Reeve retires the old devices and keeps their history, and the new
+  ones start without history. Scenes, automations and other references to them need repair.
 - A valve no longer declares a stopped state, which Matter cannot do.
 - An endpoint with the On/Off Plug-in Unit or Dimmable Plug-in Unit device type is an Outlet device instead of a Switch.
   It shows power, voltage and current from ElectricalPowerMeasurement and energy from ElectricalEnergyMeasurement when the

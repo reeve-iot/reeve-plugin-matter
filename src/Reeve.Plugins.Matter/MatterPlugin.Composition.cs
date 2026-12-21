@@ -57,7 +57,9 @@ public sealed partial class MatterPlugin
             && pair.First.Members.Length == pair.Second.Members.Length
             && pair.First.Members.Zip(pair.Second.Members).All(m =>
                 m.First.EndpointId == m.Second.EndpointId && m.First.Clusters.SequenceEqual(m.Second.Clusters)
-                && (m.First.DeviceTypes ?? []).SequenceEqual(m.Second.DeviceTypes ?? [])));
+                && (m.First.DeviceTypes ?? []).SequenceEqual(m.Second.DeviceTypes ?? [])
+                && m.First.Label == m.Second.Label)
+            && pair.First.Kind == pair.Second.Kind);
 
     private void SyncStoredCompositions(StoredNode current)
     {
@@ -132,6 +134,24 @@ public sealed partial class MatterPlugin
             return MatterStateTranslator.Translate(deviceId, sourceId, friendlyName, snapshot, online, DateTimeOffset.UtcNow, deviceTypeId);
 
         var composition = CompositionAnchoredAt(nodeId, endpointId);
+        if (composition is not null && MatterAbsorption.IsChannelComposition(composition)
+            && MatterClusterMapper.ApplianceClassToken(deviceTypeId) is { } classToken)
+        {
+            return new ApplianceDevice(deviceId, sourceId, friendlyName, online, DateTimeOffset.UtcNow,
+                DeviceClass: classToken,
+                IsOn: MatterStrips.ReadOn(snapshot),
+                UnmappedProperties: WithMemberUnmapped(
+                    MatterStateTranslator.Translate(
+                        deviceId, sourceId, friendlyName, snapshot, online, DateTimeOffset.UtcNow, deviceTypeId)?.UnmappedProperties,
+                    MemberUnmappedState(deviceId, friendlyName, online, nodeId, composition)))
+            {
+                Channels = MatterApplianceChannelView.State(ChannelSourcesOf(nodeId, composition, served: true)),
+            };
+        }
+
+        if (composition is not null && MatterAbsorption.IsMemberComposition(composition))
+            return ComposedMemberState(deviceId, sourceId, friendlyName, snapshot, online, deviceTypeId, nodeId, composition);
+
         var memberTypes = (composition?.Members ?? []).ToDictionary(m => m.EndpointId, m => m.DeviceTypes ?? []);
         CanonicalDevice? Map(ushort endpoint, IReadOnlyDictionary<uint, string> clusters) =>
             MatterStateTranslator.Translate(
@@ -154,6 +174,32 @@ public sealed partial class MatterPlugin
         ulong nodeId, string sourceId, string friendlyName, IReadOnlyList<uint> deviceTypes, uint deviceTypeId,
         IReadOnlyDictionary<uint, string> snapshot, StoredComposition? composition)
     {
+        if (composition is not null && MatterAbsorption.IsChannelComposition(composition)
+            && MatterClusterMapper.ApplianceClassToken(deviceTypeId) is { } classToken)
+        {
+            return new DiscoveredApplianceDevice(sourceId, friendlyName, null,
+                DeviceClass: new DiscoveredEnumFeature("device_class", "Device Class", false, [classToken]),
+                IsOn: snapshot.ContainsKey(MatterClusterMapper.ClusterOnOff)
+                    ? new DiscoveredToggleFeature(MatterClusterMapper.OnOffFeatureId, MatterClusterMapper.OnOffLabel, true)
+                    : null,
+                UnmappedProperties: WithMemberUnmapped(
+                    MapEndpoint(sourceId, friendlyName, snapshot, deviceTypes, deviceTypeId).UnmappedProperties,
+                    MemberUnmappedDiscovery(nodeId, friendlyName, composition)))
+            {
+                Channels = MatterApplianceChannelView.Channels(ChannelSourcesOf(nodeId, composition, served: false)),
+            };
+        }
+
+        if (composition is not null && MatterAbsorption.IsMemberComposition(composition))
+        {
+            var flat = MergedWithMembers(nodeId, composition, snapshot, served: false);
+            var host = MapEndpoint(sourceId, friendlyName, flat, deviceTypes, deviceTypeId);
+            return host with
+            {
+                UnmappedProperties = WithMemberUnmapped(host.UnmappedProperties, MemberUnmappedDiscovery(nodeId, friendlyName, composition)),
+            };
+        }
+
         var anchor = composition?.Anchor ?? (TryParseDeviceAddress(sourceId, out _, out var endpointId) ? endpointId : RootEndpointId);
         var memberTypes = (composition?.Members ?? []).ToDictionary(m => m.EndpointId, m => m.DeviceTypes ?? []);
         TypedDiscoveredDevice? Map(ushort endpoint, IReadOnlyDictionary<uint, string> clusters) =>
@@ -169,6 +215,15 @@ public sealed partial class MatterPlugin
             Map, MergeDiscoveredSensors, device => device is DiscoveredSensorDevice, anchor, OwnReadings(nodeId, anchor, snapshot), members)!;
     }
 
+    private IReadOnlyList<ApplianceChannelSource> ChannelSourcesOf(ulong nodeId, StoredComposition composition, bool served) =>
+        composition.Members.Select(m =>
+        {
+            var held = _stateAccumulator.Snapshot(DeviceSourceId(nodeId, m.EndpointId));
+            return new ApplianceChannelSource(
+                m.EndpointId, m.Label,
+                m.Clusters.Where(c => !served || held.ContainsKey(c)).ToDictionary(c => c, c => held.GetValueOrDefault(c) ?? "{}"));
+        }).ToList();
+
     private TypedDiscoveredDevice WithMemberReplacements(TypedDiscoveredDevice discovered)
     {
         if (!TryParseDeviceAddress(discovered.SourceId, out var nodeId, out var endpointId)
@@ -177,16 +232,44 @@ public sealed partial class MatterPlugin
             return discovered;
 
         var retiredEndpoints = MatterComposition.RetiredEndpoints(all);
+        var asChannels = MatterAbsorption.IsChannelComposition(composition);
+        var strip = asChannels && _stripEndpoints.TryGetValue(nodeId, out var folded) ? folded : [];
+        var stripSource = strip.Length > 0 ? DeviceSourceId(nodeId, strip.Min()) : null;
         var retired = composition.Members.Where(m => retiredEndpoints.Contains(m.EndpointId)).Select(m =>
-            new SourceChannelReplacement(
-                DeviceSourceId(nodeId, m.EndpointId), OldChannelSourceId: null, discovered.SourceId, PreCompositionChannelNumber));
+            asChannels
+                ? new SourceChannelReplacement(
+                    strip.Contains(m.EndpointId) ? stripSource! : DeviceSourceId(nodeId, m.EndpointId),
+                    OldChannelSourceId: null, discovered.SourceId, m.EndpointId)
+                { OldChannelNumber = strip.Contains(m.EndpointId) ? m.EndpointId : PreCompositionChannelNumber }
+                : new SourceChannelReplacement(
+                    DeviceSourceId(nodeId, m.EndpointId), OldChannelSourceId: null, discovered.SourceId, PreCompositionChannelNumber));
         return discovered with { Replacements = (discovered.Replacements ?? []).Concat(retired).Distinct().ToList() };
     }
 
     private const int PreCompositionChannelNumber = 1;
 
+    private bool StructureComposesChannels(StoredNode node)
+    {
+        if (node.EndpointsPastWalkCeiling > 0) return false;
+        var rows = node.EndpointStructure ?? [];
+        if (rows.Any(r => r.Outcome == MatterEndpointOutcomes.NotRead)) return false;
+        var candidates = rows
+            .Select(r => ChannelCandidate.Of(r.EndpointId, r.DeviceTypes, r.ServerList, r.Parts))
+            .Append(ChannelCandidate.Of(RootEndpointId, [], [], node.KnownPartsList ?? rows.Select(r => r.EndpointId).ToArray()))
+            .ToList();
+        if (!candidates.Any(c => MatterAbsorption.IsHostType(c.DeviceTypes)) || !candidates.Any(c => !MatterAbsorption.IsHostType(c.DeviceTypes) && MatterAbsorption.Participates(c)))
+            return false;
+        if (rows.Any(r => r.EndpointId != RootEndpointId && r.DescriptorRead && r.Parts is null)) return true;
+        var known = KnownCompositions(node).Where(MatterAbsorption.IsAbsorbed).OrderBy(c => c.Anchor).ThenBy(c => c.Kind, StringComparer.Ordinal).ToList();
+        var decided = MatterAbsorption.Decide(candidates);
+        return decided.Count != known.Count
+            || decided.Zip(known).Any(p => p.First.Anchor != p.Second.Anchor || p.First.Kind != p.Second.Kind
+                || !p.First.Members.Select(m => m.EndpointId).SequenceEqual(p.Second.Members.Select(m => m.EndpointId)));
+    }
+
     private bool InterviewsCompose(StoredNode node, StoredEndpointInterview[] appInterviews)
     {
+        if (StructureComposesChannels(node)) return true;
         if (KnownCompositions(node).Length > 0) return KnownCompositionBuild(node) != RunningBuild;
         if (appInterviews.Any(iv => IsBridged(iv) || iv.DeviceTypes.Contains(MatterClusterMapper.DeviceTypeAggregator)))
             return false;
@@ -273,20 +356,23 @@ public sealed partial class MatterPlugin
 
     private async Task<(IReadOnlyList<StoredComposition> Compositions, bool StampsRunningBuild)> PublishHeldEndpointsAsync(
         StoredNode node, IReadOnlyList<WalkedEndpoint> held, Func<ushort, ushort> groupOf, bool groupingKnown,
-        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, CancellationToken ct)
+        HashSet<ushort> noVerdict, IReadOnlyList<ushort> partsList, IReadOnlyList<StoredComposition> channelCompositions,
+        CancellationToken ct)
     {
-        var previous = KnownCompositions(node);
+        var previous = KnownCompositions(node).Where(c => !MatterAbsorption.IsAbsorbed(c)).ToArray();
+        var channelEndpoints = channelCompositions.SelectMany(c => c.Members.Select(m => m.EndpointId).Append(c.Anchor)).ToHashSet();
+        var readingHeld = held.Where(h => !channelEndpoints.Contains(h.Id)).ToList();
         var unfinished = noVerdict.Select(groupOf).ToHashSet();
         bool Unfinished(ushort endpoint) => !groupingKnown || unfinished.Contains(groupOf(endpoint));
-        var decided = held.Where(h => !Unfinished(h.Id))
+        var decided = readingHeld.Where(h => !Unfinished(h.Id))
             .GroupBy(h => groupOf(h.Id))
             .SelectMany(g => DecideGroup(node, g));
         var kept = groupingKnown && unfinished.Count == 0
             ? []
-            : KeepPreviousCompositions(node, previous.Where(c => Unfinished(c.Anchor)).ToArray(), held, partsList, noVerdict);
-        var compositions = decided.Concat(kept).OrderBy(c => c.Anchor).ToList();
+            : KeepPreviousCompositions(node, previous.Where(c => Unfinished(c.Anchor)).ToArray(), readingHeld, partsList, noVerdict);
+        var compositions = decided.Concat(kept).Concat(channelCompositions).OrderBy(c => c.Anchor).ToList();
 
-        if (compositions.Count > 0 || previous.Length > 0) await CommitCompositionsAsync(node, compositions, ct);
+        if (compositions.Count > 0 || KnownCompositions(node).Length > 0) await CommitCompositionsAsync(node, compositions, ct);
         var stamps = compositions.Count > 0
             && ((groupingKnown && unfinished.Count == 0) || kept.Count == 0 || KnownCompositionBuild(node) == RunningBuild);
 

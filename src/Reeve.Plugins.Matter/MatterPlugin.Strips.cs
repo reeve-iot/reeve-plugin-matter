@@ -162,7 +162,9 @@ public sealed partial class MatterPlugin
         foreach (var candidate in ordered)
         {
             var label = await ReadEndpointLabelAsync(node.NodeId, candidate.EndpointId, candidate.Advertised, ct);
-            members.Add(new MatterStripMember(candidate.EndpointId, label ?? string.Empty));
+            members.Add(new MatterStripMember(
+                candidate.EndpointId, label ?? string.Empty,
+                (candidate.Device as DiscoveredOutletDevice)?.Channels.FirstOrDefault()?.Members));
         }
 
         TypedDiscoveredDevice strip = ordered[0].Device switch
@@ -231,7 +233,8 @@ public sealed partial class MatterPlugin
         var version = StateVersionOf(anchorSource);
         Func<ushort, IReadOnlyDictionary<uint, string>> snapshotOf = ep => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, ep));
         var channels = MatterStrips.ChannelsOf(members, snapshotOf);
-        var outletChannels = MatterStrips.OutletChannelsOf(members, snapshotOf);
+        var outletChannels = MatterStrips.OutletChannelsOf(
+            members, snapshotOf, ep => _deviceTypeIds.TryGetValue(DeviceSourceId(nodeId, ep), out var type) ? type : 0u);
         if (channels is null || outletChannels is null)
         {
             LogStateHeldBack(_logger, _instanceId, anchorSource);
@@ -291,23 +294,46 @@ public sealed partial class MatterPlugin
                 $"'{deviceSourceId}' is a channel of '{anchorSource}' now; address that device. Nothing was sent.");
 
         var targets = MatterStrips.ResolveCommand(command, members);
+        var writesByEndpoint = targets.Select(target =>
+        {
+            var endpointSource = DeviceSourceId(nodeId, target.EndpointId);
+            var snapshot = _stateAccumulator.Snapshot(endpointSource);
+            var writes = new List<MatterCommandTranslator.ClusterWrite>();
+            if (target.On is { } on)
+                writes.Add(new MatterCommandTranslator.ClusterWrite(MatterClusterMapper.ClusterOnOff, 0, on ? "true" : "false"));
+            if (target.Brightness is { } brightness)
+            {
+                var deviceTypeId = _deviceTypeIds.TryGetValue(endpointSource, out var type) ? type : 0u;
+                writes.AddRange(MatterOutletBrightness.Write(deviceTypeId, snapshot, brightness));
+            }
+
+            return (target.EndpointId, Writes: writes, Snapshot: snapshot);
+        }).ToList();
+        RefuseWhatEndpointsDoNotAccept(
+            deviceSourceId, writesByEndpoint.Select(t => (t.EndpointId, (IReadOnlyList<MatterCommandTranslator.ClusterWrite>)t.Writes,
+                (IReadOnlyList<MatterCommandTranslator.ClusterInvoke>)[], t.Snapshot)));
+
+        foreach (var (endpointId, writes, _) in writesByEndpoint)
+        foreach (var write in writes)
+            await WriteClusterAttributeAsync(nodeId, endpointId, write.ClusterId, write.AttributeId, write.ValueJson, ct);
+
+        await ReadBackAndEmitAsync(nodeId, ct);
+    }
+
+    private static void RefuseWhatEndpointsDoNotAccept(
+        string deviceSourceId,
+        IEnumerable<(ushort EndpointId, IReadOnlyList<MatterCommandTranslator.ClusterWrite> Writes,
+            IReadOnlyList<MatterCommandTranslator.ClusterInvoke> Invokes, IReadOnlyDictionary<uint, string> Snapshot)> targets)
+    {
         var refusals = targets
             .SelectMany(target => MatterWireConformance.Refusals(
-                [new MatterCommandTranslator.ClusterWrite(MatterClusterMapper.ClusterOnOff, 0, target.On ? "true" : "false")],
-                [],
-                colorIsTemperatureOnly: false,
-                _stateAccumulator.Snapshot(DeviceSourceId(nodeId, target.EndpointId)))
+                target.Writes, target.Invokes, colorIsTemperatureOnly: false, target.Snapshot)
                 .Select(refusal => $"endpoint {target.EndpointId}: {refusal}"))
             .ToArray();
         if (refusals.Length > 0)
             throw new MatterCommandNotTranslatableException(
                 $"Typed command for {deviceSourceId} needs {string.Join("; ", refusals)}. The device does not offer it, "
                 + "so none of the command's standard values was sent.");
-
-        foreach (var (endpointId, on) in targets)
-            await WriteClusterAttributeAsync(nodeId, endpointId, MatterClusterMapper.ClusterOnOff, 0, on ? "true" : "false", ct);
-
-        await ReadBackAndEmitAsync(nodeId, ct);
     }
 
     private bool InterviewsFoldSwitches(StoredNode node, StoredEndpointInterview[] appInterviews)

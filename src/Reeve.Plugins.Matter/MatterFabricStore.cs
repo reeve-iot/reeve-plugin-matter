@@ -376,7 +376,8 @@ public sealed partial class MatterFabricStore
             return compositions
                 .Select(c => new StoredComposition(
                     c.Anchor,
-                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters, m.DeviceTypes)).OrderBy(m => m.EndpointId).ToArray()))
+                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).OrderBy(m => m.EndpointId).ToArray(),
+                    c.Kind))
                 .OrderBy(c => c.Anchor)
                 .ToArray();
 
@@ -412,7 +413,8 @@ public sealed partial class MatterFabricStore
                 d.ServerList ?? Array.Empty<uint>(),
                 d.DescriptorRead,
                 d.Outcome ?? MatterEndpointOutcomes.Unreadable,
-                ToStoredManufacturerClusters(d.ManufacturerClusters)))
+                ToStoredManufacturerClusters(d.ManufacturerClusters),
+                d.Parts))
             .ToArray();
     }
 
@@ -455,7 +457,7 @@ public sealed partial class MatterFabricStore
         node.Compositions is { Length: > 0 } compositions
             ? compositions
                 .Select(c => new CompositionDto(
-                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters, m.DeviceTypes)).ToArray()))
+                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).ToArray(), c.Kind))
                 .ToArray()
             : null,
         node.Compositions is { Length: > 0 } ? node.CompositionBuild : null);
@@ -482,7 +484,8 @@ public sealed partial class MatterFabricStore
                 s.ServerList?.Length > 0 ? s.ServerList : null,
                 s.DescriptorRead,
                 s.Outcome,
-                ToManufacturerClusterDtos(s.ManufacturerClusters)))
+                ToManufacturerClusterDtos(s.ManufacturerClusters),
+                s.Parts))
             .ToArray();
     }
 
@@ -650,7 +653,8 @@ public sealed partial class MatterFabricStore
         uint[]? ServerList,
         bool DescriptorRead,
         string? Outcome,
-        ManufacturerClusterDto[]? ManufacturerClusters = null);
+        ManufacturerClusterDto[]? ManufacturerClusters = null,
+        ushort[]? Parts = null);
 
     private sealed record FabricDto(
         Guid Id,
@@ -686,9 +690,9 @@ public sealed partial class MatterFabricStore
 
     private sealed record MeasurementFoldDto(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
 
-    private sealed record ComposedMemberDto(ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null);
+    private sealed record ComposedMemberDto(ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null, string? Label = null);
 
-    private sealed record CompositionDto(ushort Anchor, ComposedMemberDto[] Members);
+    private sealed record CompositionDto(ushort Anchor, ComposedMemberDto[] Members, string? Kind = null);
 
     [JsonSourceGenerationOptions(
         PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -759,7 +763,8 @@ public sealed record StoredEndpointStructure(
     uint[] ServerList,
     bool DescriptorRead,
     string Outcome,
-    StoredManufacturerCluster[]? ManufacturerClusters = null);
+    StoredManufacturerCluster[]? ManufacturerClusters = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] ushort[]? Parts = null);
 
 public sealed record StoredNode(
     Guid Id,
@@ -786,6 +791,7 @@ public sealed record StoredNode(
     bool? WalkComplete = null,
     string? CompositionBuild = null);
 
-public sealed record StoredComposedMember(ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null);
+public sealed record StoredComposedMember(
+    ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null, string? Label = null);
 
-public sealed record StoredComposition(ushort Anchor, StoredComposedMember[] Members);
+public sealed record StoredComposition(ushort Anchor, StoredComposedMember[] Members, string? Kind = null);

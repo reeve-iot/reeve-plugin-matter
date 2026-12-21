@@ -288,13 +288,14 @@ public sealed class MatterApplianceTests
     [InlineData(0x0070u)]
     [InlineData(0x0078u)]
     [InlineData(0x007Bu)]
-    public void Refrigerators_cooktops_and_ovens_stay_what_they_were(uint deviceType)
+    public void Refrigerators_cooktops_and_ovens_are_appliances_with_their_own_class_and_power_switch(uint deviceType)
     {
-        var clusters = Appliance((OnOff, """{"0":false}"""), (OperationalState, StateJson));
+        var clusters = Appliance((OnOff, """{"0":false}"""));
 
-        MatterClusterMapper.Map(SourceId, "Cabinet", clusters, [deviceType]).Should().BeOfType<DiscoveredSwitchDevice>();
+        MatterClusterMapper.Map(SourceId, "Cabinet", clusters, [deviceType]).Should().BeOfType<DiscoveredApplianceDevice>()
+            .Which.IsOn.Should().NotBeNull();
         MatterStateTranslator.Translate(Guid.Empty, SourceId, "Cabinet", clusters, true, null, deviceType)
-            .Should().BeOfType<SwitchDevice>();
+            .Should().BeOfType<ApplianceDevice>().Which.IsOn.Should().BeFalse();
     }
 
     [Fact]

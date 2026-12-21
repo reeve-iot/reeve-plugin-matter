@@ -26,7 +26,9 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | WaterValve | `0x0042` | Valve |
 | Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
-| Camera / FloodlightCamera / SnapshotCamera | `0x0142`,`0x0144`,`0x0145` | Camera, even beside light clusters |
+| Camera / FloodlightCamera / SnapshotCamera / AudioDoorbell / VideoDoorbell | `0x0142`,`0x0144`,`0x0145`,`0x0141`,`0x0143` | Camera, even beside light clusters |
+| CastingVideoPlayer / BasicVideoPlayer | `0x0023`,`0x0028` | MediaPlayer; see "Video player" below |
+| EVSE | `0x050C` | EV charger; see "EV charger" below |
 | Chime | `0x0146` | Chime |
 
 Device types that do not select a class but are read for other reasons: ContactSensor `0x0015`, WaterLeakDetector `0x0043`, WaterFreezeDetector `0x0041` and RainSensor `0x0044` disambiguate BooleanState, and Aggregator `0x000E` marks a bridge hub, so its children are bridged endpoints.
@@ -172,7 +174,7 @@ A purifier's separate sensor endpoints join it through the rule in "Measurement 
 
 ### Appliances
 
-An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven device type is an Appliance device whose `deviceClass` is `laundry_washer`, `laundry_dryer`, `dishwasher` or `microwave_oven`. A member is declared only when its cluster, attribute or command is on the device. An endpoint that serves none of them is published as an Unknown device. Refrigerators, cooktops, ovens and their cabinets and cook surfaces are not Appliance devices.
+An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven device type is an Appliance device whose `deviceClass` is `laundry_washer`, `laundry_dryer`, `dishwasher` or `microwave_oven`. A member is declared only when its cluster, attribute or command is on the device. An endpoint that serves none of them is published as an Unknown device. Refrigerator `0x0070`, Cooktop `0x0078` and Oven `0x007B` endpoints are Appliance devices as well, with `deviceClass` `refrigerator`, `cooktop` or `oven`; they publish when they serve On/Off.
 
 | Member | Source | Notes |
 |---|---|---|
@@ -186,6 +188,19 @@ An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven de
 
 A command the device refuses in its response, or whose command or mode the lists do not name, is refused and the cause is reported.
 
+### Appliance channels
+
+A Refrigerator `0x0070` with Temperature Controlled Cabinet `0x0071` endpoints, a Cooktop `0x0078` with Cook Surface `0x0077` endpoints and an Oven `0x007B` with cabinet or cook surface endpoints are one Appliance device, with the host's source id and one channel per child, numbered by the child's endpoint id. A child is any endpoint beneath the host whose mapped clusters are all among the members below and that serves OnOff or TemperatureControl. A channel is named by the child's UserLabel or FixedLabel, then the label of a Descriptor `TagList` entry, then the semantic tags of the Refrigerator namespace (Refrigerator, Freezer) and the Common Position namespace (Left, Right, Top, Bottom, Middle, Row, Column) joined by a space, then `Endpoint {id}`. The device class is `refrigerator`, `cooktop` or `oven`. Each channel declares only the members its child serves:
+
+| Member | Matter | Writable |
+|---|---|---|
+| `isOn` | OnOff `0x0006` `OnOff` | yes; a child without OnOff declares none. On is refused where the device's `AcceptedCommandList` names only Off, as a cook surface does |
+| `currentTemperature` | TemperatureMeasurement `0x0402` `MeasuredValue`, hundredths of a degree | no |
+| `targetTemperature` | TemperatureControl `0x0056` `TemperatureSetpoint`, with `MinTemperature`, `MaxTemperature` and `Step` as the range | yes, when the device accepts `SetTemperature` |
+| `temperatureLevel` | TemperatureControl `SelectedTemperatureLevel`, an index into `SupportedTemperatureLevels`, whose strings are the allowed values | yes, when the device accepts `SetTemperature` |
+
+A target must lie on the `Step` from the minimum. A target is sent as `SetTemperature` with `TargetTemperature` and a level as `SetTemperature` with `TargetTemperatureLevel`; both in one command are refused. A write to a channel that does not exist, to a member the channel does not declare or declares read-only, outside the range, or with a level the device does not list is refused and nothing is sent. A cabinet or cook surface that carries a typed feature a channel has no member for, or has no appliance above it, stays its own device as before. When a node first composes, the cabinet and cook surface endpoints that were devices are retired into the appliance; Reeve keeps their history, and references to them need repair. See [appliance channels](../architecture/plugin.md#appliance-channels) for the rule.
+
 ### Water heater
 
 An endpoint with the WaterHeater device type `0x050F` is a Water heater device, even though it carries a Thermostat. An endpoint with neither OnOff nor a Thermostat `SystemMode` is published as an Unknown device.
@@ -193,7 +208,8 @@ An endpoint with the WaterHeater device type `0x050F` is a Water heater device, 
 - `waterheater.isOn` follows OnOff `0x0006` when the endpoint has it. Without the OnOff cluster it reads true while Thermostat `SystemMode` `0x001C` is Heat (4) and false otherwise, and writes Heat or Off (0).
 - `currentTemperature` reads `LocalTemperature` `0x0000` and `targetTemperature` reads and writes `OccupiedHeatingSetpoint` `0x0012`, in hundredths of a degree. Each is declared only when the attribute is served. The target's range is `MinHeatSetpointLimit` to `MaxHeatSetpointLimit`, else `AbsMinHeatSetpointLimit` to `AbsMaxHeatSetpointLimit`, else open.
 - `waterheater.mode` is the `SupportedModes` labels of WaterHeaterMode `0x009E`, with `CurrentMode` read back and `ChangeToMode` sent for a choice.
-- A boost, an away mode, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement or the WaterHeaterManagement cluster are not shown.
+- `waterheater.boost` reads WaterHeaterManagement `0x0094` `BoostState` `0x0005` (Active is true). It and `waterheater.boostDuration` are declared only when the cluster serves `BoostState` and its `AcceptedCommandList` names `Boost` `0x00`. Turning boost on sends `Boost` with its `BoostInfo` (field 0) holding `Duration` (field 0 of that struct) from `waterheater.boostDuration`, a whole number of seconds from 1 to 4294967295, and turning it off sends `CancelBoost` `0x01`. Boost on without a duration, a duration without a boost, and a duration outside the range are refused and nothing is sent. The duration is not read back, because Matter does not store it, so `waterheater.boostDuration` always reads as unknown: the client sends it with every boost on.
+- An away mode, the tank level, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement are not shown.
 
 ### Valve `0x0081`
 
@@ -204,6 +220,28 @@ An endpoint with the WaterHeater device type `0x050F` is a Water heater device, 
 A speaker is a media player with a volume and a mute, and no playback state. `OnOff` `0x0006` `OnOff` is the mute inverted: on means sound, off means muted, so `IsMuted` is true when it reads false. `LevelControl` `0x0008` `CurrentLevel` `0x0000` is the volume on the same 0–254 to 0–100 percent scale as a light's brightness. Each slot is declared only when its cluster is present, both are controllable, and every other media player slot stays empty.
 
 `mediaplayer.isMuted` true sends `Off 0x00` and false sends `On 0x01`, both with an empty payload. `mediaplayer.volume` sends `MoveToLevel 0x00` with `Level`, `TransitionTime` 0 and ExecuteIfOff in both option fields, so the volume changes while muted, never `MoveToLevelWithOnOff 0x04`, which would unmute. A nonzero volume sends at least level 1, and the level is kept within `MinLevel` `0x0002` and `MaxLevel` `0x0003` when the device reports them. Volume 0 sends `MoveToLevel` with `MinLevel`, or level 1 when the device does not report it; it never sends `Off`, because muting is the separate toggle.
+
+### Video player `0x0023`, `0x0028`
+
+A Casting Video Player or Basic Video Player is a media player. `OnOff` `0x0006` is its power, `mediaplayer.isOn` (written as On/Off), not a mute. `LevelControl` `0x0008` gives the volume as for a speaker. MediaPlayback `0x0506` gives `CurrentState` `0x0000` (Playing, Paused, NotPlaying as idle, Buffering), `Duration` `0x0002` and `SampledPosition` `0x0003` in seconds, each declared only when the attribute is served. `mediaplayer.command` offers the verbs whose command the device lists: `play` `0x00`, `pause` `0x01`, `stop` `0x02`, `previous` `0x04` and `next` `0x05`, sent with an empty payload; a verb the device does not list is refused before the wire. Source, title, artist and sound mode are not mapped, and the off, standby and on states are not reported because Matter has none. A video player with neither OnOff nor MediaPlayback is an Unknown device.
+
+### EV charger
+
+An endpoint with the EVSE device type `0x050C` is an EV charger. Each member is declared only when the attribute is served.
+
+| Member | Source |
+|---|---|
+| `evcharger.state` | EnergyEvse `0x0099` `State` `0x0000`, as the tokens of the SDK in the order of the spec |
+| `evcharger.chargingEnabled` | `SupplyState` `0x0001`: ChargingEnabled and Enabled are true; Disabled, DisabledError and DisabledDiagnostics are false; DischargingEnabled is not reported. Controllable only when the device lists `Disable` `0x01` and `EnableCharging` `0x02` |
+| `evcharger.maximumChargeCurrent` | `UserMaximumChargeCurrent` `0x0009`, milliamperes as amperes, written as an attribute; the range is `MinimumChargeCurrent` `0x0006` to `CircuitCapacity` `0x0005` |
+| `evcharger.circuitCapacity` | `CircuitCapacity`, amperes |
+| `evcharger.sessionEnergy`, `evcharger.sessionDuration` | `SessionEnergyCharged` `0x0042` in watt-hours, `SessionDuration` `0x0041` in seconds |
+| `evcharger.mode` | the `SupportedModes` labels of EnergyEvseMode `0x009D`, `ChangeToMode` for a choice |
+| `evcharger.fault` | `FaultState` `0x0002` by the name the spec gives, nothing for NoError |
+| `evcharger.stateOfCharge` | `StateOfCharge` `0x0030`, percent |
+| `evcharger.power`, `evcharger.energy` | ElectricalPowerMeasurement `ActivePower` and ElectricalEnergyMeasurement `CumulativeEnergyImported` on the same endpoint, or on an Electrical Sensor endpoint that joins by the measurement composition |
+
+`evcharger.chargingEnabled` true sends `EnableCharging` with `ChargingEnabledUntil` null, `MinimumChargeCurrent` and `MaximumChargeCurrent` set to the charger's `MinimumChargeCurrent` and `CircuitCapacity`, and false sends `Disable`. Enabling without those two attributes served, a current outside the range, and a command the device does not list are refused and nothing is sent. Discharging, targets and diagnostics are not mapped.
 
 ### Window covering `0x0102`
 
@@ -222,7 +260,7 @@ Closure Control reports its position as a discrete value. Closure Dimension repo
 | `cover.moving` | `MainState` Moving | not declared |
 | Features read | Positioning declares `cover.state` and publishes the position; Instantaneous removes `stop` and `cover.moving` | Positioning and not Modulation declare the position and `cover.state` |
 
-`MoveTo` and `SetTarget` are timed commands and are sent with a 10 s timed-invoke window. Without the Positioning feature the endpoint is a Cover with no `cover.state` and no position, and an `open`, `close` or position command is refused; a numeric position sent to a Closure is refused, since it has only the discrete ones. A command the device's `AcceptedCommandList` does not name, such as `Stop` on an Instantaneous closure, is refused before the wire. While the current state's `Latch` is true (`OverallCurrentState.Latch`, `CurrentState.Latch`), the device answers a position change with `INVALID_IN_STATE` unless the command also sets `Latch` false. Reeve never unlatches a closure on its own, because that is a security decision. The latch is checked on the state the command is translated against, after any fresh read of the cluster, so a latch that changed since the last report is read before the decision: `open`, `close` and a position are refused before the wire with a message that tells the operator to unlatch the closure on the device first. `stop` is still sent. A latch the device reports as unknown does not refuse the command. The latch control, speed, calibration, ventilation and pedestrian positions, protection and manual-operation features are not mapped.
+`MoveTo` and `SetTarget` are timed commands and are sent with a 10 s timed-invoke window, as are the commands of DoorLock and EnergyEvse. Without the Positioning feature the endpoint is a Cover with no `cover.state` and no position, and an `open`, `close` or position command is refused; a numeric position sent to a Closure is refused, since it has only the discrete ones. A command the device's `AcceptedCommandList` does not name, such as `Stop` on an Instantaneous closure, is refused before the wire. While the current state's `Latch` is true (`OverallCurrentState.Latch`, `CurrentState.Latch`), the device answers a position change with `INVALID_IN_STATE` unless the command also sets `Latch` false. Reeve never unlatches a closure on its own, because that is a security decision. The latch is checked on the state the command is translated against, after any fresh read of the cluster, so a latch that changed since the last report is read before the decision: `open`, `close` and a position are refused before the wire with a message that tells the operator to unlatch the closure on the device first. `stop` is still sent. A latch the device reports as unknown does not refuse the command. The latch control, speed, calibration, ventilation and pedestrian positions, protection and manual-operation features are not mapped.
 
 ### Light
 
@@ -244,7 +282,7 @@ An endpoint resolves to Camera by device type or by `CameraAvStreamManagement` `
 | ZoneManagement `0x0550` | `Sensitivity` 5, `SensitivityMax` 4 | `camera.motionSensitivity` |
 | Chime `0x0556` | `InstalledSounds` 0, `SelectedChime` 1, `Enabled` 2 | chime sound, chime enabled |
 
-OccupancySensing bit 0 on a camera endpoint reads as `camera.motion`. Volume percent is `(level − min) / (max − min) × 100`. Zoom percent is `(step − 1) / (ZoomMax − 1) × 100`. `NightVision` reads `0` off, `1` on, `2` auto. `TwoWayTalkSupport` reads `0` none, `1` half_duplex, `2` full_duplex. Pan, tilt and zoom are commanded with `MPTZSetPosition` (zoom is field 2) and presets with `MPTZMoveToPreset`.
+OccupancySensing bit 0 on a camera endpoint reads as `camera.motion`. An OnOff on the camera endpoint, or on an endpoint that joins the camera (see [camera members](../architecture/plugin.md#camera-members)), is `camera.light`, and a LevelControl beside it is `camera.lightBrightness`: `CurrentLevel` 0 to 254 as 0 to 100 percent, with `MinLevel` and `MaxLevel` as the range, declared only when the light serves a level. Both are written like a light's: a brightness outside the range or a command the device does not list is refused and nothing is sent, and a light with ColorControl stays a Light device. A Switch cluster on the camera endpoint or on a joined endpoint, such as a Doorbell `0x0148` or a Generic Switch under a Video Doorbell `0x0143` or Audio Doorbell `0x0141` (or under any other camera), makes the camera declare `camera.doorbellPressed` in its event types, and the first event of a press (`InitialPress`, which every momentary switch emits) raises it on the camera once per press; the events that follow it, whatever the switch's features, raise nothing. A Doorbell with no camera above it stays a button. Volume percent is `(level − min) / (max − min) × 100`. Zoom percent is `(step − 1) / (ZoomMax − 1) × 100`. `NightVision` reads `0` off, `1` on, `2` auto. `TwoWayTalkSupport` reads `0` none, `1` half_duplex, `2` full_duplex. Pan, tilt and zoom are commanded with `MPTZSetPosition` (zoom is field 2) and presets with `MPTZMoveToPreset`.
 
 ### Chime `0x0556`
 
@@ -282,7 +320,7 @@ On a multi-endpoint node the application clusters live on endpoint 1 and up, and
 
 ### Outlet
 
-An endpoint with the OnOffPlugInUnit or DimmablePlugInUnit device type is an Outlet device with one channel, numbered 1. The level of a dimmable plug is not shown.
+An endpoint with the OnOffPlugInUnit or DimmablePlugInUnit device type is an Outlet device with one channel, numbered 1. A DimmablePlugInUnit whose endpoint serves LevelControl gives the channel a `brightness` member: `CurrentLevel` as a percentage like a light (0 to 254 is 0 to 100), with `MinLevel` and `MaxLevel` as the member's range. Writing `outlet.channels[n].brightness` sets the level; 0 switches the plug off, and a value above 100, below 0 or outside the range the device serves is refused. A plug of another type, or without LevelControl, has no brightness member and refuses a write to it.
 
 Power comes from ElectricalPowerMeasurement on the same endpoint when the cluster is served. Voltage and current are declared only when the cluster serves `Voltage` and `ActiveCurrent`; the Sensor mapping follows the same rule. Energy comes from ElectricalEnergyMeasurement on the same endpoint and only when `CumulativeEnergyImported` is served. A plug that serves neither has no power members. A separate Electrical Sensor endpoint (`0x0510`) of the same node joins the Outlet by the rule in "Measurement endpoints of one physical device", so its readings show on the plug and its own device is retired.
 

@@ -9,9 +9,9 @@ namespace Reeve.Plugins.Matter;
 public static class MatterClusterMapper
 {
     private const string FeatureMapAttrDecimalKey = "65532";
-    private const string OnOffLabel = "On/Off";
-    private const string OnOffFeatureId = "on_off";
-    private const string CurrentLevelFeatureId = "current_level";
+    internal const string OnOffLabel = "On/Off";
+    internal const string OnOffFeatureId = "on_off";
+    internal const string CurrentLevelFeatureId = "current_level";
     private const string MicrogramsPerCubicMetre = "µg/m³";
 
     public const uint ClusterOnOff = 0x0006;
@@ -20,6 +20,7 @@ public static class MatterClusterMapper
     public const uint ClusterThermostat = 0x0201;
     public const uint ClusterThermostatUserInterfaceConfiguration = 0x0204;
     public const uint ClusterTemperatureMeasurement = 0x0402;
+    public const uint ClusterTemperatureControl = 0x0056;
     public const uint ClusterRelativeHumidityMeasurement = 0x0405;
     public const uint ClusterOccupancySensing = 0x0406;
     public const uint ClusterIlluminanceMeasurement = 0x0400;
@@ -105,6 +106,10 @@ public static class MatterClusterMapper
     public const uint ClusterDishwasherMode      = 0x0059;
     public const uint ClusterMicrowaveOvenMode   = 0x005E;
     public const uint ClusterWaterHeaterMode     = 0x009E;
+    public const uint ClusterEnergyEvse          = 0x0099;
+    public const uint ClusterEnergyEvseMode      = 0x009D;
+    public const uint ClusterMediaPlayback       = 0x0506;
+    public const uint ClusterWaterHeaterManagement = 0x0094;
     internal const string OperationalStateAttrPhaseList = "0";
     internal const string OperationalStateAttrCurrentPhase = "1";
     internal const string OperationalStateAttrCountdownTime = "2";
@@ -251,23 +256,31 @@ public static class MatterClusterMapper
     public const uint DeviceTypeDimmablePlugInUnit   = 0x010B;
     public const uint DeviceTypeFan                  = 0x002B;
     public const uint DeviceTypeAirPurifier          = 0x002D;
+    public const uint DeviceTypeRefrigerator         = 0x0070;
+    public const uint DeviceTypeCooktop              = 0x0078;
+    public const uint DeviceTypeOven                 = 0x007B;
     public const uint DeviceTypeLaundryWasher        = 0x0073;
     public const uint DeviceTypeLaundryDryer         = 0x007C;
     public const uint DeviceTypeDishwasher           = 0x0075;
     public const uint DeviceTypeMicrowaveOven        = 0x0079;
     public const uint DeviceTypeWaterHeater          = 0x050F;
+    public const uint DeviceTypeEvse                 = 0x050C;
     public const uint DeviceTypeDoorLock             = 0x000A;
     public const uint DeviceTypeWindowCovering       = 0x0202;
     public const uint DeviceTypeClosure              = 0x0230;
     public const uint DeviceTypeClosurePanel         = 0x0231;
     public const uint DeviceTypeCamera               = 0x0142;
     public const uint DeviceTypeFloodlightCamera     = 0x0144;
+    public const uint DeviceTypeAudioDoorbell        = 0x0141;
+    public const uint DeviceTypeVideoDoorbell        = 0x0143;
     public const uint DeviceTypeSnapshotCamera       = 0x0145;
     public const uint DeviceTypeRoboticVacuumCleaner = 0x0074;
     public const uint DeviceTypeSmokeCoAlarm         = 0x0076;
     public const uint DeviceTypeWaterValve           = 0x0042;
     public const uint DeviceTypePump                 = 0x0303;
     public const uint DeviceTypeSpeaker              = 0x0022;
+    public const uint DeviceTypeCastingVideoPlayer   = 0x0023;
+    public const uint DeviceTypeBasicVideoPlayer     = 0x0028;
     public const uint DeviceTypeMountedOnOffControl  = 0x010F;
     public const uint DeviceTypeMountedDimmableLoadControl = 0x0110;
 
@@ -283,9 +296,13 @@ public static class MatterClusterMapper
             [DeviceTypeGenericSwitch]         = DeviceClass.SceneController,
             [DeviceTypeCamera]                = DeviceClass.Camera,
             [DeviceTypeFloodlightCamera]      = DeviceClass.Camera,
+            [DeviceTypeAudioDoorbell]         = DeviceClass.Camera,
+            [DeviceTypeVideoDoorbell]         = DeviceClass.Camera,
             [DeviceTypeSnapshotCamera]        = DeviceClass.Camera,
             [DeviceTypeRoboticVacuumCleaner]  = DeviceClass.Vacuum,
             [DeviceTypeSpeaker]               = DeviceClass.Speaker,
+            [DeviceTypeCastingVideoPlayer]    = DeviceClass.VideoPlayer,
+            [DeviceTypeBasicVideoPlayer]      = DeviceClass.VideoPlayer,
             [DeviceTypePump]                  = DeviceClass.Switch,
             [DeviceTypeMountedOnOffControl]   = DeviceClass.Switch,
             [DeviceTypeMountedDimmableLoadControl] = DeviceClass.Switch,
@@ -302,12 +319,16 @@ public static class MatterClusterMapper
             [DeviceTypeLaundryDryer]          = DeviceClass.Appliance,
             [DeviceTypeDishwasher]            = DeviceClass.Appliance,
             [DeviceTypeMicrowaveOven]         = DeviceClass.Appliance,
+            [DeviceTypeRefrigerator]          = DeviceClass.Appliance,
+            [DeviceTypeCooktop]               = DeviceClass.Appliance,
+            [DeviceTypeOven]                  = DeviceClass.Appliance,
             [DeviceTypeWaterHeater]           = DeviceClass.WaterHeater,
+            [DeviceTypeEvse]                  = DeviceClass.EvCharger,
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
             [DeviceTypeChime]                 = DeviceClass.Chime,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet, Appliance, WaterHeater }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet, Appliance, WaterHeater, VideoPlayer, EvCharger }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -456,6 +477,11 @@ public static class MatterClusterMapper
         ClusterDishwasherMode,
         ClusterMicrowaveOvenMode,
         ClusterWaterHeaterMode,
+        ClusterWaterHeaterManagement,
+        ClusterMediaPlayback,
+        ClusterEnergyEvse,
+        ClusterEnergyEvseMode,
+        ClusterTemperatureControl,
     ];
 
     public static bool HasAnyAttribute(string? attrJson)
@@ -585,6 +611,11 @@ public static class MatterClusterMapper
         ClusterDishwasherMode                       => true,
         ClusterMicrowaveOvenMode                    => true,
         ClusterWaterHeaterMode                      => true,
+        ClusterWaterHeaterManagement                => true,
+        ClusterMediaPlayback                        => true,
+        ClusterEnergyEvse                           => true,
+        ClusterEnergyEvseMode                       => true,
+        ClusterTemperatureControl                   => true,
         _ => false,
     };
 
@@ -1112,7 +1143,7 @@ public static class MatterClusterMapper
             return MapAsSwitch(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
         if (deviceClass == DeviceClass.Outlet)
-            return MapAsOutlet(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+            return MapAsOutlet(sourceId, friendlyName, clusterAttributeJsonByClusterId, deviceTypeId);
 
         if (deviceClass == DeviceClass.Camera)
             return MapAsCamera(sourceId, friendlyName, clusterAttributeJsonByClusterId);
@@ -1137,6 +1168,8 @@ public static class MatterClusterMapper
             DeviceClass.WaterHeater => MapAsWaterHeater(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.EvCharger => MapAsEvCharger(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.VideoPlayer => MapAsVideoPlayer(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
                 FilterUnmapped(unmapped, ClusterSwitch),
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
@@ -1180,14 +1213,20 @@ public static class MatterClusterMapper
     private static TypedDiscoveredDevice MapAsOutlet(
         string sourceId,
         string friendlyName,
-        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        uint deviceTypeId)
     {
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
         var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
         if (!clusterIds.Contains(ClusterOnOff))
             return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
 
-        var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true);
+        var channel = new DiscoveredSwitchChannel(1, OnOffLabel, OnOffFeatureId, true)
+        {
+            Members = MatterOutletBrightness.Declare(deviceTypeId, clusterAttributeJsonByClusterId) is { } brightness
+                ? [brightness]
+                : null,
+        };
         if (clusterIds.Contains(ClusterPowerSource))
             AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
 
@@ -1653,12 +1692,23 @@ public static class MatterClusterMapper
     private static DiscoveredEnumFeature? WindPresetFeature(JsonElement fan) =>
         MatterFanMembers.WindTokens(fan) is { Count: > 0 } tokens ? new DiscoveredEnumFeature("wind_setting", "Wind", true, tokens) : null;
 
+    internal static bool ClassifiesAs(IReadOnlyList<uint> deviceTypeIds, DeviceClass deviceClass) =>
+        TryResolveClassifyingDeviceType(deviceTypeIds, out var classifying) && DeclaredClass(classifying) == deviceClass;
+
+    internal static bool ProjectsTypedField(uint clusterId) =>
+        SensorClusterIds.Contains(clusterId) || ApplianceAndWaterHeaterClusters.Contains(clusterId);
+
+    internal static DeviceClass? ClassOfClusters(IReadOnlyCollection<uint> clusters) => LadderClass(clusters.ToHashSet());
+
     internal static string? ApplianceClassToken(uint deviceTypeId) => deviceTypeId switch
     {
         DeviceTypeLaundryWasher => ApplianceDeviceClassTokens.LaundryWasher,
         DeviceTypeLaundryDryer => ApplianceDeviceClassTokens.LaundryDryer,
         DeviceTypeDishwasher => ApplianceDeviceClassTokens.Dishwasher,
         DeviceTypeMicrowaveOven => ApplianceDeviceClassTokens.MicrowaveOven,
+        DeviceTypeRefrigerator => ApplianceDeviceClassTokens.Refrigerator,
+        DeviceTypeCooktop => ApplianceDeviceClassTokens.Cooktop,
+        DeviceTypeOven => ApplianceDeviceClassTokens.Oven,
         _ => null,
     };
 
@@ -1676,14 +1726,22 @@ public static class MatterClusterMapper
             .OfType<uint>()
             .Append(ClusterOperationalState)
             .Append(ClusterWaterHeaterMode)
+            .Append(ClusterWaterHeaterManagement)
+            .Append(ClusterEnergyEvse)
+            .Append(ClusterMediaPlayback)
+            .Append(ClusterEnergyEvseMode)
             .ToHashSet();
 
     internal static IReadOnlyList<uint> ClustersUsedBy(IEnumerable<uint> clusters, IReadOnlyCollection<uint> deviceTypeIds)
     {
         var typed = deviceTypeIds.Where(id => id != 0).ToList();
         var usesThem = typed.Count == 0
-            || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater);
-        return clusters.Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c)).ToList();
+            || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater or DeviceClass.EvCharger or DeviceClass.VideoPlayer);
+        var keepsTemperatureControl = !typed.Any(id => ApplianceModeCluster(id) is not null);
+        return clusters
+            .Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c))
+            .Where(c => c != ClusterTemperatureControl || keepsTemperatureControl)
+            .ToList();
     }
 
     internal static readonly IReadOnlyList<(uint CommandId, string Verb)> ApplianceCommandVerbs =
@@ -1808,8 +1866,13 @@ public static class MatterClusterMapper
                 [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }
             : null;
 
+        var boost = MatterWaterHeaterBoost.Declare(clusterAttributeJsonByClusterId);
         return new DiscoveredWaterHeaterDevice(sourceId, friendlyName, null, isOn, current, target, mode,
-            AwayMode: null, UnmappedProperties: FilterUnmapped(unmapped));
+            AwayMode: null, UnmappedProperties: FilterUnmapped(unmapped))
+        {
+            Boost = boost?.Boost,
+            BoostDuration = boost?.Duration,
+        };
     }
 
     private static (double? Min, double? Max) HeatSetpointRange(string? thermostatJson)
@@ -1863,6 +1926,66 @@ public static class MatterClusterMapper
             Volume: volume,
             IsMuted: isMuted,
             UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
+    }
+
+    private static TypedDiscoveredDevice MapAsEvCharger(
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusters,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        if (!MatterEvCharger.Publishes(clusters))
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+        var evse = clusters.GetValueOrDefault(ClusterEnergyEvse);
+        var modeJson = clusters.GetValueOrDefault(ClusterEnergyEvseMode);
+        var modeOptions = MatterDeviceModes.ReadLabels(modeJson);
+        var set = new SensorFeatureSet(new HashSet<uint>(clusters.Keys));
+        var (power, _, _) = ElectricalPowerFeatures(set, clusters);
+        var energy = set.Mark(ClusterElectricalEnergyMeasurement) && ClusterExposesAttribute(
+                clusters.GetValueOrDefault(ClusterElectricalEnergyMeasurement), EemAttrCumulativeEnergyImported)
+            ? new DiscoveredNumericFeature("cumulative_energy_imported", "Energy", false, null, null, null, "Wh")
+            : null;
+        return new DiscoveredEvChargerDevice(sourceId, friendlyName, null,
+            State: MatterEvCharger.DeclareState(evse),
+            ChargingEnabled: MatterEvCharger.DeclareChargingEnabled(evse),
+            MaximumChargeCurrent: MatterEvCharger.DeclareMaximumChargeCurrent(evse),
+            CircuitCapacity: MatterEvCharger.DeclareCircuitCapacity(evse),
+            SessionEnergy: MatterEvCharger.DeclareSessionEnergy(evse),
+            SessionDuration: MatterEvCharger.DeclareSessionDuration(evse),
+            Power: power,
+            Energy: energy,
+            Mode: modeOptions.Count > 0
+                ? new DiscoveredEnumFeature("evse_mode", "Mode", ClusterAcceptsCommand(modeJson, ModeCommandChangeToMode),
+                    [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }
+                : null,
+            Fault: MatterEvCharger.DeclareFault(evse),
+            StateOfCharge: MatterEvCharger.DeclareStateOfCharge(evse),
+            UnmappedProperties: FilterUnmapped(unmapped));
+    }
+
+    private static TypedDiscoveredDevice MapAsVideoPlayer(
+        IReadOnlySet<uint> clusterIds,
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        if (!MatterVideoPlayer.Publishes(clusterAttributeJsonByClusterId))
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+        if (clusterIds.Contains(ClusterPowerSource)) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
+        var playback = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterMediaPlayback);
+        return new DiscoveredMediaPlayerDevice(sourceId, friendlyName, null,
+            State: MatterVideoPlayer.DeclareState(playback),
+            Volume: clusterIds.Contains(ClusterLevelControl)
+                ? new DiscoveredNumericFeature(CurrentLevelFeatureId, "Volume", true, 0, 100, 1, "%")
+                : null,
+            Command: MatterVideoPlayer.DeclareCommand(playback),
+            UnmappedProperties: FilterUnmapped(unmapped),
+            Position: MatterVideoPlayer.DeclarePosition(playback),
+            Duration: MatterVideoPlayer.DeclareDuration(playback))
+        {
+            IsOn = clusterIds.Contains(ClusterOnOff) ? new DiscoveredToggleFeature(OnOffFeatureId, "Power", true) : null,
+        };
     }
 
     private static DiscoveredValveDevice MapAsValve(
@@ -2153,7 +2276,12 @@ public static class MatterClusterMapper
             ChimeEnabled: Toggle(chime, ChimeAttrEnabled, "chime_enabled", "Chime", true),
             ChimeSound: chimeSound,
             UnmappedProperties: FilterUnmapped(unmapped, ClusterCameraAvStreamManagement,
-                ClusterCameraAvSettingsUserLevelManagement, ClusterZoneManagement, ClusterChime));
+                ClusterCameraAvSettingsUserLevelManagement, ClusterZoneManagement, ClusterChime))
+        {
+            Light = MatterCameraMembers.DeclareLight(clusterAttributeJsonByClusterId),
+            LightBrightness = MatterCameraMembers.DeclareLightBrightness(clusterAttributeJsonByClusterId),
+            AvailableEventTypes = MatterCameraMembers.AvailableEventTypes(clusterAttributeJsonByClusterId),
+        };
     }
 
     private static DiscoveredEnumFeature? ExposedEnum(
@@ -2225,7 +2353,7 @@ public static class MatterClusterMapper
         }
     }
 
-    private static bool ClusterExposesAttribute(string? attributeJson, string decimalAttrKey)
+    internal static bool ClusterExposesAttribute(string? attributeJson, string decimalAttrKey)
     {
         if (string.IsNullOrEmpty(attributeJson)) return false;
         try

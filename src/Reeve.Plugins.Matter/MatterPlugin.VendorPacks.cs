@@ -650,7 +650,7 @@ public sealed partial class MatterPlugin
         foreach (var invoke in claimed.Invokes)
         {
             await InvokeCommandForResponseAsync(nodeId, invoke.EndpointId, invoke.ClusterId, invoke.CommandId,
-                invoke.CommandJson, ct).ConfigureAwait(false);
+                invoke.CommandJson, ct, MatterTimedInteraction.TimeoutFor(invoke.ClusterId)).ConfigureAwait(false);
         }
 
         return claimed.Remaining;

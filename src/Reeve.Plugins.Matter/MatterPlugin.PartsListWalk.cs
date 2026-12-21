@@ -30,12 +30,14 @@ public sealed partial class MatterPlugin
         string FriendlyName,
         string? BridgedName,
         bool ReachedThroughBridge,
-        TypedDiscoveredDevice Discovered)
+        TypedDiscoveredDevice Discovered,
+        IReadOnlyList<ushort>? Parts = null,
+        string? TagLabel = null)
     {
         public bool ShapesAsPowerSource => DescriptorSucceeded && MatterPlugin.IsPowerSourceEndpoint(AllDeviceTypes, Attributes.Keys);
 
         public StoredEndpointStructure Structure(string outcome) => new(
-            Id, AllDeviceTypes.ToArray(), Advertised.ToArray(), DescriptorSucceeded, outcome, Manufacturer);
+            Id, AllDeviceTypes.ToArray(), Advertised.ToArray(), DescriptorSucceeded, outcome, Manufacturer, Parts?.ToArray());
     }
 
     private readonly record struct DescriptorRead(string? Json, bool Succeeded, bool WasSlow);
@@ -66,6 +68,9 @@ public sealed partial class MatterPlugin
         private readonly HashSet<ushort> _answeredButUnread = [];
         private readonly List<StripCandidate> _switchCandidates = [];
         private readonly List<WalkedEndpoint> _held = [];
+        private readonly List<WalkedEndpoint> _applianceCandidates = [];
+        private readonly List<ChannelCandidate> _channelNodes = [];
+        private IReadOnlyList<StoredComposition> _channelCompositions = [];
         private readonly Dictionary<ushort, WalkedEndpoint> _candidateEndpoints = [];
         private readonly Dictionary<ushort, IReadOnlyList<ushort>> _bridgedNodeParts = [];
         private readonly Dictionary<ushort, string> _bridgedNodeNames = [];
@@ -114,6 +119,7 @@ public sealed partial class MatterPlugin
             await _plugin.EnsureStripLoadedAsync(NodeId, ct, current: true);
             await _plugin.EnsureCompositionLoadedAsync(NodeId, ct, current: true);
             _stripBefore = _plugin.KnownStrip(_node);
+            if (_stripBefore.Length > 0) _plugin._stripEndpoints.TryAdd(NodeId, _stripBefore);
 
             await WalkEndpointsAsync(ct);
 
@@ -184,8 +190,54 @@ public sealed partial class MatterPlugin
             if (_batterySource is null) NoteUnansweredPowerSource(read);
             foreach (var endpoint in read)
                 await PlaceEndpointAsync(AttachBattery(endpoint), ct);
+            await SettleApplianceChannelsAsync(stoppedAt >= 0, ct);
 
             if (stoppedAt >= 0) StopWalk(stoppedAt);
+        }
+
+        private async Task SettleApplianceChannelsAsync(bool walkCut, CancellationToken ct)
+        {
+            if (_applianceCandidates.Count == 0) return;
+            var complete = !walkCut && !_walkWasDegraded && _pastCeiling == 0 && !_bridgeSeen;
+            var nodes = _channelNodes.Append(ChannelCandidate.Of(RootEndpointId, [], [], _partsList)).ToList();
+            var decided = complete ? MatterAbsorption.Decide(nodes) : [];
+            var present = _applianceCandidates.Select(c => c.Id).ToHashSet();
+            var previous = _plugin.KnownCompositions(_node)
+                .Where(MatterAbsorption.IsAbsorbed)
+                .Where(c => present.Contains(c.Anchor) || c.Members.Any(m => present.Contains(m.EndpointId)))
+                .ToList();
+            var chosen = complete ? decided : previous;
+            var adopted = chosen.SelectMany(c => c.Members.Select(m => m.EndpointId).Append(c.Anchor)).ToHashSet();
+
+            var labelled = new List<StoredComposition>();
+            foreach (var composition in chosen)
+            {
+                var members = new List<StoredComposedMember>();
+                foreach (var member in composition.Members)
+                {
+                    var walked = _applianceCandidates.FirstOrDefault(c => c.Id == member.EndpointId);
+                    var label = walked is null
+                        ? member.Label
+                        : await _plugin.ReadEndpointLabelAsync(NodeId, walked.Id, walked.Advertised, ct) ?? walked.TagLabel;
+                    members.Add(member with { Label = label });
+                }
+
+                labelled.Add(composition with { Members = [.. members] });
+            }
+
+            _channelCompositions = labelled;
+            foreach (var candidate in _applianceCandidates)
+            {
+                if (adopted.Contains(candidate.Id))
+                {
+                    RegisterDevice(candidate);
+                    _held.Add(candidate);
+                }
+                else
+                {
+                    PlaceOrdinaryEndpoint(candidate);
+                }
+            }
         }
 
         private bool IsPowerSourceEndpoint(WalkedEndpoint endpoint) => !_bridgeSeen && endpoint.ShapesAsPowerSource;
@@ -293,10 +345,7 @@ public sealed partial class MatterPlugin
             var clustersToProbe = MatterClusterMapper.ClustersUsedBy(ClustersToProbe(advertisedSet), allDeviceTypes);
             var attributes = await _plugin.ProbeMappedClustersAsync(NodeId, endpointId, sourceId, clustersToProbe, ct);
 
-            var onOffUnread = descriptor.Succeeded
-                && advertisedSet?.Contains(MatterClusterMapper.ClusterOnOff) == true
-                && !attributes.ContainsKey(MatterClusterMapper.ClusterOnOff);
-            if (onOffUnread) MarkAnsweredButUnread(endpointId);
+            var onOffUnread = NoteAnsweredButUnread(endpointId, descriptor.Succeeded, advertisedSet, attributes);
 
             var silent = !descriptor.Succeeded && attributes.Count == 0 && descriptor.WasSlow;
             _consecutiveSilent = silent ? _consecutiveSilent + 1 : 0;
@@ -305,11 +354,7 @@ public sealed partial class MatterPlugin
                 _plugin.EvictUnadvertisedClusters(attributes, sourceId, advertisedSet);
             attributes.Remove(MatterClusterMapper.ClusterDescriptor);
 
-            var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
-                || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
-            _bridgeSeen |= isBridged;
-            if (descriptor.Succeeded && (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode)))
-                _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
+            var isBridged = NoteBridge(endpointId, descriptor, allDeviceTypes, advertisedSet, attributes);
             var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
             if (!string.IsNullOrEmpty(bridgedName)) _bridgedNodeNames[endpointId] = bridgedName;
             var friendlyName = isBridged ? EndpointFriendlyName(_friendlyName, bridgedName) : _friendlyName;
@@ -317,7 +362,32 @@ public sealed partial class MatterPlugin
             var discovered = MapEndpoint(sourceId, friendlyName, attributes, allDeviceTypes, deviceTypeId);
             return new WalkedEndpoint(
                 endpointId, sourceId, descriptor.Succeeded, allDeviceTypes, deviceTypeId, advertised, advertisedSet,
-                clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered);
+                clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered,
+                descriptor.Succeeded ? MatterClusterMapper.ParsePartsList(descriptor.Json) : null,
+                MatterApplianceChannelLabels.TagLabel(descriptor.Json));
+        }
+
+        private bool NoteAnsweredButUnread(
+            ushort endpointId, bool descriptorSucceeded, HashSet<uint>? advertisedSet, Dictionary<uint, string> attributes)
+        {
+            bool Unread(uint cluster) =>
+                descriptorSucceeded && advertisedSet?.Contains(cluster) == true && !attributes.ContainsKey(cluster);
+
+            var onOffUnread = Unread(MatterClusterMapper.ClusterOnOff);
+            if (onOffUnread || Unread(MatterClusterMapper.ClusterSwitch)) MarkAnsweredButUnread(endpointId);
+            return onOffUnread;
+        }
+
+        private bool NoteBridge(
+            ushort endpointId, DescriptorRead descriptor, IReadOnlyList<uint> allDeviceTypes,
+            HashSet<uint>? advertisedSet, Dictionary<uint, string> attributes)
+        {
+            var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
+                || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
+            _bridgeSeen |= isBridged;
+            if (descriptor.Succeeded && (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode)))
+                _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
+            return isBridged;
         }
 
         private async Task<DescriptorRead> ReadDescriptorAsync(ushort endpointId, CancellationToken ct)
@@ -384,6 +454,20 @@ public sealed partial class MatterPlugin
                 return;
             }
 
+            var candidate = ChannelCandidate.Of(endpoint.Id, endpoint.AllDeviceTypes, endpoint.Advertised, endpoint.Parts);
+            _channelNodes.Add(candidate);
+            if (!_nodeIsBridge && !endpoint.ReachedThroughBridge && endpoint.DescriptorSucceeded
+                && MatterAbsorption.Participates(candidate))
+            {
+                _applianceCandidates.Add(endpoint);
+                return;
+            }
+
+            PlaceOrdinaryEndpoint(endpoint);
+        }
+
+        private void PlaceOrdinaryEndpoint(WalkedEndpoint endpoint)
+        {
             if (endpoint.Attributes.Count == 0)
             {
                 RecordUtilityEndpoint(endpoint);
@@ -482,7 +566,7 @@ public sealed partial class MatterPlugin
             var groupingKnown = !_bridgeSeen || _noVerdict.All(ep =>
                 _answeredButUnread.Contains(ep) || _bridgedNodeOwners.TryGetValue(ep, out var owner) && owner != ep);
             (_compositions, _stampsRunningBuild) = await _plugin.PublishHeldEndpointsAsync(
-                _node, _held, GroupOf, groupingKnown, _noVerdict, _partsList, ct);
+                _node, _held, GroupOf, groupingKnown, _noVerdict, _partsList, _channelCompositions, ct);
 
             var members = MatterComposition.RetiredEndpoints(_compositions);
             _applicationEndpoints.RemoveAll(members.Contains);
@@ -534,6 +618,10 @@ public sealed partial class MatterPlugin
             {
                 await EmitSceneControllerAggregateAsync(ct);
             }
+            else if (EveryEndpointRead && !_plugin.DescribingOnly && _plugin.NodeHasFoldedSceneControllerAggregate(_node))
+            {
+                await RetireSceneControllerAggregateAsync(ct);
+            }
             else if (!_plugin._buttonEndpointOrdinals.ContainsKey(NodeId))
             {
                 _plugin._buttonEndpointOrdinals.TryRemove(NodeId, out _);
@@ -546,6 +634,14 @@ public sealed partial class MatterPlugin
                     + "to {SourceId}. A later successful re-interview replaces it.",
                     InstanceId, NodeId, DeviceSourceId(NodeId, RootEndpointId));
             }
+        }
+
+        private async Task RetireSceneControllerAggregateAsync(CancellationToken ct)
+        {
+            var source = DeviceSourceId(NodeId, RootEndpointId);
+            await _plugin._host.DeviceEvents.DeviceRemovedAsync(source, ct);
+            _plugin.ForgetFoldedAggregate(NodeId, source);
+            _foldedButtonEndpoints = [];
         }
 
         private void KeepExistingAggregate()
@@ -596,7 +692,8 @@ public sealed partial class MatterPlugin
             AddEp0BatteryInterviewIfPresent(_endpointInterviews, _ep0PowerSourceJson);
             if (_utilityBatteryInterview is { } utilityInterview) _endpointInterviews.Add(utilityInterview);
             var keptEndpoints = _node.Endpoints?.Where(ep =>
-                _noVerdict.Contains(ep) || (_keepExistingAggregate && ep == RootEndpointId)) ?? [];
+                _noVerdict.Contains(ep)
+                || ((_keepExistingAggregate || _foldedButtonEndpoints is null) && ep == RootEndpointId)) ?? [];
             var keptInterviews = _node.EndpointInterviews?.Where(iv =>
                 _noVerdict.Contains(iv.EndpointId)
                 && _endpointInterviews.All(fresh => fresh.EndpointId != iv.EndpointId)) ?? [];
