@@ -257,6 +257,49 @@ public sealed class MatterCameraMemberTests
         Camera(h).UnmappedProperties.Should().NotBeNull().And.NotBeEmpty();
     }
 
+    [Fact]
+    public async Task A_node_stored_with_a_camera_and_a_light_as_two_devices_is_walked_once_and_the_light_joins_the_camera()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+        Endpoint(h, 1, FloodlightCamera, [2], (Av, AvJson));
+        Endpoint(h, 2, DimmableLight, [], (OnOff, OnOffJson), (Level, LevelJson));
+        MatterPluginTestSeam.SeedAccumulatorCluster(h.Plugin, Src(2), OnOff, OnOffJson);
+        MatterPluginTestSeam.SeedAccumulatorCluster(h.Plugin, Src(2), Level, LevelJson);
+        MatterPluginTestSeam.SeedAccumulatorCluster(h.Plugin, Src(1), Av, AvJson);
+        var node = h.MakeNode(NodeId) with
+        {
+            Endpoints = [1, 2],
+            EndpointInterviews =
+            [
+                new StoredEndpointInterview(1, [FloodlightCamera], [Av, Descriptor]),
+                new StoredEndpointInterview(2, [DimmableLight], [OnOff, Level, Descriptor]),
+            ],
+            EndpointStructure =
+            [
+                new StoredEndpointStructure(1, [FloodlightCamera], [Av, Descriptor], true, MatterEndpointOutcomes.Device),
+                new StoredEndpointStructure(2, [DimmableLight], [OnOff, Level, Descriptor], true, MatterEndpointOutcomes.Device),
+            ],
+            KnownPartsList = [1, 2],
+            WalkComplete = true,
+        };
+        await h.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+
+        await h.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        var camera = h.Sink.Discovered.OfType<DiscoveredCameraDevice>().Should().ContainSingle().Subject;
+        camera.Light.Should().NotBeNull();
+        camera.Replacements.Should().ContainSingle(r => r.OldSourceId == Src(2));
+        var stored = await h.Plugin.FabricStore.GetNodeAsync(NodeId);
+        stored!.Compositions.Should().ContainSingle().Which.Kind.Should().Be("members");
+
+        h.Sink.Discovered.Clear();
+        h.Adapter.ReadRequests.Clear();
+        await h.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+        h.Sink.Discovered.OfType<DiscoveredCameraDevice>().Should().ContainSingle();
+        h.Adapter.ReadRequests.Should().NotContain(r => r.EndpointId == 0 && r.ClusterId == Descriptor, "the node is not walked a second time");
+    }
+
     private static Task Deliver(MatterStateHarness h, uint eventId, ulong number, ushort endpoint = 2)
     {
         var evt = new MatterClusterEventReceived(

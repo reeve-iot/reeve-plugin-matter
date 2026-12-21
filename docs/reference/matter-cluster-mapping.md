@@ -26,7 +26,9 @@ When the `Descriptor` read never answers, the single device type recorded at com
 | WaterValve | `0x0042` | Valve |
 | Speaker | `0x0022` | MediaPlayer, not a light, even with OnOff and LevelControl |
 | RoboticVacuumCleaner | `0x0074` | Vacuum |
-| Camera / FloodlightCamera / SnapshotCamera | `0x0142`,`0x0144`,`0x0145` | Camera, even beside light clusters |
+| Camera / FloodlightCamera / SnapshotCamera / AudioDoorbell / VideoDoorbell | `0x0142`,`0x0144`,`0x0145`,`0x0141`,`0x0143` | Camera, even beside light clusters |
+| CastingVideoPlayer / BasicVideoPlayer | `0x0023`,`0x0028` | MediaPlayer; see "Video player" below |
+| EVSE | `0x050C` | EV charger; see "EV charger" below |
 | Chime | `0x0146` | Chime |
 
 Device types that do not select a class but are read for other reasons: ContactSensor `0x0015`, WaterLeakDetector `0x0043`, WaterFreezeDetector `0x0041` and RainSensor `0x0044` disambiguate BooleanState, and Aggregator `0x000E` marks a bridge hub, so its children are bridged endpoints.
@@ -206,7 +208,8 @@ An endpoint with the WaterHeater device type `0x050F` is a Water heater device, 
 - `waterheater.isOn` follows OnOff `0x0006` when the endpoint has it. Without the OnOff cluster it reads true while Thermostat `SystemMode` `0x001C` is Heat (4) and false otherwise, and writes Heat or Off (0).
 - `currentTemperature` reads `LocalTemperature` `0x0000` and `targetTemperature` reads and writes `OccupiedHeatingSetpoint` `0x0012`, in hundredths of a degree. Each is declared only when the attribute is served. The target's range is `MinHeatSetpointLimit` to `MaxHeatSetpointLimit`, else `AbsMinHeatSetpointLimit` to `AbsMaxHeatSetpointLimit`, else open.
 - `waterheater.mode` is the `SupportedModes` labels of WaterHeaterMode `0x009E`, with `CurrentMode` read back and `ChangeToMode` sent for a choice.
-- A boost, an away mode, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement or the WaterHeaterManagement cluster are not shown.
+- `waterheater.boost` reads WaterHeaterManagement `0x0094` `BoostState` `0x0005` (Active is true). It and `waterheater.boostDuration` are declared only when the cluster serves `BoostState` and its `AcceptedCommandList` names `Boost` `0x00`. Turning boost on sends `Boost` with `Duration` (field 0) from `waterheater.boostDuration`, a whole number of seconds from 1 to 4294967295, and turning it off sends `CancelBoost` `0x01`. Boost on without a duration, a duration without a boost, and a duration outside the range are refused and nothing is sent. The duration is not read back, because Matter does not store it.
+- An away mode, the tank level, and the readings of ElectricalPowerMeasurement and ElectricalEnergyMeasurement are not shown.
 
 ### Valve `0x0081`
 
@@ -217,6 +220,28 @@ An endpoint with the WaterHeater device type `0x050F` is a Water heater device, 
 A speaker is a media player with a volume and a mute, and no playback state. `OnOff` `0x0006` `OnOff` is the mute inverted: on means sound, off means muted, so `IsMuted` is true when it reads false. `LevelControl` `0x0008` `CurrentLevel` `0x0000` is the volume on the same 0–254 to 0–100 percent scale as a light's brightness. Each slot is declared only when its cluster is present, both are controllable, and every other media player slot stays empty.
 
 `mediaplayer.isMuted` true sends `Off 0x00` and false sends `On 0x01`, both with an empty payload. `mediaplayer.volume` sends `MoveToLevel 0x00` with `Level`, `TransitionTime` 0 and ExecuteIfOff in both option fields, so the volume changes while muted, never `MoveToLevelWithOnOff 0x04`, which would unmute. A nonzero volume sends at least level 1, and the level is kept within `MinLevel` `0x0002` and `MaxLevel` `0x0003` when the device reports them. Volume 0 sends `MoveToLevel` with `MinLevel`, or level 1 when the device does not report it; it never sends `Off`, because muting is the separate toggle.
+
+### Video player `0x0023`, `0x0028`
+
+A Casting Video Player or Basic Video Player is a media player. `OnOff` `0x0006` is its power, `mediaplayer.isOn` (written as On/Off), not a mute. `LevelControl` `0x0008` gives the volume as for a speaker. MediaPlayback `0x0506` gives `CurrentState` `0x0000` (Playing, Paused, NotPlaying as idle, Buffering), `Duration` `0x0002` and `SampledPosition` `0x0003` in seconds, each declared only when the attribute is served. `mediaplayer.command` offers the verbs whose command the device lists: `play` `0x00`, `pause` `0x01`, `stop` `0x02`, `previous` `0x04` and `next` `0x05`, sent with an empty payload; a verb the device does not list is refused before the wire. Source, title, artist and sound mode are not mapped, and the off, standby and on states are not reported because Matter has none. A video player with neither OnOff nor MediaPlayback is an Unknown device.
+
+### EV charger
+
+An endpoint with the EVSE device type `0x050C` is an EV charger. Each member is declared only when the attribute is served.
+
+| Member | Source |
+|---|---|
+| `evcharger.state` | EnergyEvse `0x0099` `State` `0x0000`, as the tokens of the SDK in the order of the spec |
+| `evcharger.chargingEnabled` | `SupplyState` `0x0001`: ChargingEnabled is true; Disabled, DisabledError and DisabledDiagnostics are false; DischargingEnabled is not reported. Controllable only when the device lists `Disable` `0x01` and `EnableCharging` `0x02` |
+| `evcharger.maximumChargeCurrent` | `UserMaximumChargeCurrent` `0x0009`, milliamperes as amperes, written as an attribute; the range is `MinimumChargeCurrent` `0x0006` to `CircuitCapacity` `0x0005` |
+| `evcharger.circuitCapacity` | `CircuitCapacity`, amperes |
+| `evcharger.sessionEnergy`, `evcharger.sessionDuration` | `SessionEnergyCharged` `0x0042` in watt-hours, `SessionDuration` `0x0041` in seconds |
+| `evcharger.mode` | the `SupportedModes` labels of EnergyEvseMode `0x009D`, `ChangeToMode` for a choice |
+| `evcharger.fault` | `FaultState` `0x0002` by the name the spec gives, nothing for NoError |
+| `evcharger.stateOfCharge` | `StateOfCharge` `0x0030`, percent |
+| `evcharger.power`, `evcharger.energy` | ElectricalPowerMeasurement `ActivePower` and ElectricalEnergyMeasurement `CumulativeEnergyImported` on the same endpoint, or on an Electrical Sensor endpoint that joins by the measurement composition |
+
+`evcharger.chargingEnabled` true sends `EnableCharging` with `ChargingEnabledUntil` null, `MinimumChargeCurrent` and `MaximumChargeCurrent` set to the charger's `MinimumChargeCurrent` and `CircuitCapacity`, and false sends `Disable`. Enabling without those two attributes served, a current outside the range, and a command the device does not list are refused and nothing is sent. Discharging, targets and diagnostics are not mapped.
 
 ### Window covering `0x0102`
 
@@ -257,7 +282,7 @@ An endpoint resolves to Camera by device type or by `CameraAvStreamManagement` `
 | ZoneManagement `0x0550` | `Sensitivity` 5, `SensitivityMax` 4 | `camera.motionSensitivity` |
 | Chime `0x0556` | `InstalledSounds` 0, `SelectedChime` 1, `Enabled` 2 | chime sound, chime enabled |
 
-OccupancySensing bit 0 on a camera endpoint reads as `camera.motion`. Volume percent is `(level − min) / (max − min) × 100`. Zoom percent is `(step − 1) / (ZoomMax − 1) × 100`. `NightVision` reads `0` off, `1` on, `2` auto. `TwoWayTalkSupport` reads `0` none, `1` half_duplex, `2` full_duplex. Pan, tilt and zoom are commanded with `MPTZSetPosition` (zoom is field 2) and presets with `MPTZMoveToPreset`.
+OccupancySensing bit 0 on a camera endpoint reads as `camera.motion`. An OnOff on the camera endpoint, or on an endpoint that joins the camera (see [camera members](../architecture/plugin.md#camera-members)), is `camera.light`, and a LevelControl beside it is `camera.lightBrightness`: `CurrentLevel` 0 to 254 as 0 to 100 percent, with `MinLevel` and `MaxLevel` as the range, declared only when the light serves a level. Both are written like a light's: a brightness outside the range or a command the device does not list is refused and nothing is sent, and a light with ColorControl stays a Light device. A Switch cluster on the camera endpoint or on a joined endpoint, such as a Doorbell `0x0148` or a Generic Switch under a Video Doorbell `0x0143` or Audio Doorbell `0x0141`, makes the camera declare `camera.doorbellPressed` in its event types, and a press (short release, or the completed multi-press) raises it on the camera; long presses are not raised. A Doorbell with no camera above it stays a button. Volume percent is `(level − min) / (max − min) × 100`. Zoom percent is `(step − 1) / (ZoomMax − 1) × 100`. `NightVision` reads `0` off, `1` on, `2` auto. `TwoWayTalkSupport` reads `0` none, `1` half_duplex, `2` full_duplex. Pan, tilt and zoom are commanded with `MPTZSetPosition` (zoom is field 2) and presets with `MPTZMoveToPreset`.
 
 ### Chime `0x0556`
 

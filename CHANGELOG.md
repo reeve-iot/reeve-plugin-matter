@@ -31,7 +31,15 @@ This release needs a host with SDK 1.12.0 or a later 1.x.
   was a Switch moves to the Appliance device once, under the same source id. A refrigerator, cooktop or oven endpoint that
   serves its own measurements or operational state is not combined with its cabinets or cook surfaces, so those readings stay.
 
+- A camera shows and sets its light and brightness, from OnOff and LevelControl on the camera endpoint or on a light endpoint beneath it, and declares `camera.doorbellPressed` when a Doorbell or Generic Switch endpoint beneath it or on it exists; a press raises the event on the camera. A light with colour stays its own device.
+- A water heater shows and sets boost and its duration where the device accepts the Boost command.
+- An endpoint with the EVSE device type is an EV charger device, showing state, charging enabled, charge current limits, session energy and duration, mode, fault, power, energy and state of charge where served, and enabling and disabling charging.
+- A Casting Video Player or Basic Video Player is a media player with power, playback state, position, duration, volume and the playback commands the device lists.
+- A reading of an endpoint that joins an appliance or a camera and that the device type cannot show, such as its battery, now reaches Reeve as an unmapped property of the joined device.
+
 ### Changed
+
+- An Audio Doorbell or Video Doorbell is a Camera device by device type. A Doorbell, Generic Switch or light endpoint beneath a camera or doorbell is part of the camera, so it is no longer a device of its own; Reeve retires the old device and keeps its history, and references to it need repair.
 
 - A refrigerator, cooktop or oven that was published as separate devices, or as a switch strip of its cook surfaces, is one
   Appliance device. Reeve retires the old devices and keeps their history, and the new one starts without history. Scenes,

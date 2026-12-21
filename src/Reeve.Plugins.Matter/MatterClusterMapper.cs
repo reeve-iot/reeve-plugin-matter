@@ -1728,6 +1728,7 @@ public static class MatterClusterMapper
             .Append(ClusterWaterHeaterMode)
             .Append(ClusterWaterHeaterManagement)
             .Append(ClusterEnergyEvse)
+            .Append(ClusterMediaPlayback)
             .Append(ClusterEnergyEvseMode)
             .ToHashSet();
 
@@ -1735,7 +1736,7 @@ public static class MatterClusterMapper
     {
         var typed = deviceTypeIds.Where(id => id != 0).ToList();
         var usesThem = typed.Count == 0
-            || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater or DeviceClass.EvCharger);
+            || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater or DeviceClass.EvCharger or DeviceClass.VideoPlayer);
         var keepsTemperatureControl = !typed.Any(id => ApplianceModeCluster(id) is not null);
         return clusters
             .Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c))

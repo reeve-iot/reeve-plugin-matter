@@ -67,6 +67,22 @@ public sealed class MatterApplianceChannelTests
     }
 
     [Fact]
+    public async Task A_cabinet_battery_the_appliance_cannot_carry_is_forwarded_as_an_unmapped_property()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+        Endpoint(h, 1, Fridge, [2], null);
+        Endpoint(h, 2, Cabinet, [], null, (OnOff, """{"0":true}"""), (Measured, MeasuredJson),
+            (MatterClusterMapper.ClusterPowerSource, """{"0":1,"12":180,"14":1,"31":[],"65531":[0,12,14]}"""));
+
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+        var device = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredApplianceDevice>().Subject;
+        device.UnmappedProperties.Should().NotBeNullOrEmpty();
+        h.Sink.TypedStates.Last(s => s.SourceId == Src(1)).State.UnmappedProperties.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task The_state_of_each_channel_comes_from_its_own_cabinet()
     {
         var h = await FridgeAsync();
