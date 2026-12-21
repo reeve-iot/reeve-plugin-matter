@@ -213,6 +213,9 @@ public static class MatterStateTranslator
                 BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.Speaker =>
                 BuildSpeaker(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch),
+            MatterClusterMapper.DeviceClass.VideoPlayer => MatterVideoPlayer.Publishes(snapshot)
+                ? BuildVideoPlayer(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
+                : null,
             _ => BuildSensor(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, deviceTypeId,
                 unmapped, batteryLevel, batteryLow),
         };
@@ -1062,6 +1065,22 @@ public static class MatterStateTranslator
             IsMuted: isOn is { } on ? !on : null,
             UnmappedProperties: unmapped);
     }
+
+    private static MediaPlayerDevice BuildVideoPlayer(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped) =>
+        new(id, sourceId, friendlyName, online, ts,
+            State: MatterVideoPlayer.ReadState(snapshot),
+            Volume: ReadNumber(snapshot, MatterClusterMapper.ClusterLevelControl, AttrCurrentLevel) is { } level
+                ? ZclLevelToPercent(level)
+                : null,
+            UnmappedProperties: unmapped,
+            Position: MatterVideoPlayer.ReadPosition(snapshot),
+            Duration: MatterVideoPlayer.ReadDuration(snapshot))
+        {
+            IsOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff),
+        };
 
     private static ValveDevice BuildValve(
         Guid id, string sourceId, string friendlyName,

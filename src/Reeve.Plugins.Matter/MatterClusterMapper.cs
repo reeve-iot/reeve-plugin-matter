@@ -106,6 +106,7 @@ public static class MatterClusterMapper
     public const uint ClusterDishwasherMode      = 0x0059;
     public const uint ClusterMicrowaveOvenMode   = 0x005E;
     public const uint ClusterWaterHeaterMode     = 0x009E;
+    public const uint ClusterMediaPlayback       = 0x0506;
     public const uint ClusterWaterHeaterManagement = 0x0094;
     internal const string OperationalStateAttrPhaseList = "0";
     internal const string OperationalStateAttrCurrentPhase = "1";
@@ -275,6 +276,8 @@ public static class MatterClusterMapper
     public const uint DeviceTypeWaterValve           = 0x0042;
     public const uint DeviceTypePump                 = 0x0303;
     public const uint DeviceTypeSpeaker              = 0x0022;
+    public const uint DeviceTypeCastingVideoPlayer   = 0x0023;
+    public const uint DeviceTypeBasicVideoPlayer     = 0x0028;
     public const uint DeviceTypeMountedOnOffControl  = 0x010F;
     public const uint DeviceTypeMountedDimmableLoadControl = 0x0110;
 
@@ -295,6 +298,8 @@ public static class MatterClusterMapper
             [DeviceTypeSnapshotCamera]        = DeviceClass.Camera,
             [DeviceTypeRoboticVacuumCleaner]  = DeviceClass.Vacuum,
             [DeviceTypeSpeaker]               = DeviceClass.Speaker,
+            [DeviceTypeCastingVideoPlayer]    = DeviceClass.VideoPlayer,
+            [DeviceTypeBasicVideoPlayer]      = DeviceClass.VideoPlayer,
             [DeviceTypePump]                  = DeviceClass.Switch,
             [DeviceTypeMountedOnOffControl]   = DeviceClass.Switch,
             [DeviceTypeMountedDimmableLoadControl] = DeviceClass.Switch,
@@ -319,7 +324,7 @@ public static class MatterClusterMapper
             [DeviceTypeChime]                 = DeviceClass.Chime,
         };
 
-    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet, Appliance, WaterHeater }
+    internal enum DeviceClass { Light, Switch, SceneController, Camera, Vacuum, Climate, SmokeCoAlarm, Cover, Lock, Fan, Valve, Speaker, Chime, AirPurifier, Outlet, Appliance, WaterHeater, VideoPlayer }
 
     internal static DeviceClass? DeclaredClass(uint deviceTypeId) =>
         DeviceTypeTable.TryGetValue(deviceTypeId, out var deviceClass) ? deviceClass : null;
@@ -469,6 +474,7 @@ public static class MatterClusterMapper
         ClusterMicrowaveOvenMode,
         ClusterWaterHeaterMode,
         ClusterWaterHeaterManagement,
+        ClusterMediaPlayback,
         ClusterTemperatureControl,
     ];
 
@@ -600,6 +606,7 @@ public static class MatterClusterMapper
         ClusterMicrowaveOvenMode                    => true,
         ClusterWaterHeaterMode                      => true,
         ClusterWaterHeaterManagement                => true,
+        ClusterMediaPlayback                        => true,
         ClusterTemperatureControl                   => true,
         _ => false,
     };
@@ -1153,6 +1160,7 @@ public static class MatterClusterMapper
             DeviceClass.WaterHeater => MapAsWaterHeater(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Valve => MapAsValve(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             DeviceClass.Speaker => MapAsSpeaker(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
+            DeviceClass.VideoPlayer => MapAsVideoPlayer(clusterIds, sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped),
             _ => BuildSceneControllerDevice(sourceId, friendlyName,
                 FilterUnmapped(unmapped, ClusterSwitch),
                 clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterSwitch),
@@ -1906,6 +1914,31 @@ public static class MatterClusterMapper
             Volume: volume,
             IsMuted: isMuted,
             UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl));
+    }
+
+    private static TypedDiscoveredDevice MapAsVideoPlayer(
+        IReadOnlySet<uint> clusterIds,
+        string sourceId,
+        string friendlyName,
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        List<DiscoveredUnmappedProperty> unmapped)
+    {
+        if (!MatterVideoPlayer.Publishes(clusterAttributeJsonByClusterId))
+            return new DiscoveredUnknownDevice(sourceId, friendlyName, null, FilterUnmapped(unmapped));
+        if (clusterIds.Contains(ClusterPowerSource)) AppendBatteryUnmapped(unmapped, clusterAttributeJsonByClusterId);
+        var playback = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterMediaPlayback);
+        return new DiscoveredMediaPlayerDevice(sourceId, friendlyName, null,
+            State: MatterVideoPlayer.DeclareState(playback),
+            Volume: clusterIds.Contains(ClusterLevelControl)
+                ? new DiscoveredNumericFeature(CurrentLevelFeatureId, "Volume", true, 0, 100, 1, "%")
+                : null,
+            Command: MatterVideoPlayer.DeclareCommand(playback),
+            UnmappedProperties: FilterUnmapped(unmapped),
+            Position: MatterVideoPlayer.DeclarePosition(playback),
+            Duration: MatterVideoPlayer.DeclareDuration(playback))
+        {
+            IsOn = clusterIds.Contains(ClusterOnOff) ? new DiscoveredToggleFeature(OnOffFeatureId, "Power", true) : null,
+        };
     }
 
     private static DiscoveredValveDevice MapAsValve(

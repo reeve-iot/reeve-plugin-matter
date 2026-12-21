@@ -145,7 +145,10 @@ public static class MatterCommandTranslator
                 TranslateValve(command, writes);
                 break;
             case DeviceType.MediaPlayer:
-                TranslateSpeaker(command, writes);
+                if (MatterClusterMapper.DeclaredClass(deviceTypeId) == MatterClusterMapper.DeviceClass.VideoPlayer)
+                    TranslateVideoPlayer(command, writes);
+                else
+                    TranslateSpeaker(command, writes);
                 break;
             case DeviceType.Camera:
                 TranslateCamera(command, writes, deviceSnapshot);
@@ -266,7 +269,11 @@ public static class MatterCommandTranslator
 
         if (command.DeviceType == DeviceType.MediaPlayer)
         {
-            return (TranslateSpeakerInvokes(command, deviceSnapshot), []);
+            var mediaInvokes = TranslateSpeakerInvokes(command, deviceSnapshot).ToList();
+            if (MatterClusterMapper.DeclaredClass(deviceTypeId) == MatterClusterMapper.DeviceClass.VideoPlayer
+                && MatterVideoPlayer.PlanCommand(command, deviceSnapshot) is { } playback)
+                mediaInvokes.Add(playback);
+            return (mediaInvokes, []);
         }
 
         if (command.DeviceType == DeviceType.Chime)
@@ -992,6 +999,12 @@ public static class MatterCommandTranslator
         {
             writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(!isMuted)));
         }
+    }
+
+    private static void TranslateVideoPlayer(DeviceCommand command, List<ClusterWrite> writes)
+    {
+        if (TryGetBool(command, MatterVideoPlayer.IsOnKey, out var isOn))
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterOnOff, AttrOnOff, Bool(isOn)));
     }
 
     private static IReadOnlyList<ClusterInvoke> TranslateSpeakerInvokes(
