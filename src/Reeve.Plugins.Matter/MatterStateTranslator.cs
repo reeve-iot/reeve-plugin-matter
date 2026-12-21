@@ -361,7 +361,10 @@ public static class MatterStateTranslator
             TargetTemperature: target is { } t ? t / CentiDegreePerDegree : null,
             Mode: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode),
             AwayMode: null,
-            UnmappedProperties: unmapped);
+            UnmappedProperties: unmapped)
+        {
+            Boost = MatterWaterHeaterBoost.ReadBoost(snapshot),
+        };
     }
 
     private readonly record struct BooleanStateReading(

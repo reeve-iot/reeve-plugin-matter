@@ -106,6 +106,7 @@ public static class MatterClusterMapper
     public const uint ClusterDishwasherMode      = 0x0059;
     public const uint ClusterMicrowaveOvenMode   = 0x005E;
     public const uint ClusterWaterHeaterMode     = 0x009E;
+    public const uint ClusterWaterHeaterManagement = 0x0094;
     internal const string OperationalStateAttrPhaseList = "0";
     internal const string OperationalStateAttrCurrentPhase = "1";
     internal const string OperationalStateAttrCountdownTime = "2";
@@ -467,6 +468,7 @@ public static class MatterClusterMapper
         ClusterDishwasherMode,
         ClusterMicrowaveOvenMode,
         ClusterWaterHeaterMode,
+        ClusterWaterHeaterManagement,
         ClusterTemperatureControl,
     ];
 
@@ -597,6 +599,7 @@ public static class MatterClusterMapper
         ClusterDishwasherMode                       => true,
         ClusterMicrowaveOvenMode                    => true,
         ClusterWaterHeaterMode                      => true,
+        ClusterWaterHeaterManagement                => true,
         ClusterTemperatureControl                   => true,
         _ => false,
     };
@@ -1706,6 +1709,7 @@ public static class MatterClusterMapper
             .OfType<uint>()
             .Append(ClusterOperationalState)
             .Append(ClusterWaterHeaterMode)
+            .Append(ClusterWaterHeaterManagement)
             .ToHashSet();
 
     internal static IReadOnlyList<uint> ClustersUsedBy(IEnumerable<uint> clusters, IReadOnlyCollection<uint> deviceTypeIds)
@@ -1842,8 +1846,13 @@ public static class MatterClusterMapper
                 [.. modeOptions.Select(o => o.Token)]) { Options = modeOptions }
             : null;
 
+        var boost = MatterWaterHeaterBoost.Declare(clusterAttributeJsonByClusterId);
         return new DiscoveredWaterHeaterDevice(sourceId, friendlyName, null, isOn, current, target, mode,
-            AwayMode: null, UnmappedProperties: FilterUnmapped(unmapped));
+            AwayMode: null, UnmappedProperties: FilterUnmapped(unmapped))
+        {
+            Boost = boost?.Boost,
+            BoostDuration = boost?.Duration,
+        };
     }
 
     private static (double? Min, double? Max) HeatSetpointRange(string? thermostatJson)

@@ -132,7 +132,7 @@ internal sealed partial class MatterTypedCommandSender(
 
         var unserved = command.Values
             .Where(value => !withheldKeys.Contains(value.Key)
-                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot, coverFlavour, deviceTypeId))
+                && !MatterCommandTranslator.ReachesTheWire(command.DeviceType, value, deviceSnapshot, coverFlavour, deviceTypeId, command))
             .Select(value => value.Key)
             .ToArray();
 

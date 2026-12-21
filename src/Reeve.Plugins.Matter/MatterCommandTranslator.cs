@@ -219,8 +219,11 @@ public static class MatterCommandTranslator
         DeviceCommandValue value,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
         MatterClusterMapper.CoverFlavour coverFlavour = MatterClusterMapper.CoverFlavour.WindowCovering,
-        uint deviceTypeId = 0)
+        uint deviceTypeId = 0,
+        DeviceCommand? whole = null)
     {
+        if (deviceType == DeviceType.WaterHeater && whole is not null && MatterWaterHeaterBoost.IsBoostKey(value.Key))
+            return TranslateInvokes(whole, deviceSnapshot, deviceTypeId).Count > 0;
         var single = new DeviceCommand(deviceType, [value]);
         return Translate(single, deviceSnapshot, coverFlavour, deviceTypeId).Count > 0
             || TranslateInvokes(single, deviceSnapshot, deviceTypeId).Count > 0;
@@ -912,11 +915,13 @@ public static class MatterCommandTranslator
     private static IReadOnlyList<ClusterInvoke> TranslateWaterHeaterInvokes(
         DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
     {
-        if (snapshot is null || !TryGetOpenEnum(command, "waterheater.mode", out var label)
-            || !snapshot.ContainsKey(MatterClusterMapper.ClusterWaterHeaterMode)
-            || ChangeToModeByLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode, label) is not { } change)
-            return [];
-        return [change];
+        var invokes = new List<ClusterInvoke>();
+        if (snapshot is not null && MatterWaterHeaterBoost.Plan(command, snapshot) is { } boost) invokes.Add(boost);
+        if (snapshot is not null && TryGetOpenEnum(command, "waterheater.mode", out var label)
+            && snapshot.ContainsKey(MatterClusterMapper.ClusterWaterHeaterMode)
+            && ChangeToModeByLabel(snapshot, MatterClusterMapper.ClusterWaterHeaterMode, label) is { } change)
+            invokes.Add(change);
+        return invokes;
     }
 
     private static ClusterInvoke? ChangeToModeByLabel(
