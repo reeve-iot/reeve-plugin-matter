@@ -203,7 +203,7 @@ public sealed partial class MatterPlugin
             var decided = complete ? MatterAbsorption.Decide(nodes) : [];
             var present = _applianceCandidates.Select(c => c.Id).ToHashSet();
             var previous = _plugin.KnownCompositions(_node)
-                .Where(MatterAbsorption.IsChannelComposition)
+                .Where(MatterAbsorption.IsAbsorbed)
                 .Where(c => present.Contains(c.Anchor) || c.Members.Any(m => present.Contains(m.EndpointId)))
                 .ToList();
             var chosen = complete ? decided : previous;

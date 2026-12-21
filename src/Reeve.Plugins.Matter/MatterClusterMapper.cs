@@ -11,7 +11,7 @@ public static class MatterClusterMapper
     private const string FeatureMapAttrDecimalKey = "65532";
     internal const string OnOffLabel = "On/Off";
     internal const string OnOffFeatureId = "on_off";
-    private const string CurrentLevelFeatureId = "current_level";
+    internal const string CurrentLevelFeatureId = "current_level";
     private const string MicrogramsPerCubicMetre = "µg/m³";
 
     public const uint ClusterOnOff = 0x0006;
@@ -266,6 +266,8 @@ public static class MatterClusterMapper
     public const uint DeviceTypeClosurePanel         = 0x0231;
     public const uint DeviceTypeCamera               = 0x0142;
     public const uint DeviceTypeFloodlightCamera     = 0x0144;
+    public const uint DeviceTypeAudioDoorbell        = 0x0141;
+    public const uint DeviceTypeVideoDoorbell        = 0x0143;
     public const uint DeviceTypeSnapshotCamera       = 0x0145;
     public const uint DeviceTypeRoboticVacuumCleaner = 0x0074;
     public const uint DeviceTypeSmokeCoAlarm         = 0x0076;
@@ -287,6 +289,8 @@ public static class MatterClusterMapper
             [DeviceTypeGenericSwitch]         = DeviceClass.SceneController,
             [DeviceTypeCamera]                = DeviceClass.Camera,
             [DeviceTypeFloodlightCamera]      = DeviceClass.Camera,
+            [DeviceTypeAudioDoorbell]         = DeviceClass.Camera,
+            [DeviceTypeVideoDoorbell]         = DeviceClass.Camera,
             [DeviceTypeSnapshotCamera]        = DeviceClass.Camera,
             [DeviceTypeRoboticVacuumCleaner]  = DeviceClass.Vacuum,
             [DeviceTypeSpeaker]               = DeviceClass.Speaker,
@@ -2183,7 +2187,12 @@ public static class MatterClusterMapper
             ChimeEnabled: Toggle(chime, ChimeAttrEnabled, "chime_enabled", "Chime", true),
             ChimeSound: chimeSound,
             UnmappedProperties: FilterUnmapped(unmapped, ClusterCameraAvStreamManagement,
-                ClusterCameraAvSettingsUserLevelManagement, ClusterZoneManagement, ClusterChime));
+                ClusterCameraAvSettingsUserLevelManagement, ClusterZoneManagement, ClusterChime))
+        {
+            Light = MatterCameraMembers.DeclareLight(clusterAttributeJsonByClusterId),
+            LightBrightness = MatterCameraMembers.DeclareLightBrightness(clusterAttributeJsonByClusterId),
+            AvailableEventTypes = MatterCameraMembers.AvailableEventTypes(clusterAttributeJsonByClusterId),
+        };
     }
 
     private static DiscoveredEnumFeature? ExposedEnum(

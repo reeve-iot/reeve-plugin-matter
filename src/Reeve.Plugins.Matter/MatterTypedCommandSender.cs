@@ -34,6 +34,8 @@ internal interface IMatterCommandStateView
     bool ObservationIncomplete { get; }
 
     Task ReadBackAndEmitAsync(ulong nodeId, CancellationToken ct);
+
+    IReadOnlyDictionary<uint, ushort> MemberRouting(string deviceSourceId) => new Dictionary<uint, ushort>();
 }
 
 internal sealed partial class MatterTypedCommandSender(
@@ -53,7 +55,11 @@ internal sealed partial class MatterTypedCommandSender(
 
     private long _lastOwnershipBudgetWarningTicks;
 
-    private readonly record struct Target(string SourceId, ulong NodeId, ushort EndpointId, DeviceType DeviceType);
+    private readonly record struct Target(
+        string SourceId, ulong NodeId, ushort EndpointId, DeviceType DeviceType, IReadOnlyDictionary<uint, ushort> Routing)
+    {
+        public ushort EndpointFor(uint clusterId) => Routing.TryGetValue(clusterId, out var endpoint) ? endpoint : EndpointId;
+    }
 
     private readonly record struct ColourWrites(ClusterWrite Hue, ClusterWrite Saturation, ClusterWrite X, ClusterWrite Y)
     {
@@ -70,7 +76,7 @@ internal sealed partial class MatterTypedCommandSender(
     public async Task SendAsync(
         string deviceSourceId, ulong nodeId, ushort endpointId, DeviceCommand command, CancellationToken ct)
     {
-        var target = new Target(deviceSourceId, nodeId, endpointId, command.DeviceType);
+        var target = new Target(deviceSourceId, nodeId, endpointId, command.DeviceType, stateView.MemberRouting(deviceSourceId));
         var coverFlavour = CoverFlavourOf(deviceSourceId);
         if (command.DeviceType == DeviceType.Cover && coverFlavour == MatterClusterMapper.CoverFlavour.ClosureUnverified)
             throw new MatterCommandNotTranslatableException(
@@ -255,12 +261,12 @@ internal sealed partial class MatterTypedCommandSender(
                 var timedMs = write.ClusterId is MatterClusterMapper.ClusterDoorLock
                     or MatterClusterMapper.ClusterClosureControl or MatterClusterMapper.ClusterClosureDimension
                     ? (int?)TimedInvokeTimeoutMs : null;
-                await cluster.InvokeCommandAsync(target.NodeId, target.EndpointId, write.ClusterId, cmdId, cmdJson, ct, timedMs);
+                await cluster.InvokeCommandAsync(target.NodeId, target.EndpointFor(write.ClusterId), write.ClusterId, cmdId, cmdJson, ct, timedMs);
                 continue;
             }
 
             await cluster.WriteClusterAttributeAsync(
-                target.NodeId, target.EndpointId, write.ClusterId, write.AttributeId, write.ValueJson, ct);
+                target.NodeId, target.EndpointFor(write.ClusterId), write.ClusterId, write.AttributeId, write.ValueJson, ct);
         }
     }
 
@@ -269,7 +275,7 @@ internal sealed partial class MatterTypedCommandSender(
         foreach (var invoke in invokes)
         {
             var responseJson = await cluster.InvokeCommandForResponseAsync(
-                target.NodeId, target.EndpointId, invoke.ClusterId, invoke.CommandId, invoke.CommandJson, ct);
+                target.NodeId, target.EndpointFor(invoke.ClusterId), invoke.ClusterId, invoke.CommandId, invoke.CommandJson, ct);
 
             if (DescribeRvcRefusal(invoke.ClusterId, invoke.CommandId, responseJson) is { } refusal)
             {

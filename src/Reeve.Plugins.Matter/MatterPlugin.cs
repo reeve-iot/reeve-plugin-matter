@@ -1519,6 +1519,10 @@ public sealed partial class MatterPlugin
             if (command.Values.Count == 0) return;
         }
 
+        if (command.DeviceType == DeviceType.Camera && !await EnsureCompositionLoadedAsync(nodeId, cancellationToken))
+            throw new MatterCommandNotTranslatableException(
+                $"Node {nodeId} could not be checked for composed devices, so '{deviceSourceId}' was not sent anything.");
+
         if (command.DeviceType is DeviceType.Switch or DeviceType.Outlet)
         {
             if (!await EnsureStripLoadedAsync(nodeId, cancellationToken))
@@ -1537,7 +1541,9 @@ public sealed partial class MatterPlugin
     public bool SupportsTypedCommands => true;
 
     IReadOnlyDictionary<uint, string> IMatterCommandStateView.AccumulatedState(string deviceSourceId) =>
-        _stateAccumulator.Snapshot(deviceSourceId);
+        SnapshotWithMembers(deviceSourceId);
+
+    IReadOnlyDictionary<uint, ushort> IMatterCommandStateView.MemberRouting(string deviceSourceId) => MemberRouting(deviceSourceId);
 
     uint IMatterCommandStateView.DeclaredDeviceTypeId(string deviceSourceId) =>
         _deviceTypeIds.TryGetValue(deviceSourceId, out var deviceTypeId) ? deviceTypeId : 0u;
@@ -3369,7 +3375,7 @@ public sealed partial class MatterPlugin
 
     private bool CarriesNoMappedState(ulong nodeId, StoredEndpointInterview interview)
     {
-        var channels = CompositionAnchoredAt(nodeId, interview.EndpointId) is { } composition && MatterAbsorption.IsChannelComposition(composition)
+        var channels = CompositionAnchoredAt(nodeId, interview.EndpointId) is { } composition && MatterAbsorption.IsAbsorbed(composition)
             ? composition.Members.Select(m => m.EndpointId)
             : [];
         var endpoints = channels.Append(interview.EndpointId);
@@ -5086,6 +5092,18 @@ public sealed partial class MatterPlugin
             default:
                 LogSwitchUnknownEvent(_logger, _instanceId, evt.EventId, evt.NodeId, evt.EndpointId);
                 return;
+        }
+
+        if (await CameraTakingPressesAsync(evt.NodeId, evt.EndpointId, ct) is { } camera)
+        {
+            if (evt.EventId is not (SwitchEventShortRelease or SwitchEventMultiPressComplete)) return;
+            await _host.DeviceEvents.DeviceEventOccurredAsync(
+                DeviceSourceId(evt.NodeId, camera),
+                new DeviceEventOccurredEvent(
+                    await ResolveDeviceIdAsync(evt.NodeId, ct), DeviceEventTypeTokens.CameraDoorbellPressed,
+                    new DeviceEventPayload(ButtonIndex: null, ClickCount: null, SceneId: null, Raw: null), evt.Timestamp),
+                rawPayload: null, observedAtUtc: evt.Timestamp, ct);
+            return;
         }
 
         var newPosition = ParseSwitchPosition(evt.PayloadJson, field: "0");

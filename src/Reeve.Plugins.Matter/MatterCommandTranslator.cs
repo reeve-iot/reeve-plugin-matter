@@ -1112,6 +1112,7 @@ public static class MatterCommandTranslator
             AddPtzPreset();
             AddChimeSound();
             AddPtz();
+            writes.AddRange(MatterCameraMembers.Write(command, snapshot));
         }
 
         private void AddPtzPreset()

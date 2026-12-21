@@ -11,7 +11,8 @@ internal readonly record struct ChannelCandidate(
 }
 
 internal sealed record AbsorptionMode(
-    string Kind, Func<IReadOnlyList<uint>, bool> IsHostType, IReadOnlySet<uint> Carried, IReadOnlySet<uint> Controlling)
+    string Kind, Func<IReadOnlyList<uint>, bool> IsHostType, IReadOnlySet<uint> Carried, IReadOnlySet<uint> Controlling,
+    bool OneOfEach, IReadOnlySet<uint> HostConsumes)
 {
     public bool Hosts(ChannelCandidate candidate) => IsHostType(candidate.DeviceTypes) && KeepsItsType(candidate);
 
@@ -21,24 +22,37 @@ internal sealed record AbsorptionMode(
             .Where(MatterClusterMapper.IsMappedCluster)
             .Where(c => c is not (MatterClusterMapper.ClusterDescriptor or MatterClusterMapper.ClusterPowerSource))
             .ToList();
-        return !own.Any(MatterClusterMapper.ProjectsTypedField)
-            && (MatterClusterMapper.ClassOfClusters(own) is null || own.All(Carried.Contains));
+        return !own.Any(c => MatterClusterMapper.ProjectsTypedField(c) && !HostConsumes.Contains(c))
+            && (OneOfEach || MatterClusterMapper.ClassOfClusters(own) is null || own.All(Carried.Contains));
     }
 }
 
 internal static class MatterAbsorption
 {
     public const string ChannelsKind = "channels";
+    public const string MembersKind = "members";
 
     private static readonly IReadOnlyList<AbsorptionMode> Modes =
     [
         new(ChannelsKind,
             types => MatterClusterMapper.ClassifiesAs(types, MatterClusterMapper.DeviceClass.Appliance),
             MatterApplianceChannelView.CarriedClusters,
-            MatterApplianceChannelView.ControllingClusters),
+            MatterApplianceChannelView.ControllingClusters,
+            false,
+            new HashSet<uint>()),
+        new(MembersKind,
+            types => MatterClusterMapper.ClassifiesAs(types, MatterClusterMapper.DeviceClass.Camera),
+            MatterCameraMembers.CarriedClusters,
+            MatterCameraMembers.ControllingClusters,
+            true,
+            MatterCameraMembers.ConsumedByHost),
     ];
 
     public static bool IsChannelComposition(StoredComposition composition) => composition.Kind == ChannelsKind;
+
+    public static bool IsMemberComposition(StoredComposition composition) => composition.Kind == MembersKind;
+
+    public static bool IsAbsorbed(StoredComposition composition) => composition.Kind is not null;
 
     public static bool IsHostType(IReadOnlyList<uint> deviceTypes) => Modes.Any(m => m.IsHostType(deviceTypes));
 
@@ -77,15 +91,23 @@ internal static class MatterAbsorption
 
         var byId = endpoints.GroupBy(e => e.EndpointId).ToDictionary(g => g.Key, g => g.First());
         var members = new Dictionary<(ushort Host, string Kind), List<StoredComposedMember>>();
+        var used = new Dictionary<(ushort Host, string Kind), HashSet<uint>>();
         foreach (var child in endpoints.Where(e => e.EndpointId != 0).OrderBy(e => e.EndpointId))
         {
             foreach (var mode in Modes.Where(m => Takes(m, child)))
             {
-                if (NearestHost(child.EndpointId, endpoints) is not { } hostId || !byId.TryGetValue(hostId, out var host)) break;
-                if (!mode.Hosts(host)) break;
+                if (NearestHost(child.EndpointId, endpoints) is not { } hostId || !byId.TryGetValue(hostId, out var host)) continue;
+                if (!mode.Hosts(host)) continue;
+                var typed = TypedFeatures(child);
+                if (!used.TryGetValue((hostId, mode.Kind), out var taken))
+                    used[(hostId, mode.Kind)] = taken = mode.OneOfEach ? [.. TypedFeatures(host)] : [];
+                if (mode.OneOfEach && typed.Any(taken.Contains)) continue;
+                taken.UnionWith(typed);
                 if (!members.TryGetValue((hostId, mode.Kind), out var list)) members[(hostId, mode.Kind)] = list = [];
-                list.Add(new StoredComposedMember(
-                    child.EndpointId, TypedFeatures(child).ToArray(), child.DeviceTypes.ToArray()));
+                var carried = child.Clusters.Contains(MatterClusterMapper.ClusterPowerSource)
+                    ? typed.Append(MatterClusterMapper.ClusterPowerSource).ToArray()
+                    : typed.ToArray();
+                list.Add(new StoredComposedMember(child.EndpointId, carried, child.DeviceTypes.ToArray()));
                 break;
             }
         }

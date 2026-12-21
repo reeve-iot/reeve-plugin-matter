@@ -976,7 +976,11 @@ public static class MatterStateTranslator
             StatusLight: ReadBool(snapshot, av, MatterClusterMapper.CameraAttrStatusLightEnabled),
             ChimeEnabled: ReadBool(snapshot, MatterClusterMapper.ClusterChime, MatterClusterMapper.ChimeAttrEnabled),
             MotionSensitivity: ReadInt(snapshot, MatterClusterMapper.ClusterZoneManagement, MatterClusterMapper.ZoneAttrSensitivity),
-            UnmappedProperties: unmapped);
+            UnmappedProperties: unmapped)
+        {
+            Light = MatterCameraMembers.ReadLight(snapshot),
+            LightBrightness = MatterCameraMembers.ReadBrightness(snapshot),
+        };
     }
 
     private readonly record struct LightColor(int? Temperature, ColorValue? Color, string? Mode);
@@ -1321,7 +1325,7 @@ public static class MatterStateTranslator
         return null;
     }
 
-    private static bool? ReadBool(IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId)
+    internal static bool? ReadBool(IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId)
     {
         if (!TryGetAttribute(snapshot, clusterId, attrId, out var el)) return null;
         return el.ValueKind switch

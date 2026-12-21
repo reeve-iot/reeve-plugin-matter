@@ -32,9 +32,10 @@ internal static class MatterOutletBrightness
         ((int)(Level(clusters, AttrMinLevel) ?? 1), (int)(Level(clusters, AttrMaxLevel) ?? ZclLevelMax));
 
     public static int? Percent(uint deviceTypeId, IReadOnlyDictionary<uint, string> clusters) =>
-        Offers(deviceTypeId, clusters) && Level(clusters, AttrCurrentLevel) is { } level
-            ? MatterStateTranslator.ZclLevelToPercent(level)
-            : null;
+        Offers(deviceTypeId, clusters) ? Percent(clusters) : null;
+
+    public static int? Percent(IReadOnlyDictionary<uint, string> clusters) =>
+        Level(clusters, AttrCurrentLevel) is { } level ? MatterStateTranslator.ZclLevelToPercent(level) : null;
 
     public static IReadOnlyList<MatterCommandTranslator.ClusterWrite> Write(
         uint deviceTypeId, IReadOnlyDictionary<uint, string>? clusters, double percent)
@@ -42,7 +43,14 @@ internal static class MatterOutletBrightness
         if (clusters is null || !Offers(deviceTypeId, clusters))
             throw new MatterCommandNotTranslatableException(
                 "This outlet channel has no brightness; nothing was sent.");
+        return Write(clusters, percent);
+    }
 
+    public static IReadOnlyList<MatterCommandTranslator.ClusterWrite> Write(
+        IReadOnlyDictionary<uint, string> clusters, double percent)
+    {
+        if (!clusters.ContainsKey(MatterClusterMapper.ClusterLevelControl))
+            throw new MatterCommandNotTranslatableException("This device has no brightness; nothing was sent.");
         var (min, max) = Range(clusters);
         var (minLevel, maxLevel) = Levels(clusters);
         if (percent < 0 || percent > 100 || (percent > 0 && (percent < min || percent > max)))
