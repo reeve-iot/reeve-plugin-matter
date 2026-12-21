@@ -197,18 +197,9 @@ internal static class MatterStrips
         var targets = new Dictionary<ushort, StripWrite>();
         foreach (var value in command.Values)
         {
-            var isOn = value.Kind == CapabilityKind.Toggle && value.BoolValue is not null
-                && CanonicalPropertyKey.TryParse(value.Key, out var onPath, out var onChannel, out _)
-                && onPath is "switch" or "outlet";
-            var isBrightness = value.Kind == CapabilityKind.Number && value.NumberValue is not null
-                && CanonicalPropertyKey.TryParseMember(value.Key, out var brightnessPath, out var brightnessChannel, out var member)
-                && brightnessPath == "outlet" && member.Key.EndsWith("." + MatterOutletBrightness.Member, StringComparison.Ordinal);
-            if (!isOn && !isBrightness)
-                throw new MatterCommandNotTranslatableException(
+            var (isOn, channel) = ClassifyStripValue(value)
+                ?? throw new MatterCommandNotTranslatableException(
                     $"'{value.Key}' is not an on/off or brightness channel of this switch; nothing was sent.");
-
-            CanonicalPropertyKey.TryParseMember(value.Key, out _, out var channel, out _);
-            if (isOn) CanonicalPropertyKey.TryParse(value.Key, out _, out channel, out _);
 
             if (channel < 0 || channel > ushort.MaxValue || !members.Contains((ushort)channel))
                 throw new MatterCommandNotTranslatableException(
@@ -223,5 +214,18 @@ internal static class MatterStrips
         }
 
         return [.. targets.Values];
+    }
+
+    private static (bool IsOn, int Channel)? ClassifyStripValue(DeviceCommandValue value)
+    {
+        if (value.Kind == CapabilityKind.Toggle && value.BoolValue is not null
+            && CanonicalPropertyKey.TryParse(value.Key, out var path, out var onChannel, out _)
+            && path is "switch" or "outlet")
+            return (true, onChannel);
+        if (value.Kind == CapabilityKind.Number && value.NumberValue is not null
+            && CanonicalPropertyKey.TryParseMember(value.Key, out var memberPath, out var brightnessChannel, out var member)
+            && memberPath == "outlet" && member.Key.EndsWith("." + MatterOutletBrightness.Member, StringComparison.Ordinal))
+            return (false, brightnessChannel);
+        return null;
     }
 }

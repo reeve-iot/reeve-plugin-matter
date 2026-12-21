@@ -1523,19 +1523,21 @@ public sealed partial class MatterPlugin
             throw new MatterCommandNotTranslatableException(
                 $"Node {nodeId} could not be checked for composed devices, so '{deviceSourceId}' was not sent anything.");
 
-        if (command.DeviceType is DeviceType.Switch or DeviceType.Outlet)
-        {
-            if (!await EnsureStripLoadedAsync(nodeId, cancellationToken))
-                throw new MatterCommandNotTranslatableException(
-                    $"Node {nodeId} could not be checked for switch channels, so '{deviceSourceId}' was not sent anything.");
-            if (TryGetStrip(deviceSourceId, out _, out var stripMembers))
-            {
-                await SendStripCommandAsync(nodeId, stripMembers, deviceSourceId, command, cancellationToken);
-                return;
-            }
-        }
+        if (await SendThroughStripAsync(nodeId, deviceSourceId, command, cancellationToken)) return;
 
         await _typedCommands.SendAsync(deviceSourceId, nodeId, endpointId, command, cancellationToken);
+    }
+
+    private async Task<bool> SendThroughStripAsync(
+        ulong nodeId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        if (command.DeviceType is not (DeviceType.Switch or DeviceType.Outlet)) return false;
+        if (!await EnsureStripLoadedAsync(nodeId, cancellationToken))
+            throw new MatterCommandNotTranslatableException(
+                $"Node {nodeId} could not be checked for switch channels, so '{deviceSourceId}' was not sent anything.");
+        if (!TryGetStrip(deviceSourceId, out _, out var stripMembers)) return false;
+        await SendStripCommandAsync(nodeId, stripMembers, deviceSourceId, command, cancellationToken);
+        return true;
     }
 
     public bool SupportsTypedCommands => true;
@@ -5118,23 +5120,7 @@ public sealed partial class MatterPlugin
 
         var ordinals = await ResolveFoldedButtonOrdinalsAsync(evt.NodeId, ct);
 
-        string deviceSourceId;
-        int? buttonIndexFinal;
-        if (ordinals is not null)
-        {
-            deviceSourceId = DeviceSourceId(evt.NodeId, RootEndpointId);
-            var ordinal = -1;
-            for (var i = 0; i < ordinals.Count; i++)
-            {
-                if (ordinals[i] == evt.EndpointId) { ordinal = i; break; }
-            }
-            buttonIndexFinal = ordinal >= 0 ? ordinal : null;
-        }
-        else
-        {
-            deviceSourceId = DeviceSourceId(evt.NodeId, evt.EndpointId);
-            buttonIndexFinal = newPosition;
-        }
+        var (deviceSourceId, buttonIndexFinal) = ButtonSource(evt, ordinals, newPosition);
 
         var deviceId = await ResolveDeviceIdAsync(evt.NodeId, ct);
         var raw = newPosition is null ? null : $"{{\"newPosition\":{newPosition}}}";
@@ -5143,6 +5129,18 @@ public sealed partial class MatterPlugin
 
         await _host.DeviceEvents.DeviceEventOccurredAsync(
             deviceSourceId, occurred, rawPayload: null, observedAtUtc: evt.Timestamp, ct);
+    }
+
+    private static (string DeviceSourceId, int? ButtonIndex) ButtonSource(
+        MatterClusterEventReceived evt, IReadOnlyList<ushort>? ordinals, int? newPosition)
+    {
+        if (ordinals is null) return (DeviceSourceId(evt.NodeId, evt.EndpointId), newPosition);
+        var ordinal = -1;
+        for (var i = 0; i < ordinals.Count; i++)
+        {
+            if (ordinals[i] == evt.EndpointId) { ordinal = i; break; }
+        }
+        return (DeviceSourceId(evt.NodeId, RootEndpointId), ordinal >= 0 ? ordinal : null);
     }
 
     private async Task RaiseDoorbellPressedAsync(MatterClusterEventReceived evt, ushort camera, CancellationToken ct) =>

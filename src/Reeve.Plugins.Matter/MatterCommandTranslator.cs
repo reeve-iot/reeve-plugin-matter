@@ -258,6 +258,28 @@ public static class MatterCommandTranslator
         uint deviceTypeId = 0)
         => PlanInvokes(command, deviceSnapshot, deviceTypeId).Withheld;
 
+    private static List<ClusterInvoke> TranslateMediaPlayerInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? deviceSnapshot, uint deviceTypeId)
+    {
+        var invokes = TranslateSpeakerInvokes(command, deviceSnapshot).ToList();
+        if (MatterClusterMapper.DeclaredClass(deviceTypeId) == MatterClusterMapper.DeviceClass.VideoPlayer
+            && MatterVideoPlayer.PlanCommand(command, deviceSnapshot) is { } playback)
+            invokes.Add(playback);
+        return invokes;
+    }
+
+    private static List<ClusterInvoke> TranslateEvChargerInvokes(
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? deviceSnapshot)
+    {
+        var invokes = new List<ClusterInvoke>();
+        if (MatterEvCharger.PlanSupply(command, deviceSnapshot) is { } supply) invokes.Add(supply);
+        if (deviceSnapshot is not null && TryGetOpenEnum(command, MatterEvCharger.ModeKey, out var modeLabel)
+            && deviceSnapshot.ContainsKey(MatterClusterMapper.ClusterEnergyEvseMode)
+            && ChangeToModeByLabel(deviceSnapshot, MatterClusterMapper.ClusterEnergyEvseMode, modeLabel) is { } modeChange)
+            invokes.Add(modeChange);
+        return invokes;
+    }
+
     private static (IReadOnlyList<ClusterInvoke> Invokes, IReadOnlyList<WithheldValue> Withheld) PlanInvokes(
         DeviceCommand command,
         IReadOnlyDictionary<uint, string>? deviceSnapshot,
@@ -272,11 +294,7 @@ public static class MatterCommandTranslator
 
         if (command.DeviceType == DeviceType.MediaPlayer)
         {
-            var mediaInvokes = TranslateSpeakerInvokes(command, deviceSnapshot).ToList();
-            if (MatterClusterMapper.DeclaredClass(deviceTypeId) == MatterClusterMapper.DeviceClass.VideoPlayer
-                && MatterVideoPlayer.PlanCommand(command, deviceSnapshot) is { } playback)
-                mediaInvokes.Add(playback);
-            return (mediaInvokes, []);
+            return (TranslateMediaPlayerInvokes(command, deviceSnapshot, deviceTypeId), []);
         }
 
         if (command.DeviceType == DeviceType.Chime)
@@ -306,13 +324,7 @@ public static class MatterCommandTranslator
 
         if (command.DeviceType == DeviceType.EvCharger)
         {
-            var chargerInvokes = new List<ClusterInvoke>();
-            if (MatterEvCharger.PlanSupply(command, deviceSnapshot) is { } supply) chargerInvokes.Add(supply);
-            if (deviceSnapshot is not null && TryGetOpenEnum(command, MatterEvCharger.ModeKey, out var modeLabel)
-                && deviceSnapshot.ContainsKey(MatterClusterMapper.ClusterEnergyEvseMode)
-                && ChangeToModeByLabel(deviceSnapshot, MatterClusterMapper.ClusterEnergyEvseMode, modeLabel) is { } modeChange)
-                chargerInvokes.Add(modeChange);
-            return (chargerInvokes, []);
+            return (TranslateEvChargerInvokes(command, deviceSnapshot), []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)

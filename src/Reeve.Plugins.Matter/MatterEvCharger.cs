@@ -91,7 +91,7 @@ internal static class MatterEvCharger
         MatterClusterMapper.ClusterExposesAttribute(evse, AttrFaultState) ? new DiscoveredTextFeature("fault_state", "Fault", false) : null;
 
     public static string? ReadState(IReadOnlyDictionary<uint, string> snapshot) =>
-        Number(snapshot, AttrState) is { } state && state >= 0 && state < States.Count && state == Math.Floor(state)
+        Number(snapshot, AttrState) is { } state && state >= 0 && state < States.Count && double.IsInteger(state)
             ? States[(int)state]
             : null;
 

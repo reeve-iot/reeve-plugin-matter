@@ -57,7 +57,7 @@ internal static class MatterWaterHeaterBoost
         if (duration?.NumberValue is not { } seconds)
             throw new MatterCommandNotTranslatableException(
                 "Turning the boost on needs a boost duration, because the boost command carries one; nothing was sent.");
-        if (seconds < MinDurationSeconds || seconds > MaxDurationSeconds || seconds != Math.Floor(seconds))
+        if (seconds < MinDurationSeconds || seconds > MaxDurationSeconds || !double.IsInteger(seconds))
             throw new MatterCommandNotTranslatableException(
                 $"A boost duration is a whole number of seconds from {MinDurationSeconds} to {MaxDurationSeconds}, not {seconds}; nothing was sent.");
         return new MatterCommandTranslator.ClusterInvoke(

@@ -136,7 +136,7 @@ internal static class MatterApplianceChannelView
         if (!clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureControl, out var control)) return null;
         var levels = SupportedLevels(control);
         return Number(control, AttrSelectedLevel) is { } index && levels is not null && index >= 0 && index < levels.Count
-            && index == Math.Floor(index)
+            && double.IsInteger(index)
                 ? levels[(int)index]
                 : null;
     }
@@ -174,41 +174,46 @@ internal static class MatterApplianceChannelView
             if (!named.Add((number, member)))
                 throw new MatterCommandNotTranslatableException($"'{value.Key}' is named twice in one command; nothing was sent.");
 
-            var endpoint = channel.EndpointId;
-            switch (member)
-            {
-                case IsOn when value.Kind == CapabilityKind.Toggle && value.BoolValue is { } on:
-                    actions.Add(new ChannelAction(endpoint, MatterClusterMapper.ClusterOnOff, null, on ? "true" : "false"));
-                    break;
-                case TargetTemperature when value.Kind == CapabilityKind.Number && value.NumberValue is { } celsius:
-                    if (celsius < declared.MinValue || celsius > declared.MaxValue)
-                        throw new MatterCommandNotTranslatableException(
-                            $"{celsius} is outside the range {declared.MinValue} to {declared.MaxValue} of channel {number}; nothing was sent.");
-                    if (!OnStep(celsius, declared.MinValue, declared.Step))
-                        throw new MatterCommandNotTranslatableException(
-                            $"{celsius} is not a step of {declared.Step} from {declared.MinValue ?? 0} on channel {number}; nothing was sent.");
-                    actions.Add(new ChannelAction(
-                        endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
-                        $"{{\"0\":{Math.Round(celsius * CentiDegree).ToString(CultureInfo.InvariantCulture)}}}"));
-                    break;
-                case TemperatureLevel when value.TokenValue is { } token:
-                    var index = declared.AllowedValues!.ToList().IndexOf(token);
-                    if (index < 0)
-                        throw new MatterCommandNotTranslatableException(
-                            $"'{token}' is not a temperature level of channel {number}; nothing was sent.");
-                    actions.Add(new ChannelAction(
-                        endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
-                        $"{{\"1\":{index.ToString(CultureInfo.InvariantCulture)}}}"));
-                    break;
-                default:
-                    throw new MatterCommandNotTranslatableException(
-                        $"'{value.Key}' carries a value of the wrong kind; nothing was sent.");
-            }
+            actions.Add(PlanAction(value, channel, declared, member));
         }
 
-        foreach (var group in actions.Where(a => a.CommandId is not null).GroupBy(a => a.EndpointId).Where(g => g.Count() > 1))
+        var doubled = actions.Where(a => a.CommandId is not null).GroupBy(a => a.EndpointId).FirstOrDefault(g => g.Count() > 1);
+        if (doubled is not null)
             throw new MatterCommandNotTranslatableException(
-                $"Channel {group.Key} is given a target temperature and a level in one command; nothing was sent.");
+                $"Channel {doubled.Key} is given a target temperature and a level in one command; nothing was sent.");
         return actions;
+    }
+
+    private static ChannelAction PlanAction(
+        DeviceCommandValue value, ApplianceChannelSource channel, DiscoveredChannelMember declared, string member)
+    {
+        var endpoint = channel.EndpointId;
+        var number = channel.EndpointId;
+        switch (member)
+        {
+            case IsOn when value.Kind == CapabilityKind.Toggle && value.BoolValue is { } on:
+                return new ChannelAction(endpoint, MatterClusterMapper.ClusterOnOff, null, on ? "true" : "false");
+            case TargetTemperature when value.Kind == CapabilityKind.Number && value.NumberValue is { } celsius:
+                if (celsius < declared.MinValue || celsius > declared.MaxValue)
+                    throw new MatterCommandNotTranslatableException(
+                        $"{celsius} is outside the range {declared.MinValue} to {declared.MaxValue} of channel {number}; nothing was sent.");
+                if (!OnStep(celsius, declared.MinValue, declared.Step))
+                    throw new MatterCommandNotTranslatableException(
+                        $"{celsius} is not a step of {declared.Step} from {declared.MinValue ?? 0} on channel {number}; nothing was sent.");
+                return new ChannelAction(
+                    endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
+                    $"{{\"0\":{Math.Round(celsius * CentiDegree).ToString(CultureInfo.InvariantCulture)}}}");
+            case TemperatureLevel when value.TokenValue is { } token:
+                var index = declared.AllowedValues!.ToList().IndexOf(token);
+                if (index < 0)
+                    throw new MatterCommandNotTranslatableException(
+                        $"'{token}' is not a temperature level of channel {number}; nothing was sent.");
+                return new ChannelAction(
+                    endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
+                    $"{{\"1\":{index.ToString(CultureInfo.InvariantCulture)}}}");
+            default:
+                throw new MatterCommandNotTranslatableException(
+                    $"'{value.Key}' carries a value of the wrong kind; nothing was sent.");
+        }
     }
 }

@@ -221,7 +221,7 @@ public sealed partial class MatterPlugin
             var held = _stateAccumulator.Snapshot(DeviceSourceId(nodeId, m.EndpointId));
             return new ApplianceChannelSource(
                 m.EndpointId, m.Label,
-                m.Clusters.Where(c => served ? held.ContainsKey(c) : true).ToDictionary(c => c, c => held.GetValueOrDefault(c) ?? "{}"));
+                m.Clusters.Where(c => !served || held.ContainsKey(c)).ToDictionary(c => c, c => held.GetValueOrDefault(c) ?? "{}"));
         }).ToList();
 
     private TypedDiscoveredDevice WithMemberReplacements(TypedDiscoveredDevice discovered)

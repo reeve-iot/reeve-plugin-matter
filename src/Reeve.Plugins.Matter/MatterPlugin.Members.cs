@@ -49,7 +49,7 @@ public sealed partial class MatterPlugin
     private IReadOnlyList<(ushort Endpoint, IReadOnlyList<CanonicalUnmappedProperty> Properties)> MemberUnmappedState(
         Guid deviceId, string friendlyName, bool online, ulong nodeId, StoredComposition composition) =>
         composition.Members
-            .Select(m => (m.EndpointId, (IReadOnlyList<CanonicalUnmappedProperty>)(MatterStateTranslator.Translate(
+            .Select(m => (m.EndpointId, (MatterStateTranslator.Translate(
                 deviceId, DeviceSourceId(nodeId, m.EndpointId), friendlyName,
                 _stateAccumulator.Snapshot(DeviceSourceId(nodeId, m.EndpointId)), online, DateTimeOffset.UtcNow,
                 ClassifiedMemberType(m.DeviceTypes ?? []))?.UnmappedProperties ?? [])))

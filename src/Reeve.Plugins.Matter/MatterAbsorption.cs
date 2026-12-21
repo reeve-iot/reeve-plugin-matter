@@ -116,6 +116,28 @@ internal static class MatterAbsorption
         return serving.Count == 1 ? serving[0] : null;
     }
 
+    private static bool TryPlace(
+        AbsorptionMode mode, ChannelCandidate child, IReadOnlyCollection<ChannelCandidate> endpoints,
+        Dictionary<ushort, ChannelCandidate> byId, Dictionary<(ushort Host, string Kind), List<StoredComposedMember>> members,
+        Dictionary<(ushort Host, string Kind), HashSet<uint>> used)
+    {
+        if (NearestHost(child.EndpointId, endpoints) is not { } nearestId || !byId.TryGetValue(nearestId, out var host)) return false;
+        if (mode.IsFeaturelessHost(host) && SoleServingPart(mode, host, endpoints) is { } served) host = served;
+        if (!mode.Hosts(host)) return false;
+        var hostId = host.EndpointId;
+        var typed = TypedFeatures(child);
+        if (!used.TryGetValue((hostId, mode.Kind), out var taken))
+            used[(hostId, mode.Kind)] = taken = mode.OneOfEach ? [.. TypedFeatures(host)] : [];
+        if (mode.OneOfEach && typed.Any(taken.Contains)) return false;
+        taken.UnionWith(typed);
+        if (!members.TryGetValue((hostId, mode.Kind), out var list)) members[(hostId, mode.Kind)] = list = [];
+        var carried = child.Clusters.Contains(MatterClusterMapper.ClusterPowerSource)
+            ? typed.Append(MatterClusterMapper.ClusterPowerSource).ToArray()
+            : typed.ToArray();
+        list.Add(new StoredComposedMember(child.EndpointId, carried, child.DeviceTypes.ToArray()));
+        return true;
+    }
+
     public static IReadOnlyList<StoredComposition> Decide(IReadOnlyCollection<ChannelCandidate> endpoints)
     {
         if (endpoints.Any(e => e.DeviceTypes.Any(t => t is MatterClusterMapper.DeviceTypeAggregator or MatterClusterMapper.DeviceTypeBridgedNode)))
@@ -128,21 +150,7 @@ internal static class MatterAbsorption
         {
             foreach (var mode in Modes.Where(m => Takes(m, child)))
             {
-                if (NearestHost(child.EndpointId, endpoints) is not { } nearestId || !byId.TryGetValue(nearestId, out var host)) continue;
-                if (mode.IsFeaturelessHost(host) && SoleServingPart(mode, host, endpoints) is { } served) host = served;
-                if (!mode.Hosts(host)) continue;
-                var hostId = host.EndpointId;
-                var typed = TypedFeatures(child);
-                if (!used.TryGetValue((hostId, mode.Kind), out var taken))
-                    used[(hostId, mode.Kind)] = taken = mode.OneOfEach ? [.. TypedFeatures(host)] : [];
-                if (mode.OneOfEach && typed.Any(taken.Contains)) continue;
-                taken.UnionWith(typed);
-                if (!members.TryGetValue((hostId, mode.Kind), out var list)) members[(hostId, mode.Kind)] = list = [];
-                var carried = child.Clusters.Contains(MatterClusterMapper.ClusterPowerSource)
-                    ? typed.Append(MatterClusterMapper.ClusterPowerSource).ToArray()
-                    : typed.ToArray();
-                list.Add(new StoredComposedMember(child.EndpointId, carried, child.DeviceTypes.ToArray()));
-                break;
+                if (TryPlace(mode, child, endpoints, byId, members, used)) break;
             }
         }
 

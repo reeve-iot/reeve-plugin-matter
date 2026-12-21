@@ -158,6 +158,16 @@ public static class MatterStateTranslator
         finally { LastScopeParses = ActiveParseScope?.ParseCount ?? 0; ActiveParseScope?.Dispose(); ActiveParseScope = null; }
     }
 
+    private static CanonicalDevice BuildOnOffDevice(
+        MatterClusterMapper.DeviceClass? deviceClass, Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId) => deviceClass switch
+    {
+        MatterClusterMapper.DeviceClass.Light => BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+        MatterClusterMapper.DeviceClass.Switch => BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+        _ => BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, deviceTypeId),
+    };
+
     private static CanonicalDevice? TranslateCore(
         Guid id, string sourceId, string friendlyName, IReadOnlyDictionary<uint, string> snapshot,
         bool online, DateTimeOffset? lastUpdateUtc, uint deviceTypeId)
@@ -171,7 +181,8 @@ public static class MatterStateTranslator
             ? AppendBatteryUnmapped(unmapped, batteryLevel, batteryLow)
             : unmapped;
 
-        return MatterClusterMapper.ClassOf(deviceTypeId, clusters) switch
+        var deviceClass = MatterClusterMapper.ClassOf(deviceTypeId, clusters);
+        return deviceClass switch
         {
             MatterClusterMapper.DeviceClass.Camera =>
                 BuildCamera(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
@@ -179,15 +190,12 @@ public static class MatterStateTranslator
                 BuildVacuum(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLevel),
             MatterClusterMapper.DeviceClass.Chime =>
                 BuildChime(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
-            MatterClusterMapper.DeviceClass.Light => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                : null,
-            MatterClusterMapper.DeviceClass.Switch => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
-                : null,
-            MatterClusterMapper.DeviceClass.Outlet => clusters.Contains(MatterClusterMapper.ClusterOnOff)
-                ? BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch, deviceTypeId)
-                : null,
+            MatterClusterMapper.DeviceClass.Light or MatterClusterMapper.DeviceClass.Switch or MatterClusterMapper.DeviceClass.Outlet
+                => clusters.Contains(MatterClusterMapper.ClusterOnOff)
+                    ? BuildOnOffDevice(
+                        deviceClass, id, sourceId, friendlyName, snapshot, online, lastUpdateUtc,
+                        unmappedForLightSwitch, deviceTypeId)
+                    : null,
             MatterClusterMapper.DeviceClass.SceneController =>
                 new SceneControllerDevice(id, sourceId, friendlyName, online, lastUpdateUtc,
                     UnmappedProperties: unmapped, BatteryLevel: batteryLevel, BatteryLow: batteryLow),

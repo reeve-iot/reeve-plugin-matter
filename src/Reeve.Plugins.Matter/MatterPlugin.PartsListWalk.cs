@@ -235,7 +235,7 @@ public sealed partial class MatterPlugin
                 }
                 else
                 {
-                    await PlaceOrdinaryEndpointAsync(candidate, ct);
+                    PlaceOrdinaryEndpoint(candidate);
                 }
             }
         }
@@ -345,13 +345,7 @@ public sealed partial class MatterPlugin
             var clustersToProbe = MatterClusterMapper.ClustersUsedBy(ClustersToProbe(advertisedSet), allDeviceTypes);
             var attributes = await _plugin.ProbeMappedClustersAsync(NodeId, endpointId, sourceId, clustersToProbe, ct);
 
-            var onOffUnread = descriptor.Succeeded
-                && advertisedSet?.Contains(MatterClusterMapper.ClusterOnOff) == true
-                && !attributes.ContainsKey(MatterClusterMapper.ClusterOnOff);
-            if (onOffUnread) MarkAnsweredButUnread(endpointId);
-            if (descriptor.Succeeded && advertisedSet?.Contains(MatterClusterMapper.ClusterSwitch) == true
-                && !attributes.ContainsKey(MatterClusterMapper.ClusterSwitch))
-                MarkAnsweredButUnread(endpointId);
+            var onOffUnread = NoteAnsweredButUnread(endpointId, descriptor.Succeeded, advertisedSet, attributes);
 
             var silent = !descriptor.Succeeded && attributes.Count == 0 && descriptor.WasSlow;
             _consecutiveSilent = silent ? _consecutiveSilent + 1 : 0;
@@ -360,11 +354,7 @@ public sealed partial class MatterPlugin
                 _plugin.EvictUnadvertisedClusters(attributes, sourceId, advertisedSet);
             attributes.Remove(MatterClusterMapper.ClusterDescriptor);
 
-            var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
-                || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
-            _bridgeSeen |= isBridged;
-            if (descriptor.Succeeded && (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode)))
-                _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
+            var isBridged = NoteBridge(endpointId, descriptor, allDeviceTypes, advertisedSet, attributes);
             var bridgedName = isBridged ? await ReadBridgedNameAsync(endpointId, attributes, ct) : null;
             if (!string.IsNullOrEmpty(bridgedName)) _bridgedNodeNames[endpointId] = bridgedName;
             var friendlyName = isBridged ? EndpointFriendlyName(_friendlyName, bridgedName) : _friendlyName;
@@ -375,6 +365,29 @@ public sealed partial class MatterPlugin
                 clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered,
                 descriptor.Succeeded ? MatterClusterMapper.ParsePartsList(descriptor.Json) : null,
                 MatterApplianceChannelLabels.TagLabel(descriptor.Json));
+        }
+
+        private bool NoteAnsweredButUnread(
+            ushort endpointId, bool descriptorSucceeded, HashSet<uint>? advertisedSet, Dictionary<uint, string> attributes)
+        {
+            bool Unread(uint cluster) =>
+                descriptorSucceeded && advertisedSet?.Contains(cluster) == true && !attributes.ContainsKey(cluster);
+
+            var onOffUnread = Unread(MatterClusterMapper.ClusterOnOff);
+            if (onOffUnread || Unread(MatterClusterMapper.ClusterSwitch)) MarkAnsweredButUnread(endpointId);
+            return onOffUnread;
+        }
+
+        private bool NoteBridge(
+            ushort endpointId, DescriptorRead descriptor, IReadOnlyList<uint> allDeviceTypes,
+            HashSet<uint>? advertisedSet, Dictionary<uint, string> attributes)
+        {
+            var isBridged = advertisedSet?.Contains(MatterClusterMapper.ClusterBridgedDeviceBasicInformation) == true
+                || attributes.ContainsKey(MatterClusterMapper.ClusterBridgedDeviceBasicInformation);
+            _bridgeSeen |= isBridged;
+            if (descriptor.Succeeded && (isBridged || allDeviceTypes.Contains(MatterClusterMapper.DeviceTypeBridgedNode)))
+                _bridgedNodeParts[endpointId] = MatterClusterMapper.ParsePartsList(descriptor.Json);
+            return isBridged;
         }
 
         private async Task<DescriptorRead> ReadDescriptorAsync(ushort endpointId, CancellationToken ct)
@@ -450,10 +463,10 @@ public sealed partial class MatterPlugin
                 return;
             }
 
-            await PlaceOrdinaryEndpointAsync(endpoint, ct);
+            PlaceOrdinaryEndpoint(endpoint);
         }
 
-        private async Task PlaceOrdinaryEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
+        private void PlaceOrdinaryEndpoint(WalkedEndpoint endpoint)
         {
             if (endpoint.Attributes.Count == 0)
             {
