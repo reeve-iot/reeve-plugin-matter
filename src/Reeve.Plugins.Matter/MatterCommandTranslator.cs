@@ -162,6 +162,9 @@ public static class MatterCommandTranslator
             case DeviceType.WaterHeater:
                 TranslateWaterHeater(command, writes, deviceSnapshot);
                 break;
+            case DeviceType.EvCharger:
+                writes.AddRange(MatterEvCharger.Writes(command, deviceSnapshot));
+                break;
 
             default:
                 break;
@@ -299,6 +302,17 @@ public static class MatterCommandTranslator
         if (command.DeviceType == DeviceType.WaterHeater)
         {
             return (TranslateWaterHeaterInvokes(command, deviceSnapshot), []);
+        }
+
+        if (command.DeviceType == DeviceType.EvCharger)
+        {
+            var chargerInvokes = new List<ClusterInvoke>();
+            if (MatterEvCharger.PlanSupply(command, deviceSnapshot) is { } supply) chargerInvokes.Add(supply);
+            if (deviceSnapshot is not null && TryGetOpenEnum(command, MatterEvCharger.ModeKey, out var modeLabel)
+                && deviceSnapshot.ContainsKey(MatterClusterMapper.ClusterEnergyEvseMode)
+                && ChangeToModeByLabel(deviceSnapshot, MatterClusterMapper.ClusterEnergyEvseMode, modeLabel) is { } modeChange)
+                chargerInvokes.Add(modeChange);
+            return (chargerInvokes, []);
         }
 
         if (command.DeviceType != DeviceType.Vacuum || deviceSnapshot is null)

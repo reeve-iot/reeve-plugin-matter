@@ -213,6 +213,9 @@ public static class MatterStateTranslator
                 BuildValve(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, batteryLow),
             MatterClusterMapper.DeviceClass.Speaker =>
                 BuildSpeaker(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch),
+            MatterClusterMapper.DeviceClass.EvCharger => MatterEvCharger.Publishes(snapshot)
+                ? BuildEvCharger(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped)
+                : null,
             MatterClusterMapper.DeviceClass.VideoPlayer => MatterVideoPlayer.Publishes(snapshot)
                 ? BuildVideoPlayer(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmappedForLightSwitch)
                 : null,
@@ -1063,6 +1066,27 @@ public static class MatterStateTranslator
         return new MediaPlayerDevice(id, sourceId, friendlyName, online, ts,
             Volume: volume,
             IsMuted: isOn is { } on ? !on : null,
+            UnmappedProperties: unmapped);
+    }
+
+    private static EvChargerDevice BuildEvCharger(
+        Guid id, string sourceId, string friendlyName,
+        IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+    {
+        var power = ReadPowerSpec(snapshot);
+        return new EvChargerDevice(id, sourceId, friendlyName, online, ts,
+            State: MatterEvCharger.ReadState(snapshot),
+            ChargingEnabled: MatterEvCharger.ReadChargingEnabled(snapshot),
+            MaximumChargeCurrent: MatterEvCharger.ReadMaximumChargeCurrent(snapshot),
+            CircuitCapacity: MatterEvCharger.ReadCircuitCapacity(snapshot),
+            SessionEnergy: MatterEvCharger.ReadSessionEnergy(snapshot),
+            SessionDuration: MatterEvCharger.ReadSessionDuration(snapshot),
+            Power: power?.Power,
+            Energy: power?.Energy,
+            Mode: ReadSelectedModeLabel(snapshot, MatterClusterMapper.ClusterEnergyEvseMode),
+            Fault: MatterEvCharger.ReadFault(snapshot),
+            StateOfCharge: MatterEvCharger.ReadStateOfCharge(snapshot),
             UnmappedProperties: unmapped);
     }
 
