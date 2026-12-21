@@ -349,6 +349,9 @@ public sealed partial class MatterPlugin
                 && advertisedSet?.Contains(MatterClusterMapper.ClusterOnOff) == true
                 && !attributes.ContainsKey(MatterClusterMapper.ClusterOnOff);
             if (onOffUnread) MarkAnsweredButUnread(endpointId);
+            if (descriptor.Succeeded && advertisedSet?.Contains(MatterClusterMapper.ClusterSwitch) == true
+                && !attributes.ContainsKey(MatterClusterMapper.ClusterSwitch))
+                MarkAnsweredButUnread(endpointId);
 
             var silent = !descriptor.Succeeded && attributes.Count == 0 && descriptor.WasSlow;
             _consecutiveSilent = silent ? _consecutiveSilent + 1 : 0;
@@ -602,7 +605,7 @@ public sealed partial class MatterPlugin
             {
                 await EmitSceneControllerAggregateAsync(ct);
             }
-            else if (EveryEndpointRead && _plugin.NodeHasFoldedSceneControllerAggregate(_node))
+            else if (EveryEndpointRead && !_plugin.DescribingOnly && _plugin.NodeHasFoldedSceneControllerAggregate(_node))
             {
                 await RetireSceneControllerAggregateAsync(ct);
             }
@@ -623,7 +626,7 @@ public sealed partial class MatterPlugin
         private async Task RetireSceneControllerAggregateAsync(CancellationToken ct)
         {
             var source = DeviceSourceId(NodeId, RootEndpointId);
-            if (!_plugin.DescribingOnly) await _plugin._host.DeviceEvents.DeviceRemovedAsync(source, ct);
+            await _plugin._host.DeviceEvents.DeviceRemovedAsync(source, ct);
             _plugin.ForgetFoldedAggregate(NodeId, source);
             _foldedButtonEndpoints = [];
         }
