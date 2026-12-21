@@ -26,6 +26,10 @@ This release needs a host with SDK 1.12.0 or a later 1.x.
   device with a channel per cabinet or cook surface, each showing and setting only what the cabinet serves: on and off, target
   temperature within the range the device serves, temperature level, and the measured temperature. A dimmable plug shows and
   sets its brightness.
+- A refrigerator, cooktop or oven becomes an Appliance device, also without endpoints beneath it: a cooktop or oven that
+  serves On/Off shows and sets whether it is on, and a refrigerator with nothing to show stays unmapped. The device that
+  was a Switch moves to the Appliance device once, under the same source id. A refrigerator, cooktop or oven endpoint that
+  serves its own measurements or operational state is not combined with its cabinets or cook surfaces, so those readings stay.
 
 ### Changed
 

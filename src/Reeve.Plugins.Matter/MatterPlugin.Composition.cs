@@ -134,10 +134,11 @@ public sealed partial class MatterPlugin
             return MatterStateTranslator.Translate(deviceId, sourceId, friendlyName, snapshot, online, DateTimeOffset.UtcNow, deviceTypeId);
 
         var composition = CompositionAnchoredAt(nodeId, endpointId);
-        if (composition is not null && MatterAbsorption.IsChannelComposition(composition))
+        if (composition is not null && MatterAbsorption.IsChannelComposition(composition)
+            && MatterClusterMapper.ApplianceClassToken(deviceTypeId) is { } classToken)
         {
             return new ApplianceDevice(deviceId, sourceId, friendlyName, online, DateTimeOffset.UtcNow,
-                DeviceClass: MatterClusterMapper.ChannelApplianceClassToken(deviceTypeId),
+                DeviceClass: classToken,
                 IsOn: MatterStrips.ReadOn(snapshot),
                 UnmappedProperties: MatterStateTranslator.Translate(
                     deviceId, sourceId, friendlyName, snapshot, online, DateTimeOffset.UtcNow, deviceTypeId)?.UnmappedProperties)
@@ -169,7 +170,7 @@ public sealed partial class MatterPlugin
         IReadOnlyDictionary<uint, string> snapshot, StoredComposition? composition)
     {
         if (composition is not null && MatterAbsorption.IsChannelComposition(composition)
-            && MatterClusterMapper.ChannelApplianceClassToken(deviceTypeId) is { } classToken)
+            && MatterClusterMapper.ApplianceClassToken(deviceTypeId) is { } classToken)
         {
             return new DiscoveredApplianceDevice(sourceId, friendlyName, null,
                 DeviceClass: new DiscoveredEnumFeature("device_class", "Device Class", false, [classToken]),
@@ -232,6 +233,7 @@ public sealed partial class MatterPlugin
 
     private bool StructureComposesChannels(StoredNode node)
     {
+        if (node.EndpointsPastWalkCeiling > 0) return false;
         var rows = node.EndpointStructure ?? [];
         if (rows.Any(r => r.Outcome == MatterEndpointOutcomes.NotRead)) return false;
         var candidates = rows

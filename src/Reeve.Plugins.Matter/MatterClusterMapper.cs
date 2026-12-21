@@ -306,6 +306,9 @@ public static class MatterClusterMapper
             [DeviceTypeLaundryDryer]          = DeviceClass.Appliance,
             [DeviceTypeDishwasher]            = DeviceClass.Appliance,
             [DeviceTypeMicrowaveOven]         = DeviceClass.Appliance,
+            [DeviceTypeRefrigerator]          = DeviceClass.Appliance,
+            [DeviceTypeCooktop]               = DeviceClass.Appliance,
+            [DeviceTypeOven]                  = DeviceClass.Appliance,
             [DeviceTypeWaterHeater]           = DeviceClass.WaterHeater,
             [DeviceTypeWaterValve]            = DeviceClass.Valve,
             [DeviceTypeChime]                 = DeviceClass.Chime,
@@ -1665,13 +1668,11 @@ public static class MatterClusterMapper
     private static DiscoveredEnumFeature? WindPresetFeature(JsonElement fan) =>
         MatterFanMembers.WindTokens(fan) is { Count: > 0 } tokens ? new DiscoveredEnumFeature("wind_setting", "Wind", true, tokens) : null;
 
-    internal static string? ChannelApplianceClassToken(uint deviceTypeId) => deviceTypeId switch
-    {
-        DeviceTypeRefrigerator => ApplianceDeviceClassTokens.Refrigerator,
-        DeviceTypeCooktop => ApplianceDeviceClassTokens.Cooktop,
-        DeviceTypeOven => ApplianceDeviceClassTokens.Oven,
-        _ => null,
-    };
+    internal static bool ClassifiesAs(IReadOnlyList<uint> deviceTypeIds, DeviceClass deviceClass) =>
+        TryResolveClassifyingDeviceType(deviceTypeIds, out var classifying) && DeclaredClass(classifying) == deviceClass;
+
+    internal static bool ProjectsTypedField(uint clusterId) =>
+        SensorClusterIds.Contains(clusterId) || ApplianceAndWaterHeaterClusters.Contains(clusterId);
 
     internal static DeviceClass? ClassOfClusters(IReadOnlyCollection<uint> clusters) => LadderClass(clusters.ToHashSet());
 
@@ -1681,6 +1682,9 @@ public static class MatterClusterMapper
         DeviceTypeLaundryDryer => ApplianceDeviceClassTokens.LaundryDryer,
         DeviceTypeDishwasher => ApplianceDeviceClassTokens.Dishwasher,
         DeviceTypeMicrowaveOven => ApplianceDeviceClassTokens.MicrowaveOven,
+        DeviceTypeRefrigerator => ApplianceDeviceClassTokens.Refrigerator,
+        DeviceTypeCooktop => ApplianceDeviceClassTokens.Cooktop,
+        DeviceTypeOven => ApplianceDeviceClassTokens.Oven,
         _ => null,
     };
 

@@ -172,7 +172,7 @@ A purifier's separate sensor endpoints join it through the rule in "Measurement 
 
 ### Appliances
 
-An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven device type is an Appliance device whose `deviceClass` is `laundry_washer`, `laundry_dryer`, `dishwasher` or `microwave_oven`. A member is declared only when its cluster, attribute or command is on the device. An endpoint that serves none of them is published as an Unknown device. Refrigerators, cooktops, ovens and their cabinets and cook surfaces are not Appliance devices.
+An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven device type is an Appliance device whose `deviceClass` is `laundry_washer`, `laundry_dryer`, `dishwasher` or `microwave_oven`. A member is declared only when its cluster, attribute or command is on the device. An endpoint that serves none of them is published as an Unknown device. Refrigerator `0x0070`, Cooktop `0x0078` and Oven `0x007B` endpoints are Appliance devices as well, with `deviceClass` `refrigerator`, `cooktop` or `oven`; they publish when they serve On/Off.
 
 | Member | Source | Notes |
 |---|---|---|

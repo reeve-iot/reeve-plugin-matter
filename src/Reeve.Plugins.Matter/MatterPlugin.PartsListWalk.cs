@@ -119,6 +119,7 @@ public sealed partial class MatterPlugin
             await _plugin.EnsureStripLoadedAsync(NodeId, ct, current: true);
             await _plugin.EnsureCompositionLoadedAsync(NodeId, ct, current: true);
             _stripBefore = _plugin.KnownStrip(_node);
+            if (_stripBefore.Length > 0) _plugin._stripEndpoints.TryAdd(NodeId, _stripBefore);
 
             await WalkEndpointsAsync(ct);
 

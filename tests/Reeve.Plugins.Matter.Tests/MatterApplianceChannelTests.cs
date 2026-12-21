@@ -209,6 +209,63 @@ public sealed class MatterApplianceChannelTests
         h.Adapter.ReadRequests.Should().NotContain(r => r.EndpointId == 0 && r.ClusterId == Descriptor, "the node is not walked a second time");
     }
 
+    [Fact]
+    public async Task A_refrigerator_endpoint_that_meters_power_keeps_the_power_reading_and_does_not_take_cabinets()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+        Endpoint(h, 1, Fridge, [2], null, (MatterClusterMapper.ClusterElectricalPowerMeasurement, """{"8":42000,"65531":[8]}"""));
+        Endpoint(h, 2, Cabinet, [], null, (Control, SetpointControl));
+
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+        h.Sink.Discovered.OfType<DiscoveredApplianceDevice>().Should().OnlyContain(d => d.Channels == null || d.Channels.Count == 0);
+        h.Sink.Discovered.Select(d => d.SourceId).Should().Contain([Src(1), Src(2)]);
+    }
+
+    [Fact]
+    public async Task A_host_whose_first_declared_type_is_not_a_kitchen_type_is_not_composed_by_discovery_or_state()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+        h.Adapter.SetClusterForEndpoint(1, Descriptor, """{"0":[{"0":769,"1":1},{"0":112,"1":1}],"1":[29],"3":[2]}""");
+        Endpoint(h, 2, Cabinet, [], null, (Control, SetpointControl));
+
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+        var discovered = h.Sink.Discovered.SingleOrDefault(d => d.SourceId == Src(1));
+        var state = h.Sink.TypedStates.Where(s => s.SourceId == Src(1)).Select(s => s.State).LastOrDefault();
+        (discovered is DiscoveredApplianceDevice).Should().Be(state is ApplianceDevice);
+    }
+
+    [Fact]
+    public async Task A_node_past_the_walk_ceiling_with_a_kitchen_host_is_not_walked_again_by_the_upgrade_check()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+        Endpoint(h, 1, Fridge, [2], null);
+        Endpoint(h, 2, Cabinet, [], null, (Measured, MeasuredJson), (Control, SetpointControl));
+        var node = h.MakeNode(NodeId) with
+        {
+            Endpoints = [2],
+            EndpointInterviews = [new StoredEndpointInterview(2, [Cabinet], [Measured, Descriptor])],
+            EndpointStructure =
+            [
+                new StoredEndpointStructure(1, [Fridge], [Descriptor], true, MatterEndpointOutcomes.Utility),
+                new StoredEndpointStructure(2, [Cabinet], [Measured, Control, Descriptor], true, MatterEndpointOutcomes.Device),
+            ],
+            KnownPartsList = [1, 2],
+            WalkComplete = true,
+            EndpointsPastWalkCeiling = 3,
+        };
+        await h.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        h.Adapter.ReadRequests.Clear();
+
+        await h.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        h.Adapter.ReadRequests.Should().NotContain(r => r.EndpointId == 0 && r.ClusterId == Descriptor);
+    }
+
     private const string OffOnlyOnOff = """{"0":false,"65529":[0],"65531":[0]}""";
     private const string FullOnOff = """{"0":false,"65529":[0,1,2],"65531":[0]}""";
 

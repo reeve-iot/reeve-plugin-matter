@@ -21,7 +21,8 @@ internal sealed record AbsorptionMode(
             .Where(MatterClusterMapper.IsMappedCluster)
             .Where(c => c is not (MatterClusterMapper.ClusterDescriptor or MatterClusterMapper.ClusterPowerSource))
             .ToList();
-        return MatterClusterMapper.ClassOfClusters(own) is null || own.All(Carried.Contains);
+        return !own.Any(MatterClusterMapper.ProjectsTypedField)
+            && (MatterClusterMapper.ClassOfClusters(own) is null || own.All(Carried.Contains));
     }
 }
 
@@ -32,7 +33,7 @@ internal static class MatterAbsorption
     private static readonly IReadOnlyList<AbsorptionMode> Modes =
     [
         new(ChannelsKind,
-            types => types.Any(t => MatterClusterMapper.ChannelApplianceClassToken(t) is not null),
+            types => MatterClusterMapper.ClassifiesAs(types, MatterClusterMapper.DeviceClass.Appliance),
             MatterApplianceChannelView.CarriedClusters,
             MatterApplianceChannelView.ControllingClusters),
     ];
