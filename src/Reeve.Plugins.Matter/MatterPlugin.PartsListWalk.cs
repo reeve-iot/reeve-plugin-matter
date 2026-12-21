@@ -30,12 +30,14 @@ public sealed partial class MatterPlugin
         string FriendlyName,
         string? BridgedName,
         bool ReachedThroughBridge,
-        TypedDiscoveredDevice Discovered)
+        TypedDiscoveredDevice Discovered,
+        IReadOnlyList<ushort>? Parts = null,
+        string? TagLabel = null)
     {
         public bool ShapesAsPowerSource => DescriptorSucceeded && MatterPlugin.IsPowerSourceEndpoint(AllDeviceTypes, Attributes.Keys);
 
         public StoredEndpointStructure Structure(string outcome) => new(
-            Id, AllDeviceTypes.ToArray(), Advertised.ToArray(), DescriptorSucceeded, outcome, Manufacturer);
+            Id, AllDeviceTypes.ToArray(), Advertised.ToArray(), DescriptorSucceeded, outcome, Manufacturer, Parts?.ToArray());
     }
 
     private readonly record struct DescriptorRead(string? Json, bool Succeeded, bool WasSlow);
@@ -66,6 +68,9 @@ public sealed partial class MatterPlugin
         private readonly HashSet<ushort> _answeredButUnread = [];
         private readonly List<StripCandidate> _switchCandidates = [];
         private readonly List<WalkedEndpoint> _held = [];
+        private readonly List<WalkedEndpoint> _applianceCandidates = [];
+        private readonly List<ChannelCandidate> _channelNodes = [];
+        private IReadOnlyList<StoredComposition> _channelCompositions = [];
         private readonly Dictionary<ushort, WalkedEndpoint> _candidateEndpoints = [];
         private readonly Dictionary<ushort, IReadOnlyList<ushort>> _bridgedNodeParts = [];
         private readonly Dictionary<ushort, string> _bridgedNodeNames = [];
@@ -184,8 +189,54 @@ public sealed partial class MatterPlugin
             if (_batterySource is null) NoteUnansweredPowerSource(read);
             foreach (var endpoint in read)
                 await PlaceEndpointAsync(AttachBattery(endpoint), ct);
+            await SettleApplianceChannelsAsync(stoppedAt >= 0, ct);
 
             if (stoppedAt >= 0) StopWalk(stoppedAt);
+        }
+
+        private async Task SettleApplianceChannelsAsync(bool walkCut, CancellationToken ct)
+        {
+            if (_applianceCandidates.Count == 0) return;
+            var complete = !walkCut && !_walkWasDegraded && _pastCeiling == 0 && !_bridgeSeen;
+            var nodes = _channelNodes.Append(new ChannelCandidate(RootEndpointId, [], [], _partsList)).ToList();
+            var decided = complete ? MatterApplianceChannels.Decide(nodes) : [];
+            var present = _applianceCandidates.Select(c => c.Id).ToHashSet();
+            var previous = _plugin.KnownCompositions(_node)
+                .Where(MatterApplianceChannels.IsChannelComposition)
+                .Where(c => present.Contains(c.Anchor) || c.Members.Any(m => present.Contains(m.EndpointId)))
+                .ToList();
+            var chosen = complete ? decided : previous;
+            var adopted = chosen.SelectMany(c => c.Members.Select(m => m.EndpointId).Append(c.Anchor)).ToHashSet();
+
+            var labelled = new List<StoredComposition>();
+            foreach (var composition in chosen)
+            {
+                var members = new List<StoredComposedMember>();
+                foreach (var member in composition.Members)
+                {
+                    var walked = _applianceCandidates.FirstOrDefault(c => c.Id == member.EndpointId);
+                    var label = walked is null
+                        ? member.Label
+                        : await _plugin.ReadEndpointLabelAsync(NodeId, walked.Id, walked.Advertised, ct) ?? walked.TagLabel;
+                    members.Add(member with { Label = label });
+                }
+
+                labelled.Add(composition with { Members = [.. members] });
+            }
+
+            _channelCompositions = labelled;
+            foreach (var candidate in _applianceCandidates)
+            {
+                if (adopted.Contains(candidate.Id))
+                {
+                    RegisterDevice(candidate);
+                    _held.Add(candidate);
+                }
+                else
+                {
+                    await PlaceOrdinaryEndpointAsync(candidate, ct);
+                }
+            }
         }
 
         private bool IsPowerSourceEndpoint(WalkedEndpoint endpoint) => !_bridgeSeen && endpoint.ShapesAsPowerSource;
@@ -317,7 +368,9 @@ public sealed partial class MatterPlugin
             var discovered = MapEndpoint(sourceId, friendlyName, attributes, allDeviceTypes, deviceTypeId);
             return new WalkedEndpoint(
                 endpointId, sourceId, descriptor.Succeeded, allDeviceTypes, deviceTypeId, advertised, advertisedSet,
-                clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered);
+                clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered,
+                descriptor.Succeeded ? MatterClusterMapper.ParsePartsList(descriptor.Json) : null,
+                MatterApplianceChannelLabels.TagLabel(descriptor.Json));
         }
 
         private async Task<DescriptorRead> ReadDescriptorAsync(ushort endpointId, CancellationToken ct)
@@ -384,6 +437,20 @@ public sealed partial class MatterPlugin
                 return;
             }
 
+            _channelNodes.Add(new ChannelCandidate(
+                endpoint.Id, endpoint.AllDeviceTypes, endpoint.Attributes.Keys.ToList(), endpoint.Parts));
+            if (!_nodeIsBridge && !endpoint.ReachedThroughBridge && endpoint.DescriptorSucceeded
+                && endpoint.AllDeviceTypes.Any(t => MatterApplianceChannels.IsHostType(t) || MatterApplianceChannels.IsChildType(t)))
+            {
+                _applianceCandidates.Add(endpoint);
+                return;
+            }
+
+            await PlaceOrdinaryEndpointAsync(endpoint, ct);
+        }
+
+        private async Task PlaceOrdinaryEndpointAsync(WalkedEndpoint endpoint, CancellationToken ct)
+        {
             if (endpoint.Attributes.Count == 0)
             {
                 RecordUtilityEndpoint(endpoint);
@@ -482,7 +549,7 @@ public sealed partial class MatterPlugin
             var groupingKnown = !_bridgeSeen || _noVerdict.All(ep =>
                 _answeredButUnread.Contains(ep) || _bridgedNodeOwners.TryGetValue(ep, out var owner) && owner != ep);
             (_compositions, _stampsRunningBuild) = await _plugin.PublishHeldEndpointsAsync(
-                _node, _held, GroupOf, groupingKnown, _noVerdict, _partsList, ct);
+                _node, _held, GroupOf, groupingKnown, _noVerdict, _partsList, _channelCompositions, ct);
 
             var members = MatterComposition.RetiredEndpoints(_compositions);
             _applicationEndpoints.RemoveAll(members.Contains);

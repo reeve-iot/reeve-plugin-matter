@@ -20,9 +20,16 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
   device accepts it.
 - An endpoint with the Water Heater device type is a Water heater device. It shows and sets on and off, the target
   temperature within the device's limits and the mode, and shows the current temperature.
+- A Refrigerator, Cooktop or Oven with Temperature Controlled Cabinet or Cook Surface endpoints beneath it is one Appliance
+  device with a channel per cabinet or cook surface, each showing and setting only what the cabinet serves: on and off, target
+  temperature within the range the device serves, temperature level, and the measured temperature. A dimmable plug shows and
+  sets its brightness.
 
 ### Changed
 
+- A refrigerator, cooktop or oven that was published as separate devices, or as a switch strip of its cook surfaces, is one
+  Appliance device. Reeve retires the old devices and keeps their history, and the new one starts without history. Scenes,
+  automations and other references to the old devices need repair. This release needs a host with SDK 1.12.0 or a later 1.x.
 - An existing water heater is published as a Water heater device instead of a Climate device, and an existing washer, dryer,
   dishwasher that showed a Switch is published as an Appliance device. Reeve retires the old device and
   keeps its history, and the new one starts without history. Scenes, automations and other references to the old device need

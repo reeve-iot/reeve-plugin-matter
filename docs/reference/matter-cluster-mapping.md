@@ -186,6 +186,19 @@ An endpoint with the LaundryWasher, LaundryDryer, Dishwasher or MicrowaveOven de
 
 A command the device refuses in its response, or whose command or mode the lists do not name, is refused and the cause is reported.
 
+### Appliance channels
+
+A Refrigerator `0x0070` with Temperature Controlled Cabinet `0x0071` endpoints, a Cooktop `0x0078` with Cook Surface `0x0077` endpoints and an Oven `0x007B` with cabinet or cook surface endpoints are one Appliance device, with the host's source id and one channel per child, numbered by the child's endpoint id. A channel is named by the child's UserLabel or FixedLabel, then the label of a Descriptor `TagList` entry, then its Position tag (Left, Right, Top, Bottom, Middle, Row, Column), then `Endpoint {id}`. The device class is `refrigerator`, `cooktop` or `oven`. Each channel declares only the members its child serves:
+
+| Member | Matter | Writable |
+|---|---|---|
+| `isOn` | OnOff `0x0006` `OnOff` | yes; a child without OnOff declares none |
+| `currentTemperature` | TemperatureMeasurement `0x0402` `MeasuredValue`, hundredths of a degree | no |
+| `targetTemperature` | TemperatureControl `0x0056` `TemperatureSetpoint`, with `MinTemperature`, `MaxTemperature` and `Step` as the range | yes, when the device accepts `SetTemperature` |
+| `temperatureLevel` | TemperatureControl `SelectedTemperatureLevel`, an index into `SupportedTemperatureLevels`, whose strings are the allowed values | yes, when the device accepts `SetTemperature` |
+
+A target is sent as `SetTemperature` with `TargetTemperature` and a level as `SetTemperature` with `TargetTemperatureLevel`; both in one command are refused. A write to a channel that does not exist, to a member the channel does not declare or declares read-only, outside the range, or with a level the device does not list is refused and nothing is sent. A cabinet or cook surface that carries a typed feature a channel has no member for, or has no appliance above it, stays its own device as before. When a node first composes, the cabinet and cook surface endpoints that were devices are retired into the appliance; Reeve keeps their history, and references to them need repair. See [appliance channels](../architecture/plugin.md#appliance-channels) for the rule.
+
 ### Water heater
 
 An endpoint with the WaterHeater device type `0x050F` is a Water heater device, even though it carries a Thermostat. An endpoint with neither OnOff nor a Thermostat `SystemMode` is published as an Unknown device.

@@ -30,7 +30,7 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/closure-no-ps-no-sp"] = [(8, DeviceType.Cover), (72, DeviceType.Cover), (73, DeviceType.Cover), (74, DeviceType.Cover), (75, DeviceType.Light)],
         ["all-devices-app/color-temperature-light"] = [(9, DeviceType.Light)],
         ["all-devices-app/contact-sensor"] = [(10, DeviceType.Sensor)],
-        ["all-devices-app/cooktop"] = [(76, DeviceType.Switch)],
+        ["all-devices-app/cooktop"] = [(11, DeviceType.Appliance)],
         ["all-devices-app/device-energy-management"] = [],
         ["all-devices-app/dimmable-light"] = [(13, DeviceType.Light)],
         ["all-devices-app/dimmable-plug-in-unit"] = [(14, DeviceType.Outlet)],
@@ -58,14 +58,14 @@ public sealed class ChipCaptureMappingTests
         ["all-devices-app/on-off-light"] = [(36, DeviceType.Light)],
         ["all-devices-app/on-off-light-switch"] = [],
         ["all-devices-app/on-off-plug-in-unit"] = [(38, DeviceType.Outlet)],
-        ["all-devices-app/oven"] = [(82, DeviceType.Switch)],
-        ["all-devices-app/oven-2"] = [(85, DeviceType.Switch)],
+        ["all-devices-app/oven"] = [(39, DeviceType.Appliance)],
+        ["all-devices-app/oven-2"] = [(40, DeviceType.Appliance)],
         ["all-devices-app/power-source"] = [],
         ["all-devices-app/pressure-sensor"] = [(42, DeviceType.Sensor)],
         ["all-devices-app/proximity-ranger"] = [],
         ["all-devices-app/rain-sensor"] = [(44, DeviceType.Sensor)],
-        ["all-devices-app/refrigerator"] = [],
-        ["all-devices-app/refrigerator-2"] = [],
+        ["all-devices-app/refrigerator"] = [(45, DeviceType.Appliance)],
+        ["all-devices-app/refrigerator-2"] = [(46, DeviceType.Appliance)],
         ["all-devices-app/robotic-vacuum-cleaner"] = [(47, DeviceType.Vacuum)],
         ["all-devices-app/room-air-conditioner"] = [(48, DeviceType.Climate)],
         ["all-devices-app/room-air-conditioner-with-sensors"] = [(49, DeviceType.Climate), (89, DeviceType.Sensor), (90, DeviceType.Sensor)],
@@ -100,9 +100,6 @@ public sealed class ChipCaptureMappingTests
     private static readonly IReadOnlyDictionary<string, string[]> RefusedDeclaredCommands =
         new Dictionary<string, string[]>
     {
-        ["all-devices-app/cooktop"] = ["76 switch.channels[76].isOn=True", "76 switch.channels[77].isOn=True"],
-        ["all-devices-app/oven"] = ["82 switch.channels[0].isOn=True"],
-        ["all-devices-app/oven-2"] = ["85 switch.channels[0].isOn=True"],
         ["chip-electrical-protection-app/electrical-protection"] = ["2 switch.channels[0].isOn=True"],
     };
 

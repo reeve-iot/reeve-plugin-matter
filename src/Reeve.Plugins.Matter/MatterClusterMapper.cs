@@ -9,8 +9,8 @@ namespace Reeve.Plugins.Matter;
 public static class MatterClusterMapper
 {
     private const string FeatureMapAttrDecimalKey = "65532";
-    private const string OnOffLabel = "On/Off";
-    private const string OnOffFeatureId = "on_off";
+    internal const string OnOffLabel = "On/Off";
+    internal const string OnOffFeatureId = "on_off";
     private const string CurrentLevelFeatureId = "current_level";
     private const string MicrogramsPerCubicMetre = "µg/m³";
 
@@ -20,6 +20,7 @@ public static class MatterClusterMapper
     public const uint ClusterThermostat = 0x0201;
     public const uint ClusterThermostatUserInterfaceConfiguration = 0x0204;
     public const uint ClusterTemperatureMeasurement = 0x0402;
+    public const uint ClusterTemperatureControl = 0x0056;
     public const uint ClusterRelativeHumidityMeasurement = 0x0405;
     public const uint ClusterOccupancySensing = 0x0406;
     public const uint ClusterIlluminanceMeasurement = 0x0400;
@@ -456,6 +457,7 @@ public static class MatterClusterMapper
         ClusterDishwasherMode,
         ClusterMicrowaveOvenMode,
         ClusterWaterHeaterMode,
+        ClusterTemperatureControl,
     ];
 
     public static bool HasAnyAttribute(string? attrJson)
@@ -585,6 +587,7 @@ public static class MatterClusterMapper
         ClusterDishwasherMode                       => true,
         ClusterMicrowaveOvenMode                    => true,
         ClusterWaterHeaterMode                      => true,
+        ClusterTemperatureControl                   => true,
         _ => false,
     };
 
@@ -1689,7 +1692,11 @@ public static class MatterClusterMapper
         var typed = deviceTypeIds.Where(id => id != 0).ToList();
         var usesThem = typed.Count == 0
             || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater);
-        return clusters.Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c)).ToList();
+        var isChannelChild = typed.Any(MatterApplianceChannels.IsChildType);
+        return clusters
+            .Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c))
+            .Where(c => c != ClusterTemperatureControl || isChannelChild)
+            .ToList();
     }
 
     internal static readonly IReadOnlyList<(uint CommandId, string Verb)> ApplianceCommandVerbs =
@@ -2231,7 +2238,7 @@ public static class MatterClusterMapper
         }
     }
 
-    private static bool ClusterExposesAttribute(string? attributeJson, string decimalAttrKey)
+    internal static bool ClusterExposesAttribute(string? attributeJson, string decimalAttrKey)
     {
         if (string.IsNullOrEmpty(attributeJson)) return false;
         try

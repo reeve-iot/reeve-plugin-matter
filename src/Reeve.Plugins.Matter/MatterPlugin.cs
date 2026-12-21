@@ -1513,6 +1513,12 @@ public sealed partial class MatterPlugin
             command = command with { Values = rest };
         }
 
+        if (command.DeviceType == DeviceType.Appliance && command.Values.Any(v => MatterApplianceChannelView.IsChannelKey(v.Key)))
+        {
+            command = await SendApplianceChannelCommandAsync(nodeId, endpointId, deviceSourceId, command, cancellationToken);
+            if (command.Values.Count == 0) return;
+        }
+
         if (command.DeviceType is DeviceType.Switch or DeviceType.Outlet)
         {
             if (!await EnsureStripLoadedAsync(nodeId, cancellationToken))

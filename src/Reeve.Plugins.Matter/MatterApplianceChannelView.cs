@@ -1,0 +1,191 @@
+using System.Globalization;
+using System.Text.Json;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+
+namespace Reeve.Plugins.Matter;
+
+internal readonly record struct ApplianceChannelSource(
+    ushort EndpointId, string? Label, IReadOnlyDictionary<uint, string> Clusters);
+
+internal static class MatterApplianceChannelView
+{
+    public const string IsOn = "isOn";
+    public const string TargetTemperature = "targetTemperature";
+    public const string CurrentTemperature = "currentTemperature";
+    public const string TemperatureLevel = "temperatureLevel";
+
+    public const uint CommandSetTemperature = 0x00;
+
+    private const string AttrSetpoint = "0";
+    private const string AttrMinTemperature = "1";
+    private const string AttrMaxTemperature = "2";
+    private const string AttrStep = "3";
+    private const string AttrSelectedLevel = "4";
+    private const string AttrSupportedLevels = "5";
+    private const string AttrMeasuredValue = "0";
+    private const double CentiDegree = 100.0;
+
+    public static string DefaultLabel(ushort endpointId) => MatterStrips.DefaultLabel(endpointId);
+
+    public static IReadOnlyList<DiscoveredChannelMember> Declare(IReadOnlyDictionary<uint, string> clusters)
+    {
+        var members = new List<DiscoveredChannelMember>();
+        if (clusters.ContainsKey(MatterClusterMapper.ClusterOnOff))
+            members.Add(new DiscoveredChannelMember(IsOn, IsOn, "Is on", true));
+
+        if (clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureMeasurement, out var measured)
+            && MatterClusterMapper.ClusterExposesAttribute(measured, AttrMeasuredValue))
+            members.Add(new DiscoveredChannelMember(CurrentTemperature, CurrentTemperature, "Current temperature", false));
+
+        clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureControl, out var control);
+        var writable = MatterClusterMapper.ClusterAcceptsCommand(control, CommandSetTemperature);
+        if (MatterClusterMapper.ClusterExposesAttribute(control, AttrSetpoint))
+        {
+            var (min, max, step) = TemperatureRange(control);
+            members.Add(new DiscoveredChannelMember(
+                TargetTemperature, TargetTemperature, "Target temperature", writable, min, max, step));
+        }
+
+        if (SupportedLevels(control) is { Count: > 0 } levels)
+            members.Add(new DiscoveredChannelMember(
+                TemperatureLevel, TemperatureLevel, "Temperature level", writable, AllowedValues: levels));
+
+        return members;
+    }
+
+    public static IReadOnlyList<DiscoveredApplianceChannel> Channels(IEnumerable<ApplianceChannelSource> sources) =>
+        Labelled(sources)
+            .Select(s => new DiscoveredApplianceChannel(s.EndpointId, s.Label!)
+            {
+                SourceId = $"ep{s.EndpointId}",
+                Members = Declare(s.Clusters),
+            })
+            .ToList();
+
+    public static IReadOnlyList<ApplianceChannel> State(IEnumerable<ApplianceChannelSource> sources) =>
+        Labelled(sources)
+            .Select(s => new ApplianceChannel(s.EndpointId, s.Label)
+            {
+                TargetTemperature = Setpoint(s.Clusters),
+                CurrentTemperature = Measured(s.Clusters),
+                TemperatureLevel = Level(s.Clusters),
+                IsOn = MatterStrips.ReadOn(s.Clusters),
+            })
+            .ToList();
+
+    public static IReadOnlyList<ApplianceChannelSource> Labelled(IEnumerable<ApplianceChannelSource> sources)
+    {
+        var named = sources
+            .Select(s => s with { Label = string.IsNullOrWhiteSpace(s.Label) ? DefaultLabel(s.EndpointId) : s.Label.Trim() })
+            .OrderBy(s => s.EndpointId)
+            .ToList();
+        var repeated = named.GroupBy(s => s.Label, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return named.Select(s => repeated.Contains(s.Label!) ? s with { Label = $"{s.Label} ({s.EndpointId})" } : s).ToList();
+    }
+
+    private static double? Number(string? json, string attribute)
+    {
+        var root = MatterJson.Root(json);
+        return root.ValueKind == JsonValueKind.Object && root.TryGetProperty(attribute, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+                ? number
+                : null;
+    }
+
+    private static (double? Min, double? Max, double? Step) TemperatureRange(string? control) =>
+        (Number(control, AttrMinTemperature) / CentiDegree, Number(control, AttrMaxTemperature) / CentiDegree,
+            Number(control, AttrStep) / CentiDegree);
+
+    private static List<string>? SupportedLevels(string? control)
+    {
+        var root = MatterJson.Root(control);
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(AttrSupportedLevels, out var list)
+            || list.ValueKind != JsonValueKind.Array) return null;
+        var levels = list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)
+            .Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+        return levels.Count == list.GetArrayLength() && levels.Distinct(StringComparer.Ordinal).Count() == levels.Count ? levels : null;
+    }
+
+    private static double? Setpoint(IReadOnlyDictionary<uint, string> clusters) =>
+        clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureControl, out var control)
+            ? Number(control, AttrSetpoint) / CentiDegree
+            : null;
+
+    private static double? Measured(IReadOnlyDictionary<uint, string> clusters) =>
+        clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureMeasurement, out var measured)
+            ? Number(measured, AttrMeasuredValue) / CentiDegree
+            : null;
+
+    private static string? Level(IReadOnlyDictionary<uint, string> clusters)
+    {
+        if (!clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureControl, out var control)) return null;
+        var levels = SupportedLevels(control);
+        return Number(control, AttrSelectedLevel) is { } index && levels is not null && index >= 0 && index < levels.Count
+            && index == Math.Floor(index)
+                ? levels[(int)index]
+                : null;
+    }
+
+    internal readonly record struct ChannelAction(ushort EndpointId, uint ClusterId, uint? CommandId, string Json);
+
+    private const string ChannelKeyPrefix = "appliance.channels[";
+
+    public static bool IsChannelKey(string key) => key.StartsWith(ChannelKeyPrefix, StringComparison.Ordinal);
+
+    public static IReadOnlyList<ChannelAction> Plan(
+        DeviceCommand command, IReadOnlyCollection<ApplianceChannelSource> channels)
+    {
+        var actions = new List<ChannelAction>();
+        var named = new HashSet<(int, string)>();
+        foreach (var value in command.Values.Where(v => IsChannelKey(v.Key)))
+        {
+            if (!CanonicalPropertyKey.TryParseMember(value.Key, out _, out var number, out var descriptor))
+                throw new MatterCommandNotTranslatableException($"'{value.Key}' is not a member of an appliance channel; nothing was sent.");
+            var member = descriptor.Key[(descriptor.Key.LastIndexOf('.') + 1)..];
+            if (channels.Cast<ApplianceChannelSource?>().FirstOrDefault(c => c!.Value.EndpointId == number) is not { } channel)
+                throw new MatterCommandNotTranslatableException(
+                    $"Channel {number} is not a channel of this appliance (channels: {string.Join(", ", channels.Select(c => c.EndpointId).Order())}); nothing was sent.");
+            var declared = Declare(channel.Clusters).FirstOrDefault(m => m.Member == member);
+            if (declared is null || !declared.IsControllable)
+                throw new MatterCommandNotTranslatableException(
+                    $"Channel {number} does not offer '{member}' for writing; nothing was sent.");
+            if (!named.Add((number, member)))
+                throw new MatterCommandNotTranslatableException($"'{value.Key}' is named twice in one command; nothing was sent.");
+
+            var endpoint = channel.EndpointId;
+            switch (member)
+            {
+                case IsOn when value.Kind == CapabilityKind.Toggle && value.BoolValue is { } on:
+                    actions.Add(new ChannelAction(endpoint, MatterClusterMapper.ClusterOnOff, null, on ? "true" : "false"));
+                    break;
+                case TargetTemperature when value.Kind == CapabilityKind.Number && value.NumberValue is { } celsius:
+                    if (celsius < declared.MinValue || celsius > declared.MaxValue)
+                        throw new MatterCommandNotTranslatableException(
+                            $"{celsius} is outside the range {declared.MinValue} to {declared.MaxValue} of channel {number}; nothing was sent.");
+                    actions.Add(new ChannelAction(
+                        endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
+                        $"{{\"0\":{Math.Round(celsius * CentiDegree).ToString(CultureInfo.InvariantCulture)}}}"));
+                    break;
+                case TemperatureLevel when value.TokenValue is { } token:
+                    var index = declared.AllowedValues!.ToList().IndexOf(token);
+                    if (index < 0)
+                        throw new MatterCommandNotTranslatableException(
+                            $"'{token}' is not a temperature level of channel {number}; nothing was sent.");
+                    actions.Add(new ChannelAction(
+                        endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
+                        $"{{\"1\":{index.ToString(CultureInfo.InvariantCulture)}}}"));
+                    break;
+                default:
+                    throw new MatterCommandNotTranslatableException(
+                        $"'{value.Key}' carries a value of the wrong kind; nothing was sent.");
+            }
+        }
+
+        foreach (var group in actions.Where(a => a.CommandId is not null).GroupBy(a => a.EndpointId).Where(g => g.Count() > 1))
+            throw new MatterCommandNotTranslatableException(
+                $"Channel {group.Key} is given a target temperature and a level in one command; nothing was sent.");
+        return actions;
+    }
+}
