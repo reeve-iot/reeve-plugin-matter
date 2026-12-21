@@ -198,11 +198,11 @@ public sealed partial class MatterPlugin
         {
             if (_applianceCandidates.Count == 0) return;
             var complete = !walkCut && !_walkWasDegraded && _pastCeiling == 0 && !_bridgeSeen;
-            var nodes = _channelNodes.Append(new ChannelCandidate(RootEndpointId, [], [], _partsList)).ToList();
-            var decided = complete ? MatterApplianceChannels.Decide(nodes) : [];
+            var nodes = _channelNodes.Append(ChannelCandidate.Of(RootEndpointId, [], [], _partsList)).ToList();
+            var decided = complete ? MatterAbsorption.Decide(nodes) : [];
             var present = _applianceCandidates.Select(c => c.Id).ToHashSet();
             var previous = _plugin.KnownCompositions(_node)
-                .Where(MatterApplianceChannels.IsChannelComposition)
+                .Where(MatterAbsorption.IsChannelComposition)
                 .Where(c => present.Contains(c.Anchor) || c.Members.Any(m => present.Contains(m.EndpointId)))
                 .ToList();
             var chosen = complete ? decided : previous;
@@ -437,10 +437,10 @@ public sealed partial class MatterPlugin
                 return;
             }
 
-            _channelNodes.Add(new ChannelCandidate(
-                endpoint.Id, endpoint.AllDeviceTypes, endpoint.Attributes.Keys.ToList(), endpoint.Parts));
+            var candidate = ChannelCandidate.Of(endpoint.Id, endpoint.AllDeviceTypes, endpoint.Advertised, endpoint.Parts);
+            _channelNodes.Add(candidate);
             if (!_nodeIsBridge && !endpoint.ReachedThroughBridge && endpoint.DescriptorSucceeded
-                && endpoint.AllDeviceTypes.Any(t => MatterApplianceChannels.IsHostType(t) || MatterApplianceChannels.IsChildType(t)))
+                && MatterAbsorption.Participates(candidate))
             {
                 _applianceCandidates.Add(endpoint);
                 return;

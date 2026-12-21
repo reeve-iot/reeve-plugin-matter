@@ -309,21 +309,31 @@ public sealed partial class MatterPlugin
 
             return (target.EndpointId, Writes: writes, Snapshot: snapshot);
         }).ToList();
-        var refusals = writesByEndpoint
-            .SelectMany(target => MatterWireConformance.Refusals(
-                target.Writes, [], colorIsTemperatureOnly: false, target.Snapshot)
-                .Select(refusal => $"endpoint {target.EndpointId}: {refusal}"))
-            .ToArray();
-        if (refusals.Length > 0)
-            throw new MatterCommandNotTranslatableException(
-                $"Typed command for {deviceSourceId} needs {string.Join("; ", refusals)}. The device does not offer it, "
-                + "so none of the command's standard values was sent.");
+        RefuseWhatEndpointsDoNotAccept(
+            deviceSourceId, writesByEndpoint.Select(t => (t.EndpointId, (IReadOnlyList<MatterCommandTranslator.ClusterWrite>)t.Writes,
+                (IReadOnlyList<MatterCommandTranslator.ClusterInvoke>)[], t.Snapshot)));
 
         foreach (var (endpointId, writes, _) in writesByEndpoint)
         foreach (var write in writes)
             await WriteClusterAttributeAsync(nodeId, endpointId, write.ClusterId, write.AttributeId, write.ValueJson, ct);
 
         await ReadBackAndEmitAsync(nodeId, ct);
+    }
+
+    private static void RefuseWhatEndpointsDoNotAccept(
+        string deviceSourceId,
+        IEnumerable<(ushort EndpointId, IReadOnlyList<MatterCommandTranslator.ClusterWrite> Writes,
+            IReadOnlyList<MatterCommandTranslator.ClusterInvoke> Invokes, IReadOnlyDictionary<uint, string> Snapshot)> targets)
+    {
+        var refusals = targets
+            .SelectMany(target => MatterWireConformance.Refusals(
+                target.Writes, target.Invokes, colorIsTemperatureOnly: false, target.Snapshot)
+                .Select(refusal => $"endpoint {target.EndpointId}: {refusal}"))
+            .ToArray();
+        if (refusals.Length > 0)
+            throw new MatterCommandNotTranslatableException(
+                $"Typed command for {deviceSourceId} needs {string.Join("; ", refusals)}. The device does not offer it, "
+                + "so none of the command's standard values was sent.");
     }
 
     private bool InterviewsFoldSwitches(StoredNode node, StoredEndpointInterview[] appInterviews)

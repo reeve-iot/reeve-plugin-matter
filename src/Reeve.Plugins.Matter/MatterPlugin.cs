@@ -3367,9 +3367,15 @@ public sealed partial class MatterPlugin
     private bool InUnreachableBackoffWindow(ulong nodeId, DateTimeOffset now) =>
         _nodeUnreachableBackoff.TryGetValue(nodeId, out var backoff) && now < backoff.NextAttemptAtUtc;
 
-    private bool CarriesNoMappedState(ulong nodeId, StoredEndpointInterview interview) =>
-        !_stateAccumulator.Snapshot(DeviceSourceId(nodeId, interview.EndpointId)).Keys.Any(
-            cluster => cluster != MatterClusterMapper.ClusterDescriptor && MatterClusterMapper.IsMappedCluster(cluster));
+    private bool CarriesNoMappedState(ulong nodeId, StoredEndpointInterview interview)
+    {
+        var channels = CompositionAnchoredAt(nodeId, interview.EndpointId) is { } composition && MatterAbsorption.IsChannelComposition(composition)
+            ? composition.Members.Select(m => m.EndpointId)
+            : [];
+        var endpoints = channels.Append(interview.EndpointId);
+        return !endpoints.Any(endpoint => _stateAccumulator.Snapshot(DeviceSourceId(nodeId, endpoint)).Keys.Any(
+            cluster => cluster != MatterClusterMapper.ClusterDescriptor && MatterClusterMapper.IsMappedCluster(cluster)));
+    }
 
     private void RememberDeviceTypes(StoredNode node)
     {

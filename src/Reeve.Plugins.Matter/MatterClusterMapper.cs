@@ -252,6 +252,9 @@ public static class MatterClusterMapper
     public const uint DeviceTypeDimmablePlugInUnit   = 0x010B;
     public const uint DeviceTypeFan                  = 0x002B;
     public const uint DeviceTypeAirPurifier          = 0x002D;
+    public const uint DeviceTypeRefrigerator         = 0x0070;
+    public const uint DeviceTypeCooktop              = 0x0078;
+    public const uint DeviceTypeOven                 = 0x007B;
     public const uint DeviceTypeLaundryWasher        = 0x0073;
     public const uint DeviceTypeLaundryDryer         = 0x007C;
     public const uint DeviceTypeDishwasher           = 0x0075;
@@ -1662,6 +1665,16 @@ public static class MatterClusterMapper
     private static DiscoveredEnumFeature? WindPresetFeature(JsonElement fan) =>
         MatterFanMembers.WindTokens(fan) is { Count: > 0 } tokens ? new DiscoveredEnumFeature("wind_setting", "Wind", true, tokens) : null;
 
+    internal static string? ChannelApplianceClassToken(uint deviceTypeId) => deviceTypeId switch
+    {
+        DeviceTypeRefrigerator => ApplianceDeviceClassTokens.Refrigerator,
+        DeviceTypeCooktop => ApplianceDeviceClassTokens.Cooktop,
+        DeviceTypeOven => ApplianceDeviceClassTokens.Oven,
+        _ => null,
+    };
+
+    internal static DeviceClass? ClassOfClusters(IReadOnlyCollection<uint> clusters) => LadderClass(clusters.ToHashSet());
+
     internal static string? ApplianceClassToken(uint deviceTypeId) => deviceTypeId switch
     {
         DeviceTypeLaundryWasher => ApplianceDeviceClassTokens.LaundryWasher,
@@ -1692,10 +1705,10 @@ public static class MatterClusterMapper
         var typed = deviceTypeIds.Where(id => id != 0).ToList();
         var usesThem = typed.Count == 0
             || typed.Any(id => DeclaredClass(id) is DeviceClass.Appliance or DeviceClass.WaterHeater);
-        var isChannelChild = typed.Any(MatterApplianceChannels.IsChildType);
+        var keepsTemperatureControl = !typed.Any(id => ApplianceModeCluster(id) is not null);
         return clusters
             .Where(c => usesThem || !ApplianceAndWaterHeaterClusters.Contains(c))
-            .Where(c => c != ClusterTemperatureControl || isChannelChild)
+            .Where(c => c != ClusterTemperatureControl || keepsTemperatureControl)
             .ToList();
     }
 

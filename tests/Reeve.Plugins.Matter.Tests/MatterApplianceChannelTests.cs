@@ -13,10 +13,10 @@ public sealed class MatterApplianceChannelTests
     private const uint OnOff = MatterClusterMapper.ClusterOnOff;
     private const uint Measured = MatterClusterMapper.ClusterTemperatureMeasurement;
     private const uint Control = MatterClusterMapper.ClusterTemperatureControl;
-    private const uint Fridge = MatterApplianceChannels.DeviceTypeRefrigerator;
-    private const uint Cabinet = MatterApplianceChannels.DeviceTypeTemperatureControlledCabinet;
-    private const uint Surface = MatterApplianceChannels.DeviceTypeCookSurface;
-    private const uint Cooktop = MatterApplianceChannels.DeviceTypeCooktop;
+    private const uint Fridge = MatterClusterMapper.DeviceTypeRefrigerator;
+    private const uint Cabinet = 0x0071u;
+    private const uint Surface = 0x0077u;
+    private const uint Cooktop = MatterClusterMapper.DeviceTypeCooktop;
 
     private const string SetpointControl =
         """{"0":400,"1":200,"2":800,"3":50,"65529":[0],"65531":[0,1,2,3]}""";
@@ -203,14 +203,142 @@ public sealed class MatterApplianceChannelTests
         stored.EndpointStructure!.Should().OnlyContain(r => r.EndpointId == 0 || r.Parts != null);
 
         h.Sink.Discovered.Clear();
+        h.Adapter.ReadRequests.Clear();
         await h.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
         h.Sink.Discovered.OfType<DiscoveredApplianceDevice>().Should().ContainSingle();
+        h.Adapter.ReadRequests.Should().NotContain(r => r.EndpointId == 0 && r.ClusterId == Descriptor, "the node is not walked a second time");
+    }
+
+    private const string OffOnlyOnOff = """{"0":false,"65529":[0],"65531":[0]}""";
+    private const string FullOnOff = """{"0":false,"65529":[0,1,2],"65531":[0]}""";
+
+    private static async Task<MatterStateHarness> CooktopAsync(string surfaceOnOff, IReadOnlyCollection<ushort>? foldedBefore = null)
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2,3]}""");
+        Endpoint(h, 1, Cooktop, [2, 3], null);
+        Endpoint(h, 2, Surface, [], null, (OnOff, surfaceOnOff));
+        Endpoint(h, 3, Surface, [], null, (OnOff, surfaceOnOff));
+        var node = h.MakeNode(NodeId);
+        if (foldedBefore is not null) node = node with { FoldedSwitchEndpoints = foldedBefore.ToArray() };
+        await h.Plugin.FabricStore.SaveNodeAsync(node, CancellationToken.None);
+        await h.Plugin.EmitDiscoveryForNodeAsync(node, "Node", CancellationToken.None);
+        return h;
+    }
+
+    [Fact]
+    public async Task A_surface_that_lists_only_Off_is_refused_On_and_sent_nothing()
+    {
+        var h = await CooktopAsync(OffOnlyOnOff);
+        h.Adapter.InvokeRequests.Clear();
+        h.Adapter.WriteRequests.Clear();
+
+        var turnOn = () => h.Plugin.SendDeviceCommandAsync(
+            Src(1), Command(new DeviceCommandValue(Key(2, "isOn"), CapabilityKind.Toggle, BoolValue: true)), CancellationToken.None);
+
+        (await turnOn.Should().ThrowAsync<MatterCommandNotTranslatableException>()).Which.Message.Should().Contain("0x01");
+        h.Adapter.InvokeRequests.Should().BeEmpty();
+        h.Adapter.WriteRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_surface_that_lists_only_Off_is_turned_off()
+    {
+        var h = await CooktopAsync(OffOnlyOnOff);
+        h.Adapter.InvokeRequests.Clear();
+
+        await h.Plugin.SendDeviceCommandAsync(
+            Src(1), Command(new DeviceCommandValue(Key(2, "isOn"), CapabilityKind.Toggle, BoolValue: false)), CancellationToken.None);
+
+        var invoke = h.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        (invoke.EndpointId, invoke.CommandId).Should().Be(((ushort)2, 0u));
+    }
+
+    [Fact]
+    public async Task A_surface_that_lists_On_is_turned_on()
+    {
+        var h = await CooktopAsync(FullOnOff);
+        h.Adapter.InvokeRequests.Clear();
+
+        await h.Plugin.SendDeviceCommandAsync(
+            Src(1), Command(new DeviceCommandValue(Key(3, "isOn"), CapabilityKind.Toggle, BoolValue: true)), CancellationToken.None);
+
+        h.Adapter.InvokeRequests.Should().ContainSingle().Which.CommandId.Should().Be(1u);
+    }
+
+    [Fact]
+    public async Task One_refused_channel_value_keeps_the_whole_command_from_the_wire()
+    {
+        var h = await CooktopAsync(OffOnlyOnOff);
+        h.Adapter.InvokeRequests.Clear();
+
+        var mixed = () => h.Plugin.SendDeviceCommandAsync(
+            Src(1),
+            Command(new DeviceCommandValue(Key(2, "isOn"), CapabilityKind.Toggle, BoolValue: false),
+                new DeviceCommandValue(Key(3, "isOn"), CapabilityKind.Toggle, BoolValue: true)),
+            CancellationToken.None);
+
+        await mixed.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        h.Adapter.InvokeRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_cooktop_that_was_a_switch_strip_carries_the_channel_numbers_the_strip_had()
+    {
+        var h = await CooktopAsync(OffOnlyOnOff, foldedBefore: [2, 3]);
+
+        var device = h.Sink.Discovered.OfType<DiscoveredApplianceDevice>().Should().ContainSingle().Subject;
+        device.Replacements.Should().Contain(r => r.OldSourceId == Src(2) && r.OldChannelNumber == 2 && r.NewChannelNumber == 2);
+        device.Replacements.Should().Contain(r => r.OldSourceId == Src(2) && r.OldChannelNumber == 3 && r.NewChannelNumber == 3);
+        device.Replacements.Should().NotContain(r => r.OldChannelNumber == 1);
+    }
+
+    [Fact]
+    public async Task A_surface_that_was_not_in_a_strip_is_replaced_from_its_own_single_channel()
+    {
+        var h = await CooktopAsync(OffOnlyOnOff);
+
+        var device = h.Sink.Discovered.OfType<DiscoveredApplianceDevice>().Should().ContainSingle().Subject;
+        device.Replacements.Should().Contain(r => r.OldSourceId == Src(3) && r.OldChannelNumber == 1 && r.NewChannelNumber == 3);
+    }
+
+    [Fact]
+    public async Task A_refrigerator_with_a_water_filter_still_takes_its_cabinets()
+    {
+        var h = MatterStateHarness.Create();
+        h.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1,2]}""");
+        Endpoint(h, 1, Fridge, [2], null, (MatterClusterMapper.ClusterActivatedCarbonFilterMonitoring, """{"0":80,"65531":[0]}"""));
+        Endpoint(h, 2, Cabinet, [], null, (Control, SetpointControl));
+
+        await h.Plugin.EmitDiscoveryForNodeAsync(h.MakeNode(NodeId), "Node", CancellationToken.None);
+
+        var device = h.Sink.Discovered.Should().ContainSingle().Which.Should().BeOfType<DiscoveredApplianceDevice>().Subject;
+        device.SourceId.Should().Be(Src(1));
+        device.Channels.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_target_temperature_off_the_step_is_refused()
+    {
+        var h = await FridgeAsync();
+        h.Adapter.InvokeRequests.Clear();
+
+        var offStep = () => h.Plugin.SendDeviceCommandAsync(Src(1), Command(Number(2, "targetTemperature", 5.25)), CancellationToken.None);
+        await offStep.Should().ThrowAsync<MatterCommandNotTranslatableException>();
+        h.Adapter.InvokeRequests.Should().BeEmpty();
+
+        await h.Plugin.SendDeviceCommandAsync(Src(1), Command(Number(2, "targetTemperature", 5.5)), CancellationToken.None);
+        h.Adapter.InvokeRequests.Should().ContainSingle();
     }
 
     [Theory]
     [InlineData("""{"4":[{"0":null,"1":8,"2":0}]}""", "Left")]
     [InlineData("""{"4":[{"0":null,"1":8,"2":1,"3":"Rear"}]}""", "Rear")]
     [InlineData("""{"4":[{"0":null,"1":7,"2":0}]}""", null)]
+    [InlineData("""{"4":[{"0":null,"1":65,"2":1}]}""", "Freezer")]
+    [InlineData("""{"4":[{"0":null,"1":65,"2":0},{"0":null,"1":8,"2":2}]}""", "Refrigerator Top")]
+    [InlineData("""{"4":[{"0":null,"1":8,"2":3},{"0":null,"1":8,"2":6}]}""", "Bottom Column")]
+    [InlineData("""{"4":[{"0":4660,"1":8,"2":0}]}""", null)]
     [InlineData("""{"3":[]}""", null)]
     public void A_channel_is_named_from_the_label_or_the_position_tag_of_its_endpoint(string descriptor, string? expected)
     {

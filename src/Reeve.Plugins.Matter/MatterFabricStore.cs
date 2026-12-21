@@ -376,7 +376,8 @@ public sealed partial class MatterFabricStore
             return compositions
                 .Select(c => new StoredComposition(
                     c.Anchor,
-                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).OrderBy(m => m.EndpointId).ToArray()))
+                    c.Members.Select(m => new StoredComposedMember(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).OrderBy(m => m.EndpointId).ToArray(),
+                    c.Kind))
                 .OrderBy(c => c.Anchor)
                 .ToArray();
 
@@ -456,7 +457,7 @@ public sealed partial class MatterFabricStore
         node.Compositions is { Length: > 0 } compositions
             ? compositions
                 .Select(c => new CompositionDto(
-                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).ToArray()))
+                    c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).ToArray(), c.Kind))
                 .ToArray()
             : null,
         node.Compositions is { Length: > 0 } ? node.CompositionBuild : null);
@@ -691,7 +692,7 @@ public sealed partial class MatterFabricStore
 
     private sealed record ComposedMemberDto(ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null, string? Label = null);
 
-    private sealed record CompositionDto(ushort Anchor, ComposedMemberDto[] Members);
+    private sealed record CompositionDto(ushort Anchor, ComposedMemberDto[] Members, string? Kind = null);
 
     [JsonSourceGenerationOptions(
         PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -793,4 +794,4 @@ public sealed record StoredNode(
 public sealed record StoredComposedMember(
     ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null, string? Label = null);
 
-public sealed record StoredComposition(ushort Anchor, StoredComposedMember[] Members);
+public sealed record StoredComposition(ushort Anchor, StoredComposedMember[] Members, string? Kind = null);

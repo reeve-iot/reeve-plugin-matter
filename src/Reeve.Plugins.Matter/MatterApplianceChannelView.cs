@@ -28,30 +28,43 @@ internal static class MatterApplianceChannelView
 
     public static string DefaultLabel(ushort endpointId) => MatterStrips.DefaultLabel(endpointId);
 
-    public static IReadOnlyList<DiscoveredChannelMember> Declare(IReadOnlyDictionary<uint, string> clusters)
+    private readonly record struct MemberSource(
+        uint ClusterId, bool Controls, Func<IReadOnlyDictionary<uint, string>, IEnumerable<DiscoveredChannelMember>> Declares);
+
+    private static readonly MemberSource[] Sources =
+    [
+        new(MatterClusterMapper.ClusterOnOff, true, _ => [new DiscoveredChannelMember(IsOn, IsOn, "Is on", true)]),
+        new(MatterClusterMapper.ClusterTemperatureMeasurement, false, DeclareCurrentTemperature),
+        new(MatterClusterMapper.ClusterTemperatureControl, true, DeclareControl),
+    ];
+
+    public static IReadOnlySet<uint> CarriedClusters { get; } = Sources.Select(s => s.ClusterId).ToHashSet();
+
+    public static IReadOnlySet<uint> ControllingClusters { get; } = Sources.Where(s => s.Controls).Select(s => s.ClusterId).ToHashSet();
+
+    public static IReadOnlyList<DiscoveredChannelMember> Declare(IReadOnlyDictionary<uint, string> clusters) =>
+        Sources.Where(s => clusters.ContainsKey(s.ClusterId)).SelectMany(s => s.Declares(clusters)).ToList();
+
+    private static IEnumerable<DiscoveredChannelMember> DeclareCurrentTemperature(IReadOnlyDictionary<uint, string> clusters)
     {
-        var members = new List<DiscoveredChannelMember>();
-        if (clusters.ContainsKey(MatterClusterMapper.ClusterOnOff))
-            members.Add(new DiscoveredChannelMember(IsOn, IsOn, "Is on", true));
+        if (MatterClusterMapper.ClusterExposesAttribute(clusters[MatterClusterMapper.ClusterTemperatureMeasurement], AttrMeasuredValue))
+            yield return new DiscoveredChannelMember(CurrentTemperature, CurrentTemperature, "Current temperature", false);
+    }
 
-        if (clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureMeasurement, out var measured)
-            && MatterClusterMapper.ClusterExposesAttribute(measured, AttrMeasuredValue))
-            members.Add(new DiscoveredChannelMember(CurrentTemperature, CurrentTemperature, "Current temperature", false));
-
-        clusters.TryGetValue(MatterClusterMapper.ClusterTemperatureControl, out var control);
+    private static IEnumerable<DiscoveredChannelMember> DeclareControl(IReadOnlyDictionary<uint, string> clusters)
+    {
+        var control = clusters[MatterClusterMapper.ClusterTemperatureControl];
         var writable = MatterClusterMapper.ClusterAcceptsCommand(control, CommandSetTemperature);
         if (MatterClusterMapper.ClusterExposesAttribute(control, AttrSetpoint))
         {
             var (min, max, step) = TemperatureRange(control);
-            members.Add(new DiscoveredChannelMember(
-                TargetTemperature, TargetTemperature, "Target temperature", writable, min, max, step));
+            yield return new DiscoveredChannelMember(
+                TargetTemperature, TargetTemperature, "Target temperature", writable, min, max, step);
         }
 
         if (SupportedLevels(control) is { Count: > 0 } levels)
-            members.Add(new DiscoveredChannelMember(
-                TemperatureLevel, TemperatureLevel, "Temperature level", writable, AllowedValues: levels));
-
-        return members;
+            yield return new DiscoveredChannelMember(
+                TemperatureLevel, TemperatureLevel, "Temperature level", writable, AllowedValues: levels);
     }
 
     public static IReadOnlyList<DiscoveredApplianceChannel> Channels(IEnumerable<ApplianceChannelSource> sources) =>
@@ -128,6 +141,13 @@ internal static class MatterApplianceChannelView
                 : null;
     }
 
+    private static bool OnStep(double celsius, double? min, double? step)
+    {
+        if (step is not { } width || width <= 0) return true;
+        var stepCenti = (long)Math.Round(width * CentiDegree);
+        return stepCenti <= 0 || (long)Math.Round((celsius - (min ?? 0)) * CentiDegree) % stepCenti == 0;
+    }
+
     internal readonly record struct ChannelAction(ushort EndpointId, uint ClusterId, uint? CommandId, string Json);
 
     private const string ChannelKeyPrefix = "appliance.channels[";
@@ -164,6 +184,9 @@ internal static class MatterApplianceChannelView
                     if (celsius < declared.MinValue || celsius > declared.MaxValue)
                         throw new MatterCommandNotTranslatableException(
                             $"{celsius} is outside the range {declared.MinValue} to {declared.MaxValue} of channel {number}; nothing was sent.");
+                    if (!OnStep(celsius, declared.MinValue, declared.Step))
+                        throw new MatterCommandNotTranslatableException(
+                            $"{celsius} is not a step of {declared.Step} from {declared.MinValue ?? 0} on channel {number}; nothing was sent.");
                     actions.Add(new ChannelAction(
                         endpoint, MatterClusterMapper.ClusterTemperatureControl, CommandSetTemperature,
                         $"{{\"0\":{Math.Round(celsius * CentiDegree).ToString(CultureInfo.InvariantCulture)}}}"));

@@ -100,6 +100,9 @@ public sealed class ChipCaptureMappingTests
     private static readonly IReadOnlyDictionary<string, string[]> RefusedDeclaredCommands =
         new Dictionary<string, string[]>
     {
+        ["all-devices-app/cooktop"] = ["11 appliance.channels[76].isOn=True", "11 appliance.channels[77].isOn=True"],
+        ["all-devices-app/oven"] = ["39 appliance.channels[82].isOn=True"],
+        ["all-devices-app/oven-2"] = ["40 appliance.channels[85].isOn=True"],
         ["chip-electrical-protection-app/electrical-protection"] = ["2 switch.channels[0].isOn=True"],
     };
 
@@ -129,6 +132,15 @@ public sealed class ChipCaptureMappingTests
         new(DeviceType.Climate, d => Climate(d).ChildLock is null ? [] : [T("climate.childLock", "locked")]),
         new(DeviceType.Climate, d => [T("climate.mode", "system_off")]),
         new(DeviceType.Vacuum, d => [T("vacuum.command", "start"), T("vacuum.command", "pause"), T("vacuum.command", "return_to_base")]),
+        new(DeviceType.Appliance, d => (((DiscoveredApplianceDevice)d).Channels ?? []).SelectMany(c => (c.Members ?? [])
+            .Where(m => m.IsControllable)
+            .SelectMany(m => m.Member switch
+            {
+                "isOn" => new[] { B($"appliance.channels[{c.Index}].isOn", true), B($"appliance.channels[{c.Index}].isOn", false) },
+                "targetTemperature" => new[] { N($"appliance.channels[{c.Index}].targetTemperature", ((m.MinValue ?? 0) + (m.MaxValue ?? 0)) / 2) },
+                "temperatureLevel" => m.AllowedValues!.Select(t => O($"appliance.channels[{c.Index}].temperatureLevel", t)).ToArray(),
+                _ => [],
+            }))),
         new(DeviceType.Appliance, d => ((DiscoveredApplianceDevice)d).Command?.AllowedValues.Select(token => T("appliance.command", token)) ?? []),
         new(DeviceType.Appliance, d => ((DiscoveredApplianceDevice)d).Mode is { IsControllable: true } mode
             ? mode.AllowedValues.Select(token => O("appliance.mode", token))

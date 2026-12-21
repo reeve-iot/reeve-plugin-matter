@@ -424,4 +424,15 @@ public sealed class MatterOutletTests
         sink.Discovered.OfType<DiscoveredOutletDevice>().Should().ContainSingle()
             .Which.PowerWatts.Should().NotBeNull();
     }
+
+    [Fact]
+    public void Brightness_at_the_top_of_the_range_never_writes_above_MaxLevel()
+    {
+        var clusters = new Dictionary<uint, string> { [MatterClusterMapper.ClusterLevelControl] = """{"0":100,"2":1,"3":200}""" };
+        var (_, max) = MatterOutletBrightness.Range(clusters);
+
+        var write = MatterOutletBrightness.Write(MatterClusterMapper.DeviceTypeDimmablePlugInUnit, clusters, max).Single();
+
+        int.Parse(write.ValueJson).Should().BeLessThanOrEqualTo(200);
+    }
 }

@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+This release needs a host with SDK 1.12.0 or a later 1.x.
+
 ### Added
 
 - A Thermostat or Room Air Conditioner is a Climate device. It shows the running state from the thermostat's relay
@@ -29,7 +31,7 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 - A refrigerator, cooktop or oven that was published as separate devices, or as a switch strip of its cook surfaces, is one
   Appliance device. Reeve retires the old devices and keeps their history, and the new one starts without history. Scenes,
-  automations and other references to the old devices need repair. This release needs a host with SDK 1.12.0 or a later 1.x.
+  automations and other references to the old devices need repair.
 - An existing water heater is published as a Water heater device instead of a Climate device, and an existing washer, dryer,
   dishwasher that showed a Switch is published as an Appliance device. Reeve retires the old device and
   keeps its history, and the new one starts without history. Scenes, automations and other references to the old device need

@@ -10,12 +10,18 @@ public sealed partial class MatterPlugin
         if (!await EnsureCompositionLoadedAsync(nodeId, ct))
             throw new MatterCommandNotTranslatableException(
                 $"Node {nodeId} could not be checked for appliance channels, so '{deviceSourceId}' was not sent anything.");
-        if (CompositionAnchoredAt(nodeId, endpointId) is not { } composition
-            || !composition.Members.Any(m => m.DeviceTypes?.Any(MatterApplianceChannels.IsChildType) == true))
+        if (CompositionAnchoredAt(nodeId, endpointId) is not { } composition || !MatterAbsorption.IsChannelComposition(composition))
             throw new MatterCommandNotTranslatableException(
                 $"'{deviceSourceId}' has no channels; nothing was sent.");
 
         var actions = MatterApplianceChannelView.Plan(command, ChannelSourcesOf(nodeId, composition, served: true));
+        RefuseWhatEndpointsDoNotAccept(deviceSourceId, actions.GroupBy(a => a.EndpointId).Select(g => (
+            g.Key,
+            (IReadOnlyList<MatterCommandTranslator.ClusterWrite>)g.Where(a => a.CommandId is null)
+                .Select(a => new MatterCommandTranslator.ClusterWrite(a.ClusterId, 0, a.Json)).ToList(),
+            (IReadOnlyList<MatterCommandTranslator.ClusterInvoke>)g.Where(a => a.CommandId is not null)
+                .Select(a => new MatterCommandTranslator.ClusterInvoke(a.ClusterId, a.CommandId!.Value, a.Json)).ToList(),
+            _stateAccumulator.Snapshot(DeviceSourceId(nodeId, g.Key)))));
         foreach (var action in actions)
         {
             if (action.CommandId is { } commandId)

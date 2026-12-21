@@ -24,10 +24,12 @@ internal static class MatterOutletBrightness
 
     public static (int Min, int Max) Range(IReadOnlyDictionary<uint, string> clusters)
     {
-        var minLevel = Level(clusters, AttrMinLevel) ?? 1;
-        var maxLevel = Level(clusters, AttrMaxLevel) ?? ZclLevelMax;
+        var (minLevel, maxLevel) = Levels(clusters);
         return (MatterStateTranslator.ZclLevelToPercent(minLevel), MatterStateTranslator.ZclLevelToPercent(maxLevel));
     }
+
+    private static (int Min, int Max) Levels(IReadOnlyDictionary<uint, string> clusters) =>
+        ((int)(Level(clusters, AttrMinLevel) ?? 1), (int)(Level(clusters, AttrMaxLevel) ?? ZclLevelMax));
 
     public static int? Percent(uint deviceTypeId, IReadOnlyDictionary<uint, string> clusters) =>
         Offers(deviceTypeId, clusters) && Level(clusters, AttrCurrentLevel) is { } level
@@ -42,6 +44,7 @@ internal static class MatterOutletBrightness
                 "This outlet channel has no brightness; nothing was sent.");
 
         var (min, max) = Range(clusters);
+        var (minLevel, maxLevel) = Levels(clusters);
         if (percent < 0 || percent > 100 || (percent > 0 && (percent < min || percent > max)))
             throw new MatterCommandNotTranslatableException(
                 $"Brightness {percent} is outside the channel's range {min} to {max}; nothing was sent.");
@@ -50,7 +53,8 @@ internal static class MatterOutletBrightness
             ? [new MatterCommandTranslator.ClusterWrite(MatterClusterMapper.ClusterOnOff, 0, "false")]
             : [new MatterCommandTranslator.ClusterWrite(
                 MatterClusterMapper.ClusterLevelControl, 0,
-                Math.Max(1, MatterCommandTranslator.PercentToZclLevel(percent)).ToString(System.Globalization.CultureInfo.InvariantCulture))];
+                Math.Clamp(MatterCommandTranslator.PercentToZclLevel(percent), Math.Max(1, minLevel), Math.Max(1, maxLevel))
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture))];
     }
 
     private static double? Level(IReadOnlyDictionary<uint, string> clusters, string attribute)
