@@ -166,7 +166,7 @@ class CapturingTransport implements WorkloadClientTransport, InterceptorReplyCha
         return this.queue.shift() ?? null;
       }
       if (signal.aborted) {
-        return null;
+        throw new Error('receive aborted');
       }
       await new Promise<void>(resolve => {
         this.waiter = resolve;

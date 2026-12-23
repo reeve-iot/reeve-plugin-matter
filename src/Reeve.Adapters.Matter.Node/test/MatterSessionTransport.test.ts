@@ -1,5 +1,5 @@
-import { SessionProtocol, type WorkloadClientTransport } from '@reeve-iot/workload-client';
-import { describe, expect, it, vi } from 'vitest';
+import { SessionProtocol, WorkloadSessionClient, type WorkloadClientTransport } from '@reeve-iot/workload-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MatterDataKind } from '../src/protocol/matterSessionFrames.js';
 import { CapturingTransportFactory } from '../src/session/MatterSessionTransport.js';
@@ -318,5 +318,70 @@ describe('CapturingTransportFactory', () => {
       await settle();
       expect(values(socket)).toEqual(['latest']);
     });
+  });
+});
+
+class SilentAfterHandshakeTransport extends FakeTransport {
+  private acknowledged = false;
+  disposed = false;
+
+  override receive(signal?: AbortSignal): Promise<Uint8Array | null> {
+    if (!this.acknowledged) {
+      this.acknowledged = true;
+      const ack = SessionProtocol.createHelloAck({ protocol: { version: '1', minSupported: '1' }, heartbeatSeconds: 30 });
+      return Promise.resolve(SessionProtocol.serializeToUtf8Bytes(ack));
+    }
+    return new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('receive aborted')), { once: true });
+    });
+  }
+  override dispose(): Promise<void> {
+    this.disposed = true;
+    return Promise.resolve();
+  }
+}
+
+describe('a gateway that goes silent', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is reported as a faulted session and connected to again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const first = new SilentAfterHandshakeTransport();
+    const second = new SilentAfterHandshakeTransport();
+    const faults: unknown[] = [];
+    let established = 0;
+    const client = new WorkloadSessionClient({
+      gatewayUrl: 'ws://gateway/ws/workloads/instance',
+      token: 'token',
+      instanceId: 'instance',
+      appVersion: '1.2.3',
+      specHash: 'spec',
+      owner: {
+        buildSnapshot: () => ({ devices: [], states: [] }),
+        handleCommand: command => ({ correlationId: command.correlationId, success: true }),
+      },
+      transportFactory: factoryOver([first, second]),
+      observer: {
+        onSessionEstablished: () => established++,
+        onSessionFaulted: error => faults.push(error),
+      },
+      delay: () => Promise.resolve(),
+    });
+    client.start();
+    try {
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(established).toBe(1);
+      expect(faults).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(faults).toHaveLength(1);
+      expect(first.disposed).toBe(true);
+      expect(established).toBe(2);
+    } finally {
+      await client.stop();
+    }
   });
 });
