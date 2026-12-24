@@ -27,7 +27,7 @@
     "@matter/nodejs": "0.18.0",
     "@matter/nodejs-ble": "0.18.0",
     "@reeve-iot/workload-client": "1.14.1",
-    "ssh2": "^1.17.0",
+    "ssh2": "^2.0.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
