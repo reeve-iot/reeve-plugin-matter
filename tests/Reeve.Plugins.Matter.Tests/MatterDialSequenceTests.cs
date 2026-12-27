@@ -8,12 +8,12 @@ public sealed class MatterDialSequenceTests
 {
     private static List<int> Replay(params DialSignal[] signals)
     {
-        int? reported = null;
+        DialState? state = null;
         var steps = new List<int>();
         foreach (var signal in signals)
         {
-            var advance = MatterDialSequence.Advance(reported, signal);
-            reported = advance.Reported;
+            var advance = MatterDialSequence.Advance(state, signal);
+            state = advance.Next;
             if (advance.Steps is { } moved) steps.Add(moved);
         }
 
@@ -22,26 +22,42 @@ public sealed class MatterDialSequenceTests
 
     private static DialSignal Press() => new DialSignal.Pressed();
 
+    private static DialSignal Release() => new DialSignal.Released();
+
     private static DialSignal Ongoing(int count) => new DialSignal.Counting(count);
 
     private static DialSignal Complete(int count) => new DialSignal.Completed(count);
 
+    private static IEnumerable<DialSignal> Turn(int steps)
+    {
+        yield return Press();
+        yield return Release();
+        for (var count = 2; count <= steps; count++)
+        {
+            yield return Press();
+            yield return Ongoing(count);
+            yield return Release();
+        }
+
+        yield return Complete(steps);
+    }
+
     [Fact]
     public void A_turn_reports_every_step_once()
     {
-        Replay(Press(), Press(), Ongoing(2), Press(), Ongoing(3), Complete(3)).Should().Equal(1, 1, 1);
+        Replay([.. Turn(3)]).Should().Equal(1, 1, 1);
     }
 
     [Fact]
     public void Complete_reports_the_steps_Ongoing_did_not()
     {
-        Replay(Press(), Ongoing(2), Complete(5)).Should().Equal(1, 1, 3);
+        Replay(Press(), Release(), Press(), Ongoing(2), Release(), Complete(5)).Should().Equal(1, 1, 3);
     }
 
     [Fact]
     public void A_repeated_count_reports_nothing()
     {
-        Replay(Press(), Ongoing(2), Ongoing(2), Complete(2)).Should().Equal(1, 1);
+        Replay(Press(), Release(), Press(), Ongoing(2), Ongoing(2), Release(), Complete(2)).Should().Equal(1, 1);
     }
 
     [Fact]
@@ -51,15 +67,28 @@ public sealed class MatterDialSequenceTests
     }
 
     [Fact]
-    public void A_sequence_following_a_lost_Complete_recovers_its_own_count()
+    public void A_press_released_without_a_count_starts_a_new_sequence_after_a_lost_Complete()
     {
-        Replay(Press(), Ongoing(5), Press(), Ongoing(2), Complete(2)).Should().Equal(1, 4, 2);
+        Replay(Press(), Release(), Press(), Ongoing(5), Release(), Press(), Release(), Press(), Ongoing(2), Release())
+            .Should().Equal(1, 4, 1, 1);
     }
 
     [Fact]
-    public void A_full_sequence_is_followed_at_once_by_the_next()
+    public void A_count_between_the_opening_press_and_its_release_is_taken_over_without_steps()
     {
-        Replay(Press(), Ongoing(17), Complete(18), Press(), Ongoing(2)).Should().Equal(1, 16, 1, 1, 1);
+        Replay(Press(), Ongoing(11), Release(), Press(), Ongoing(12), Complete(12)).Should().Equal(1, 1);
+    }
+
+    [Fact]
+    public void A_count_below_the_reported_one_is_reported_whole()
+    {
+        Replay(Press(), Release(), Press(), Ongoing(5), Release(), Press(), Ongoing(2)).Should().Equal(1, 4, 2);
+    }
+
+    [Fact]
+    public void An_eighteen_step_turn_is_followed_at_once_by_the_next()
+    {
+        Replay([.. Turn(18), .. Turn(3)]).Should().Equal(Enumerable.Repeat(1, 21));
     }
 
     [Fact]

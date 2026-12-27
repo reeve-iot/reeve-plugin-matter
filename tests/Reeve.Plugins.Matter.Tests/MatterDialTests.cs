@@ -29,7 +29,7 @@ public sealed class MatterDialTests
     private static string Tag(int ns, int tag, string? label = null) =>
         JsonSerializer.Serialize(new Dictionary<string, object?> { ["0"] = null, ["1"] = ns, ["2"] = tag, ["3"] = label });
 
-    private static string Layer(int layer) => Tag(8, layer, layer.ToString());
+    private static string Layer(int layer) => Tag(8, 6, layer.ToString());
 
     private static string UpTags(int layer) => $"{Layer(layer)},{Tag(67, 3)},{Tag(67, 8, "rotary")}";
 
@@ -114,9 +114,10 @@ public sealed class MatterDialTests
         var plain = await CommissionAsync(9302ul, Enumerable.Range(1, 9).Select(_ => Layer(1)).ToList());
         var dials = await CommissionAsync(9302ul, ThreeWheels());
 
-        var before = Channels(plain).ToDictionary(c => c.Index, c => c.SourceId);
-
-        Channels(dials).Should().AllSatisfy(c => c.SourceId.Should().Be(before[c.Index]));
+        Channels(plain).Where(c => c.Index is 2 or 5 or 8).Should().HaveCount(3)
+            .And.AllSatisfy(c => c.SourceId.Should().BeNull());
+        Channels(dials).Select(c => c.Index).Should().Equal(2, 5, 8);
+        Channels(dials).Should().AllSatisfy(c => c.SourceId.Should().BeNull());
     }
 
     [Fact]
@@ -241,7 +242,8 @@ public sealed class MatterDialTests
         await DeliverAsync(harness, nodeId, 3, InitialPress);
 
         entries.Where(e => e.level == LogLevel.Information && e.message.Contains("Cluster event"))
-            .Should().ContainSingle().Which.message.Should().Contain("endpoint 3 ");
+            .Select(e => e.message)
+            .Should().NotBeEmpty().And.OnlyContain(message => message.Contains("endpoint 3 "));
     }
 
     [Fact]
@@ -280,6 +282,7 @@ public sealed class MatterDialTests
             await ObserveAsync(replica, nodeId, 1, Ongoing, 2);
         }
 
+        await DeliverAsync(replica, nodeId, 1, ShortRelease);
         await DeliverAsync(replica, nodeId, 1, InitialPress);
         await DeliverAsync(replica, nodeId, 1, Ongoing, 3);
 
@@ -305,21 +308,187 @@ public sealed class MatterDialTests
         Steps(harness.Sink).Should().Equal(1);
     }
 
+    private static async Task<string> CheckpointAsync(MatterStateHarness harness) =>
+        (await harness.Plugin.CreateCheckpointAsync(Instance, CancellationToken.None))?.Json ?? "";
+
+    private static async Task ForgetStoredDialsAsync(MatterStateHarness harness, ulong nodeId)
+    {
+        var store = harness.Plugin.FabricStore;
+        await store.SaveNodeAsync((await store.GetNodeAsync(nodeId))! with { Dials = null });
+    }
+
+    private static MatterStateHarness Replica(MatterStateHarness owner) =>
+        MatterStateHarness.CreateWithManualTime(
+            storage: owner.Storage, instanceId: owner.InstanceId, adapter: owner.Adapter);
+
+    private static async Task SettleReinterviewAsync(MatterStateHarness harness)
+    {
+        harness.Time!.Advance(TimeSpan.FromSeconds(6));
+        await (harness.Plugin.LastReinterviewTask ?? Task.CompletedTask);
+    }
+
+    [Fact]
+    public async Task A_remote_asleep_on_a_restored_checkpoint_is_walked_when_it_is_turned()
+    {
+        const ulong nodeId = 9317ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        var checkpoint = await CheckpointAsync(owner);
+        await ForgetStoredDialsAsync(owner, nodeId);
+        var replica = Replica(owner);
+        await replica.Plugin.RestoreCheckpointAsync(Instance, checkpoint, CancellationToken.None);
+        replica.Adapter.ClearClusters();
+        await replica.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+        (await replica.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().BeNull();
+        replica.Plugin.IsNodeReadyForReinterview(nodeId).Should().BeFalse();
+        Serve(replica.Adapter, ThreeWheels());
+
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+        await DeliverAsync(replica, nodeId, 1, Complete, 1);
+        await SettleReinterviewAsync(replica);
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+
+        (await replica.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().HaveCount(3);
+        replica.Sink.Events[^1].Event.EventType.Should().Be(DeviceEventTypeTokens.DialRotated);
+    }
+
+    [Fact]
+    public async Task A_walk_asked_for_by_a_switch_event_is_tried_once_per_session()
+    {
+        const ulong nodeId = 9318ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        await ForgetStoredDialsAsync(owner, nodeId);
+        var replica = Replica(owner);
+        replica.Adapter.ClearClusters();
+
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+        await SettleReinterviewAsync(replica);
+        var first = replica.Plugin.LastReinterviewTask;
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+        await SettleReinterviewAsync(replica);
+
+        first.Should().NotBeNull();
+        replica.Plugin.LastReinterviewTask.Should().BeSameAs(first);
+    }
+
+    [Fact]
+    public async Task A_dial_keeps_turning_after_the_node_write_failed()
+    {
+        const ulong nodeId = 9319ul;
+        var harness = MatterStateHarness.CreateWithTime();
+        Serve(harness.Adapter, ThreeWheels());
+        ((FakeObjectStorage)harness.Storage).FailWrites = true;
+        await harness.Plugin.EmitDiscoveryAfterCommissionAsync(harness.MakeNode(nodeId), "Remote", CancellationToken.None);
+
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
+
+        Steps(harness.Sink).Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task A_dial_keeps_turning_while_the_node_cannot_be_read()
+    {
+        const ulong nodeId = 9320ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        ((FakeObjectStorage)harness.Storage).FailReads = true;
+        harness.Time!.Advance(MatterFabricStore.NodeRevalidationInterval + TimeSpan.FromSeconds(1));
+
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
+
+        Steps(harness.Sink).Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task A_first_pairing_that_read_two_buttons_is_walked_again_on_reconnect()
+    {
+        const ulong nodeId = 9321ul;
+        var harness = MatterStateHarness.CreateWithTime();
+        Serve(harness.Adapter, ThreeWheels());
+        for (ushort endpoint = 3; endpoint <= 9; endpoint++)
+            harness.Adapter.RemoveClusterForEndpoint(endpoint, Descriptor);
+        await harness.Plugin.EmitDiscoveryAfterCommissionAsync(harness.MakeNode(nodeId), "Remote", CancellationToken.None);
+        var store = harness.Plugin.FabricStore;
+        (await store.GetNodeAsync(nodeId))!.Dials.Should().BeNull();
+        Serve(harness.Adapter, ThreeWheels());
+
+        await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        (await store.GetNodeAsync(nodeId))!.Dials.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task A_partial_walk_keeps_the_aggregate_and_its_dials()
+    {
+        const ulong nodeId = 9322ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        harness.Adapter.RemoveClusterForEndpoint(2, Descriptor);
+
+        await harness.Plugin.ReinterviewNodeAsync(nodeId, CancellationToken.None);
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
+
+        (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().HaveCount(3);
+        Steps(harness.Sink).Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task A_retired_aggregate_drops_its_dials_and_sequences()
+    {
+        const ulong nodeId = 9323ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
+        (await CheckpointAsync(harness)).Should().Contain("dialSequences");
+        harness.Adapter.ClearClusters();
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1]}""");
+        harness.Adapter.SetClusterForEndpoint(1, Descriptor, """{"0":[{"0":256,"1":1}],"1":[29,6]}""");
+        harness.Adapter.SetClusterForEndpoint(1, MatterClusterMapper.ClusterOnOff, """{"0": false}""");
+
+        await harness.Plugin.ReinterviewNodeAsync(nodeId, CancellationToken.None);
+
+        (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().BeEmpty();
+        (await CheckpointAsync(harness)).Should().NotContain("dialSequences").And.NotContain("dialPhases");
+    }
+
+    [Fact]
+    public async Task A_node_removed_by_a_peer_leaves_no_open_sequence_behind()
+    {
+        const ulong nodeId = 9324ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
+        (await CheckpointAsync(harness)).Should().Contain("dialSequences");
+
+        await Replica(harness).Plugin.FabricStore.RemoveNodeAsync(nodeId, CancellationToken.None);
+        await harness.Plugin.PollOnceAsync(CancellationToken.None);
+
+        (await CheckpointAsync(harness)).Should().NotContain("dialSequences").And.NotContain("dialPhases");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not json")]
+    [InlineData("""{"4":5}""")]
+    [InlineData("""{"4":[5,null,"x"]}""")]
+    [InlineData("""{"4":[{"0":null,"1":"8","2":6,"3":"1"}]}""")]
+    [InlineData("""{"4":[{"0":null,"1":8,"2":99999999999,"3":"1"}]}""")]
+    [InlineData("""{"4":[{"0":null,"1":8,"2":6,"3":7}]}""")]
+    public void A_TagList_that_cannot_be_read_takes_no_part_in_a_dial(string? descriptor)
+    {
+        MatterDials.ReadTag(descriptor).Should().BeOfType<SwitchEndpointTag.Unrelated>();
+    }
+
     [Fact]
     public async Task Removing_the_node_drops_its_open_sequences()
     {
         const ulong nodeId = 9314ul;
         var harness = await CommissionAsync(nodeId, ThreeWheels());
         await DeliverAsync(harness, nodeId, 1, InitialPress);
+        (await CheckpointAsync(harness)).Should().Contain("dialSequences").And.Contain("dialPhases");
 
         await harness.DeliverDecommissionResponseAsync(nodeId, success: true);
 
-        var checkpoint = await harness.Plugin.CreateCheckpointAsync(Instance, CancellationToken.None);
-        (checkpoint?.Json ?? "").Should().NotContain("dialSequences");
+        (await CheckpointAsync(harness)).Should().NotContain("dialSequences").And.NotContain("dialPhases");
     }
 
     [Fact]
-    public async Task A_folded_remote_with_no_recorded_dials_is_walked_once_on_reconnect()
+    public async Task A_folded_remote_with_no_recorded_dials_is_walked_on_reconnect_until_a_walk_records_them()
     {
         const ulong nodeId = 9315ul;
         var harness = await CommissionAsync(nodeId, ThreeWheels());

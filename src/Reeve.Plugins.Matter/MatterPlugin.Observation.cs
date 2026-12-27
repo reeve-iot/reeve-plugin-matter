@@ -235,12 +235,24 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         FoldedAggregates = _foldedAggregatesEmitted.IsEmpty
             ? null
             : _foldedAggregatesEmitted.Keys.Select(NodeKey).Order(StringComparer.Ordinal).ToArray(),
-        DialSequences = _dialSequences.IsEmpty ? null : Sorted(_dialSequences, static v => v, EndpointKey),
+        DialSequences = _dialSequences.IsEmpty ? null : Sorted(_dialSequences, static v => v.Reported, EndpointKey),
+        DialPhases = UnreleasedDialPhases(),
         AdapterProcessId = AdapterProcessIdSnapshot(),
         ThreadStatus = _lastThreadStatus,
         Clusters = Sorted(
             _stateAccumulator.SnapshotAll(CheckpointCarriesCluster, CheckpointCarriesAttribute), static v => Sorted(v, static a => a)),
     };
+
+    private SortedDictionary<string, DialPhase>? UnreleasedDialPhases()
+    {
+        var unreleased = _dialSequences.Where(e => e.Value.Phase != DialPhase.Released).ToList();
+        return unreleased.Count == 0 ? null : Sorted(unreleased, static v => v.Phase, EndpointKey);
+    }
+
+    private static Dictionary<string, DialState> DialStatesOf(MatterObservationCheckpointState state) =>
+        (state.DialSequences ?? []).ToDictionary(
+            e => e.Key,
+            e => new DialState(state.DialPhases?.GetValueOrDefault(e.Key) ?? DialPhase.Released, e.Value));
 
     public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct)
     {
@@ -281,7 +293,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         Replace(_buttonEndpointOrdinals, state.ButtonOrdinals, ParseNodeKey, static v => (IReadOnlyList<ushort>)v);
         Replace(_nodeGrantedMaxInterval, state.GrantedIntervalSeconds, ParseNodeKey, static v => TimeSpan.FromSeconds(v));
         Replace(_lastSwitchEventNumber, state.SwitchEventNumbers, ParseEndpointKey, static v => v);
-        Replace(_dialSequences, state.DialSequences ?? [], ParseEndpointKey, static v => v);
+        Replace(_dialSequences, DialStatesOf(state), ParseEndpointKey, static v => v);
 
         _foldedAggregatesEmitted.Clear();
         foreach (var key in state.FoldedAggregates ?? [])
@@ -568,6 +580,8 @@ internal sealed record MatterObservationCheckpointState
     public SortedDictionary<string, ushort>? BatterySourceEndpoints { get; init; }
 
     public SortedDictionary<string, int>? DialSequences { get; init; }
+
+    public SortedDictionary<string, DialPhase>? DialPhases { get; init; }
 
     public string? AdapterProcessId { get; init; }
     public MatterThreadStatusEvent? ThreadStatus { get; init; }

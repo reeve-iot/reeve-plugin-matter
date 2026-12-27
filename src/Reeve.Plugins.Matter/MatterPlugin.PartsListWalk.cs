@@ -647,6 +647,7 @@ public sealed partial class MatterPlugin
             await _plugin._host.DeviceEvents.DeviceRemovedAsync(source, ct);
             _plugin.ForgetFoldedAggregate(NodeId, source);
             _foldedButtonEndpoints = [];
+            _dials = [];
         }
 
         private void KeepExistingAggregate()
@@ -692,6 +693,8 @@ public sealed partial class MatterPlugin
                 await PersistWalkAsync(ct);
             else if (_endpointStructures.Count > 0)
                 await PersistStructureAsync(ct);
+
+            if (_foldedButtonEndpoints is not null) _plugin.CommitDials(NodeId, _dials);
         }
 
         private async Task PersistWalkAsync(CancellationToken ct)
@@ -744,6 +747,7 @@ public sealed partial class MatterPlugin
                 await _plugin._fabricStore.UpdateNodeAsync(NodeId, stored => stored with
                 {
                     EndpointStructure = _endpointStructures.ToArray(),
+                    Dials = _foldedButtonEndpoints is null ? stored.Dials : _dials,
                     EndpointsPastWalkCeiling = PastCeilingOrNull,
                     WalkComplete = EveryEndpointRead,
                 }, createIfNeverHere: _node, ct: ct);

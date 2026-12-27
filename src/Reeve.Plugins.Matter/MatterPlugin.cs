@@ -245,6 +245,11 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodesWithoutBatteryTarget);
         ForgetAbsent(_foldedAggregatesEmitted);
         ForgetAbsent(_buttonEndpointOrdinals);
+        ForgetAbsent(_nodeDials);
+        ForgetAbsent(_nodesLackingDials);
+        ForgetAbsent(_dialStoreVerifiedAt);
+        ForgetAbsent(_dialStoreRetryAt);
+        ForgetAbsent(_dialWalkEpochs);
         ForgetAbsent(_vendorPlans);
         ForgetAbsent(_nodesExposingNothing);
         ForgetAbsentSources(_publishedVendorSignature);
@@ -324,6 +329,8 @@ public sealed partial class MatterPlugin
                 _lastSwitchEventNumber.TryRemove((nodeId, endpoint), out _);
             }
         ForgetSwitchEndpointsOf(nodeId);
+        ForgetDials(nodeId);
+        _dialWalkEpochs.TryRemove(nodeId, out _);
         var prefix = nodeId.ToString(CultureInfo.InvariantCulture) + ":";
         foreach (var (key, _) in _lastEmitted)
             if (key.StartsWith(prefix, StringComparison.Ordinal)) _lastEmitted.TryRemove(key, out _);
@@ -494,7 +501,7 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), uint> _switchFeatureMap;
 
-    private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), int> _dialSequences;
+    private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), DialState> _dialSequences;
 
     private readonly CheckpointMap<ulong, IReadOnlyList<ushort>> _buttonEndpointOrdinals;
 
@@ -2955,6 +2962,7 @@ public sealed partial class MatterPlugin
     private void ForgetFoldedAggregate(ulong nodeId, string aggregateSource)
     {
         _foldedAggregatesEmitted.TryRemove(nodeId, out _);
+        ForgetDials(nodeId);
         if (_buttonEndpointOrdinals.TryRemove(nodeId, out var buttons))
             foreach (var endpoint in buttons)
             {
@@ -3508,9 +3516,6 @@ public sealed partial class MatterPlugin
         LogReconnectBridgedNameMissing(_logger, _instanceId, node.NodeId);
         return true;
     }
-
-    private static bool LacksDialRoles(StoredNode node) =>
-        node.Dials is null && node.FoldedButtonEndpoints is { Length: >= MatterDials.SwitchEndpointsPerDial };
 
     private async Task ReEmitStoredEndpointsAsync(
         StoredNode node, string friendlyName, StoredEndpointInterview[] interviews,
@@ -5012,7 +5017,7 @@ public sealed partial class MatterPlugin
             timer.Dispose();
         }
 
-        if (!IsNodeReadyForReinterview(nodeId))
+        if (!IsNodeReadyForReinterview(nodeId) && !_nodesLackingDials.ContainsKey(nodeId))
         {
             LogServerListReInterviewDeferred(_logger, _instanceId, nodeId);
             return;
@@ -5067,8 +5072,8 @@ public sealed partial class MatterPlugin
         if (DialSignalOf(evt) is not { } signal) return null;
 
         var advance = MatterDialSequence.Advance(
-            _dialSequences.TryGetValue(key, out var reported) ? reported : null, signal);
-        if (advance.Reported is { } open) _dialSequences[key] = open;
+            _dialSequences.TryGetValue(key, out var state) ? state : null, signal);
+        if (advance.Next is { } open) _dialSequences[key] = open;
         else _dialSequences.TryRemove(key, out _);
         return advance.Steps;
     }
@@ -5076,6 +5081,7 @@ public sealed partial class MatterPlugin
     private static DialSignal? DialSignalOf(MatterClusterEventReceived evt) => evt.EventId switch
     {
         SwitchEventInitialPress => new DialSignal.Pressed(),
+        SwitchEventShortRelease => new DialSignal.Released(),
         SwitchEventMultiPressOngoing => new DialSignal.Counting(ParseSwitchInt(evt.PayloadJson, field: "1") ?? 0),
         SwitchEventMultiPressComplete => new DialSignal.Completed(ParseSwitchInt(evt.PayloadJson, field: "1") ?? 0),
         _ => null,
@@ -5107,27 +5113,10 @@ public sealed partial class MatterPlugin
             evt.EventNumber,
             evt.Priority);
 
-        if (applied.SwitchEventIsNew)
-            await EmitSwitchClusterEventAsync(evt, rotation, applied.DialSteps, ct);
-    }
+        if (!applied.SwitchEventIsNew) return;
 
-    private async Task<DialRotation?> ResolveDialRotationAsync(ulong nodeId, ushort endpointId, CancellationToken ct)
-    {
-        try
-        {
-            var node = await _fabricStore.GetNodeAsync(nodeId, ct);
-            return node is { Dials.Length: > 0 }
-                ? MatterDials.RotationAt(node.Dials, RehydrateFoldedButtonOrdinals(node), endpointId)
-                : null;
-        }
-        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
-        {
-            _logger.LogWarning(ex,
-                "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to tell whether endpoint {EndpointId} is a "
-                + "dial; treating its event as a button event.",
-                _instanceId, nodeId, endpointId);
-            return null;
-        }
+        WalkForMissingDialRoles(evt.NodeId);
+        await EmitSwitchClusterEventAsync(evt, rotation, applied.DialSteps, ct);
     }
 
     private const uint SwitchEventInitialPress       = 0x01;
