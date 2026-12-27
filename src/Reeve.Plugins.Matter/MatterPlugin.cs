@@ -5050,7 +5050,7 @@ public sealed partial class MatterPlugin
                     "[MatterPlugin:{InstanceId}] Re-interview failed for node {NodeId}.",
                     _instanceId, nodeId);
             }
-        });
+        }, CancellationToken.None);
     }
 
     private async Task HandleMatterClusterEventReceivedAsync(MatterClusterEventReceived evt, DateTimeOffset receivedAt)
