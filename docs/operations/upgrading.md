@@ -33,6 +33,14 @@ the backend's runtime.
 - A new adapter process re-subscribes every node and reloads vendor packs. Sleepy devices read as
   stale until their next check-in.
 
+## Scroll wheels on rotary remotes
+
+A remote with scroll wheels that was shown as separate buttons for each direction and each push is shown with one dial per wheel. After the update the plugin reads the remote again when it reconnects and, while the remote sleeps, when a button or wheel on it is
+used. Until a read reaches every endpoint the remote keeps its separate buttons, so press or turn it once if the dials have not
+appeared. If that does not bring them, wait a minute and use it again.
+
+Set up again every automation that used one of the separate rotation buttons: choose the dial and its Rotate event. Until then those automations report that the channel is missing. Automations on the push keep working.
+
 ## From 1.x to 2.0.0
 
 Release 2.0.0 is a major release, so it is not applied automatically. Before you approve it:

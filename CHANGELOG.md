@@ -6,6 +6,33 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-27
+
+This release needs a host with SDK 1.17.0 or a later 1.x. The first Reeve that shows the turns of a dial and offers them
+to automations is 1.8.0. On Reeve 1.7.3 this release installs, but an automation cannot read the number of steps, so keep
+2.8.0 there if you use a wheel's rotation buttons. Reeve 1.7.2 and older refuse this release and keep the plugin they
+have.
+
+### Added
+
+- Scroll wheels on rotary remotes work. Each wheel is one dial that raises `dial.rotated` with the number of steps and
+  the direction while it turns, and its push keeps the button events. The remote also shows which dial was last used.
+
+### Changed
+
+- **A remote with scroll wheels changes its channels.** The three buttons of each wheel, one per direction and one for
+  the push, become one dial, so a remote with three wheels shows three dials. An automation on one of the rotation
+  buttons stops matching: set it up again with the dial and its `dial.rotated` event, whose `Steps` is positive
+  clockwise. Automations on the push keep working. A remote already paired is read again after the update, at the latest
+  when it is used, see [Upgrading](docs/operations/upgrading.md#scroll-wheels-on-rotary-remotes).
+- The plugin, the adapter's `@reeve-iot/workload-client` and the `Reeve.PluginDev` tool move to Reeve SDK 1.17.0, and
+  `minSdkVersion` is 1.17.0.
+
+### Fixed
+
+- A button pressed more than three times in a row, or a multi-press that counted nothing, no longer raises
+  `button.singleClick`.
+
 ## [2.8.0] - 2026-12-23
 
 ### Changed

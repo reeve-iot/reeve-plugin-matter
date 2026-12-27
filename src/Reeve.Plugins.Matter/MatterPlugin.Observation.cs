@@ -80,8 +80,11 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
             }
 
             case MatterAdapterSessionFrames.DataKinds.ClusterEvent:
-                ApplyClusterEvent(RequireAdapterPayload(observation, Wire.MatterClusterEventReceived), receivedAt);
+            {
+                var evt = RequireAdapterPayload(observation, Wire.MatterClusterEventReceived);
+                await RememberDialUseAsync(evt, ApplyClusterEvent(evt, receivedAt), ct).ConfigureAwait(false);
                 return;
+            }
 
             case MatterAdapterSessionFrames.DataKinds.SubscriptionEstablished:
             {
@@ -235,11 +238,25 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         FoldedAggregates = _foldedAggregatesEmitted.IsEmpty
             ? null
             : _foldedAggregatesEmitted.Keys.Select(NodeKey).Order(StringComparer.Ordinal).ToArray(),
+        DialSequences = _dialSequences.IsEmpty ? null : Sorted(_dialSequences, static v => v.Reported, EndpointKey),
+        DialPhases = PressedDialPhases(),
+        LastUsedDials = _lastUsedDials.IsEmpty ? null : Sorted(_lastUsedDials, static v => v, NodeKey),
         AdapterProcessId = AdapterProcessIdSnapshot(),
         ThreadStatus = _lastThreadStatus,
         Clusters = Sorted(
             _stateAccumulator.SnapshotAll(CheckpointCarriesCluster, CheckpointCarriesAttribute), static v => Sorted(v, static a => a)),
     };
+
+    private SortedDictionary<string, DialPhase>? PressedDialPhases()
+    {
+        var pressed = _dialSequences.Where(e => e.Value.Phase != DialPhase.Open).ToList();
+        return pressed.Count == 0 ? null : Sorted(pressed, static v => v.Phase, EndpointKey);
+    }
+
+    private static Dictionary<string, DialState> DialStatesOf(MatterObservationCheckpointState state) =>
+        (state.DialSequences ?? []).ToDictionary(
+            e => e.Key,
+            e => new DialState(state.DialPhases?.GetValueOrDefault(e.Key) ?? DialPhase.Open, e.Value));
 
     public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct)
     {
@@ -280,6 +297,8 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         Replace(_buttonEndpointOrdinals, state.ButtonOrdinals, ParseNodeKey, static v => (IReadOnlyList<ushort>)v);
         Replace(_nodeGrantedMaxInterval, state.GrantedIntervalSeconds, ParseNodeKey, static v => TimeSpan.FromSeconds(v));
         Replace(_lastSwitchEventNumber, state.SwitchEventNumbers, ParseEndpointKey, static v => v);
+        Replace(_dialSequences, DialStatesOf(state), ParseEndpointKey, static v => v);
+        if (state.LastUsedDials is { } usedDials) Replace(_lastUsedDials, usedDials, ParseNodeKey, static v => v);
 
         _foldedAggregatesEmitted.Clear();
         foreach (var key in state.FoldedAggregates ?? [])
@@ -446,9 +465,11 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
             if (TryParseDeviceAddress(sourceId, out var fromSourceId, out _)) nodes.Add(fromSourceId);
         foreach (var key in state.BatteryTargets.Keys.Concat(state.ButtonOrdinals.Keys)
                      .Concat(state.GrantedIntervalSeconds.Keys).Concat(state.FoldedAggregates ?? [])
-                     .Concat((IEnumerable<string>?)state.BatterySourceEndpoints?.Keys ?? []))
+                     .Concat((IEnumerable<string>?)state.BatterySourceEndpoints?.Keys ?? [])
+                     .Concat((IEnumerable<string>?)state.LastUsedDials?.Keys ?? []))
             nodes.Add(ParseNodeKey(key));
-        foreach (var key in state.SwitchFeatures.Keys.Concat(state.SwitchEventNumbers.Keys))
+        foreach (var key in state.SwitchFeatures.Keys.Concat(state.SwitchEventNumbers.Keys)
+                     .Concat((IEnumerable<string>?)state.DialSequences?.Keys ?? []))
             nodes.Add(ParseEndpointKey(key).Item1);
         foreach (var key in state.VendorTargets.Keys) nodes.Add(ParseReportKey(key).Item1);
         return nodes;
@@ -564,6 +585,12 @@ internal sealed record MatterObservationCheckpointState
 
     public SortedDictionary<string, ushort>? BatterySourceEndpoints { get; init; }
 
+    public SortedDictionary<string, int>? DialSequences { get; init; }
+
+    public SortedDictionary<string, DialPhase>? DialPhases { get; init; }
+
+    public SortedDictionary<string, int>? LastUsedDials { get; init; }
+
     public string? AdapterProcessId { get; init; }
     public MatterThreadStatusEvent? ThreadStatus { get; init; }
 
@@ -571,5 +598,7 @@ internal sealed record MatterObservationCheckpointState
         Clusters.Count == 0 && BatteryTargets.Count == 0 && VendorTargets.Count == 0 && FriendlyNames.Count == 0
         && DeviceTypes.Count == 0 && SwitchFeatures.Count == 0 && ButtonOrdinals.Count == 0
         && GrantedIntervalSeconds.Count == 0 && SwitchEventNumbers.Count == 0
-        && FoldedAggregates is null && BatterySourceEndpoints is null && AdapterProcessId is null && ThreadStatus is null;
+        && FoldedAggregates is null && BatterySourceEndpoints is null && DialSequences is null
+        && LastUsedDials is null
+        && AdapterProcessId is null && ThreadStatus is null;
 }

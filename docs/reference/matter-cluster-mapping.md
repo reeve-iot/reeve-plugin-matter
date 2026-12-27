@@ -334,6 +334,22 @@ The published state is every channel's last known value, held until every channe
 
 The strip is formed or dissolved only by a walk that read the PartsList and gave every listed endpoint a verdict (its Descriptor answered and, if it advertises OnOff, OnOff was read). Any other walk keeps the last model.
 
+### Rotary remotes
+
+A scroll wheel on a remote is one `Dial n` channel of the scene controller, not three buttons. The wheel's two rotation endpoints and its push endpoint are recognised by their Descriptor `TagList` (see [dials](../architecture/plugin.md#dials)).
+
+| Switch event of a rotation endpoint | Reeve event on the dial's channel |
+|---|---|
+| first `InitialPress` of a sequence | `dial.rotated`, `Steps` 1 clockwise or -1 counter-clockwise |
+| `MultiPressOngoing`, `MultiPressComplete` | `dial.rotated` with the steps not reported yet, or nothing when there are none |
+| `InitialPress` after a later press was released without a `MultiPressOngoing` | `dial.rotated` with 1 step: a new sequence began and the end of the last one was lost |
+| `MultiPressComplete` with 1 after such a release | `dial.rotated` with 1 step |
+| `ShortRelease` and every other event | nothing |
+
+A remote with dials has a read-only `lastUsedDial` value: 1 for its first dial in the channel list, changing when another dial is turned or pressed. It is the dial last used, not one selected on the remote.
+
+The push endpoint raises the same button events as any button, on the dial's channel. For a button, `MultiPressComplete` with a count of 1, 2 or 3 raises `button.singleClick`, `button.doubleClick` or `button.tripleClick`; any other count raises nothing.
+
 ### Measurement endpoints of one physical device
 
 One physical device is one Reeve device wherever Reeve's device types can hold it. The group of a node without a bridge is all its application endpoints. Behind a bridge, each Bridged Node endpoint together with the endpoints its own `PartsList` names is one group, and an endpoint that two bridged nodes both name belongs to none. Endpoints of different groups never merge.

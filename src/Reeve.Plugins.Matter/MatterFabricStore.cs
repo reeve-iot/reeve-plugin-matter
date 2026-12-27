@@ -367,7 +367,9 @@ public sealed partial class MatterFabricStore
             dto.FoldedSwitchEndpoints?.Length > 0 ? dto.FoldedSwitchEndpoints.Order().ToArray() : null,
             ToStoredCompositions(dto),
             dto.WalkComplete,
-            dto.CompositionBuild);
+            dto.CompositionBuild,
+            dto.Dials,
+            dto.LastUsedDial);
     }
 
     private static StoredComposition[]? ToStoredCompositions(NodeDto dto)
@@ -460,7 +462,9 @@ public sealed partial class MatterFabricStore
                     c.Anchor, c.Members.Select(m => new ComposedMemberDto(m.EndpointId, m.Clusters, m.DeviceTypes, m.Label)).ToArray(), c.Kind))
                 .ToArray()
             : null,
-        node.Compositions is { Length: > 0 } ? node.CompositionBuild : null);
+        node.Compositions is { Length: > 0 } ? node.CompositionBuild : null,
+        node.Dials,
+        node.LastUsedDial);
 
     private static EndpointInterviewDto[]? ToInterviewDtos(StoredNode node)
     {
@@ -686,7 +690,9 @@ public sealed partial class MatterFabricStore
         MeasurementFoldDto? MeasurementFold = null,
         bool? WalkComplete = null,
         CompositionDto[]? Compositions = null,
-        string? CompositionBuild = null);
+        string? CompositionBuild = null,
+        StoredDial[]? Dials = null,
+        int? LastUsedDial = null);
 
     private sealed record MeasurementFoldDto(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
 
@@ -789,7 +795,11 @@ public sealed record StoredNode(
     ushort[]? FoldedSwitchEndpoints = null,
     StoredComposition[]? Compositions = null,
     bool? WalkComplete = null,
-    string? CompositionBuild = null);
+    string? CompositionBuild = null,
+    StoredDial[]? Dials = null,
+    int? LastUsedDial = null);
+
+public sealed record StoredDial(ushort Push, ushort Clockwise, ushort CounterClockwise);
 
 public sealed record StoredComposedMember(
     ushort EndpointId, uint[] Clusters, uint[]? DeviceTypes = null, string? Label = null);

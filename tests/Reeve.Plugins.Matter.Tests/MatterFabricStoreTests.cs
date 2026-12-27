@@ -433,6 +433,19 @@ public sealed class MatterFabricStoreTests
         log.Warnings.Should().NotBeEmpty();
     }
 
+    [Fact]
+    public async Task Node_Dials_KeepUnknownApartFromNone()
+    {
+        await _store.SaveNodeAsync(NodeNumbered(1));
+        await _store.SaveNodeAsync(NodeNumbered(2) with { Dials = [] });
+        await _store.SaveNodeAsync(NodeNumbered(3) with { Dials = [new StoredDial(3, 1, 2)] });
+        var reread = new MatterFabricStore(_instanceId, _host, NullLogger.Instance);
+
+        (await reread.GetNodeAsync(1))!.Dials.Should().BeNull();
+        (await reread.GetNodeAsync(2))!.Dials.Should().BeEmpty();
+        (await reread.GetNodeAsync(3))!.Dials.Should().Equal(new StoredDial(3, 1, 2));
+    }
+
     private static StoredNode NodeNumbered(ulong nodeId) =>
         new(Guid.NewGuid(), nodeId, 1, 2, 3U, null, DateTimeOffset.UtcNow);
 
@@ -526,9 +539,12 @@ internal sealed class FakeObjectStorage : IObjectStorage
 
     public volatile bool FailReads;
     public volatile bool FailWrites;
+    public Task? HoldWrites { get; set; }
+    public Exception? ReadError { get; set; }
 
     public Task<ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default)
     {
+        if (ReadError is { } error) throw error;
         if (FailReads) throw new IOException("storage is down");
         if (!_store.TryGetValue(key, out var e))
             return Task.FromResult<ObjectMetadata?>(null);
@@ -542,8 +558,9 @@ internal sealed class FakeObjectStorage : IObjectStorage
         return Task.FromResult<byte[]?>(e?.Data);
     }
 
-    public Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default)
+    public async Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default)
     {
+        if (HoldWrites is { } hold) await hold.WaitAsync(ct);
         if (FailWrites) throw new IOException("storage is down");
         var now = NextWriteTime();
         var sensitive = options?.Sensitive ?? false;
@@ -552,7 +569,6 @@ internal sealed class FakeObjectStorage : IObjectStorage
             key,
             _ => new Entry(bytes, sensitive, now, now),
             (_, existing) => existing with { Data = bytes, Sensitive = sensitive, UpdatedUtc = now });
-        return Task.CompletedTask;
     }
 
     public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default)

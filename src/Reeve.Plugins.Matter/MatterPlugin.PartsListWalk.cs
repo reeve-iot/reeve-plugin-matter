@@ -32,7 +32,8 @@ public sealed partial class MatterPlugin
         bool ReachedThroughBridge,
         TypedDiscoveredDevice Discovered,
         IReadOnlyList<ushort>? Parts = null,
-        string? TagLabel = null)
+        string? TagLabel = null,
+        SwitchEndpointTag? SwitchTag = null)
     {
         public bool ShapesAsPowerSource => DescriptorSucceeded && MatterPlugin.IsPowerSourceEndpoint(AllDeviceTypes, Attributes.Keys);
 
@@ -65,6 +66,7 @@ public sealed partial class MatterPlugin
         private ushort? _unansweredPowerSourceEndpoint;
         private HashSet<ushort> _batteryEndpoints = [];
         private readonly List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> _buttonEndpoints = [];
+        private readonly Dictionary<ushort, SwitchEndpointTag> _switchTags = [];
         private readonly HashSet<ushort> _answeredButUnread = [];
         private readonly List<StripCandidate> _switchCandidates = [];
         private readonly List<WalkedEndpoint> _held = [];
@@ -81,6 +83,7 @@ public sealed partial class MatterPlugin
         private int _consecutiveSilent;
         private ushort[] _stripBefore = [];
         private ushort[]? _foldedButtonEndpoints;
+        private StoredDial[]? _dials;
         private HashSet<ushort> _noVerdict = [];
         private IReadOnlyList<StoredComposition> _compositions = [];
         private ushort[]? _switchMembers;
@@ -364,7 +367,8 @@ public sealed partial class MatterPlugin
                 endpointId, sourceId, descriptor.Succeeded, allDeviceTypes, deviceTypeId, advertised, advertisedSet,
                 clustersToProbe, manufacturer, attributes, onOffUnread, friendlyName, bridgedName, isBridged, discovered,
                 descriptor.Succeeded ? MatterClusterMapper.ParsePartsList(descriptor.Json) : null,
-                MatterApplianceChannelLabels.TagLabel(descriptor.Json));
+                MatterApplianceChannelLabels.TagLabel(descriptor.Json),
+                MatterDials.ReadTag(descriptor.Json));
         }
 
         private bool NoteAnsweredButUnread(
@@ -527,6 +531,7 @@ public sealed partial class MatterPlugin
         {
             _buttonEndpoints.Add((endpoint.Id, endpoint.FriendlyName,
                 endpoint.Attributes.GetValueOrDefault(MatterClusterMapper.ClusterSwitch)));
+            if (endpoint.SwitchTag is { } tag) _switchTags[endpoint.Id] = tag;
             _batteryTargets.Remove(endpoint.SourceId);
             _endpointStructures.Add(endpoint.Structure(MatterEndpointOutcomes.Folded));
             LogSceneControllerButtonFolded(Logger, InstanceId, NodeId, endpoint.Id, NodeId);
@@ -642,6 +647,7 @@ public sealed partial class MatterPlugin
             await _plugin._host.DeviceEvents.DeviceRemovedAsync(source, ct);
             _plugin.ForgetFoldedAggregate(NodeId, source);
             _foldedButtonEndpoints = [];
+            _dials = [];
         }
 
         private void KeepExistingAggregate()
@@ -656,8 +662,10 @@ public sealed partial class MatterPlugin
 
         private async Task EmitSceneControllerAggregateAsync(CancellationToken ct)
         {
+            _dials = _noVerdict.Count == 0 ? MatterDials.Recognise(_switchTags) : null;
             var folded = await _plugin.EmitFoldedSceneControllerAggregateAsync(
-                _node, _friendlyName, _buttonEndpoints, AggregateBatteryJson, ordinalsAreAuthoritative: true, ct);
+                _node, _friendlyName, _buttonEndpoints, _dials ?? [], AggregateBatteryJson,
+                ordinalsAreAuthoritative: true, ct);
             _foldedButtonEndpoints = folded.FoldedButtonEndpoints;
             if (AggregateBatteryJson != null)
                 _batteryTargets.Add(folded.SourceId);
@@ -681,13 +689,19 @@ public sealed partial class MatterPlugin
 
         private async Task PersistAsync(CancellationToken ct)
         {
+            var stored = true;
             if (_applicationEndpoints.Count > 0)
-                await PersistWalkAsync(ct);
+                stored = await PersistWalkAsync(ct);
             else if (_endpointStructures.Count > 0)
-                await PersistStructureAsync(ct);
+                stored = await PersistStructureAsync(ct);
+
+            if (_foldedButtonEndpoints is null) return;
+
+            _plugin.SeedLastUsedDial(_node);
+            _plugin.CommitDials(NodeId, _dials, stored);
         }
 
-        private async Task PersistWalkAsync(CancellationToken ct)
+        private async Task<bool> PersistWalkAsync(CancellationToken ct)
         {
             AddEp0BatteryInterviewIfPresent(_endpointInterviews, _ep0PowerSourceJson);
             if (_utilityBatteryInterview is { } utilityInterview) _endpointInterviews.Add(utilityInterview);
@@ -703,12 +717,14 @@ public sealed partial class MatterPlugin
                     NodeId, baseNode => WalkResult(baseNode, keptEndpoints, keptInterviews), createIfNeverHere: _node,
                     ct: ct);
                 if (_stampsRunningBuild && _compositions.Count > 0) _plugin._compositionBuilds[NodeId] = RunningBuild;
+                return true;
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
             {
                 Logger.LogWarning(ex,
                     "[MatterPlugin:{InstanceId}] Could not persist Endpoints/Interviews for node {NodeId} — removal fallback will use [1].",
                     InstanceId, NodeId);
+                return false;
             }
         }
 
@@ -722,6 +738,8 @@ public sealed partial class MatterPlugin
                     : null,
                 KnownPartsList = _resolvedEndpoints.Count > 0 ? _resolvedEndpoints.ToArray() : null,
                 FoldedButtonEndpoints = _foldedButtonEndpoints ?? baseNode.FoldedButtonEndpoints,
+                Dials = _foldedButtonEndpoints is null ? baseNode.Dials : _dials,
+                LastUsedDial = KeptLastUsedDial(baseNode),
                 Compositions = _compositions.Count > 0 ? _compositions.ToArray() : null,
                 CompositionBuild = _compositions.Count == 0 ? null : _stampsRunningBuild ? MatterPlugin.RunningBuild : baseNode.CompositionBuild,
                 EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
@@ -729,22 +747,32 @@ public sealed partial class MatterPlugin
                 WalkComplete = EveryEndpointRead,
             };
 
-        private async Task PersistStructureAsync(CancellationToken ct)
+        private int? KeptLastUsedDial(StoredNode stored)
+        {
+            var used = _plugin._lastUsedDials.TryGetValue(NodeId, out var remembered) ? remembered : stored.LastUsedDial;
+            return _foldedButtonEndpoints is null || _dials is null || used <= _dials.Length ? used : null;
+        }
+
+        private async Task<bool> PersistStructureAsync(CancellationToken ct)
         {
             try
             {
                 await _plugin._fabricStore.UpdateNodeAsync(NodeId, stored => stored with
                 {
                     EndpointStructure = _endpointStructures.ToArray(),
+                    Dials = _foldedButtonEndpoints is null ? stored.Dials : _dials,
+                    LastUsedDial = KeptLastUsedDial(stored),
                     EndpointsPastWalkCeiling = PastCeilingOrNull,
                     WalkComplete = EveryEndpointRead,
                 }, createIfNeverHere: _node, ct: ct);
+                return true;
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
             {
                 Logger.LogWarning(ex,
                     "[MatterPlugin:{InstanceId}] Could not persist the endpoint structure for node {NodeId}.",
                     InstanceId, NodeId);
+                return false;
             }
         }
 
