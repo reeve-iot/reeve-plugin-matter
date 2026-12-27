@@ -42,10 +42,63 @@ public sealed class MatterDialSequenceTests
         yield return Complete(steps);
     }
 
+    private static IEnumerable<DialSignal> TurnWithReleaseBeforeCount(int steps)
+    {
+        yield return Press();
+        yield return Release();
+        for (var count = 2; count <= steps; count++)
+        {
+            yield return Press();
+            yield return Release();
+            yield return Ongoing(count);
+        }
+
+        yield return Complete(steps);
+    }
+
     [Fact]
     public void A_turn_reports_every_step_once()
     {
-        Replay([.. Turn(3)]).Should().Equal(1, 1, 1);
+        Replay([.. Turn(5)]).Should().Equal(1, 1, 1, 1, 1);
+    }
+
+    [Fact]
+    public void A_single_step_is_reported_once()
+    {
+        Replay([.. Turn(1)]).Should().Equal(1);
+    }
+
+    [Fact]
+    public void A_batched_first_burst_is_reported_in_full()
+    {
+        Replay(Press(), Ongoing(4), Release(), Complete(4)).Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public void A_turn_that_releases_before_counting_reports_every_step_once()
+    {
+        Replay([.. TurnWithReleaseBeforeCount(5)]).Should().Equal(1, 1, 1, 1, 1);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(8)]
+    public void The_turn_after_a_lost_Complete_reports_its_own_total(int steps)
+    {
+        var lost = Turn(5).SkipLast(1).ToArray();
+
+        var after = Replay([.. lost, .. Turn(steps)]).Skip(Replay(lost).Count);
+
+        after.Sum().Should().Be(steps);
+    }
+
+    [Fact]
+    public void An_eighteen_step_turn_is_followed_at_once_by_the_next()
+    {
+        Replay([.. Turn(18), .. Turn(3)]).Should().Equal(Enumerable.Repeat(1, 21));
     }
 
     [Fact]
@@ -64,31 +117,6 @@ public sealed class MatterDialSequenceTests
     public void Complete_with_zero_closes_the_sequence_without_steps()
     {
         Replay(Press(), Complete(0), Press()).Should().Equal(1, 1);
-    }
-
-    [Fact]
-    public void A_press_released_without_a_count_starts_a_new_sequence_after_a_lost_Complete()
-    {
-        Replay(Press(), Release(), Press(), Ongoing(5), Release(), Press(), Release(), Press(), Ongoing(2), Release())
-            .Should().Equal(1, 4, 1, 1);
-    }
-
-    [Fact]
-    public void A_count_between_the_opening_press_and_its_release_is_taken_over_without_steps()
-    {
-        Replay(Press(), Ongoing(11), Release(), Press(), Ongoing(12), Complete(12)).Should().Equal(1, 1);
-    }
-
-    [Fact]
-    public void A_count_below_the_reported_one_is_reported_whole()
-    {
-        Replay(Press(), Release(), Press(), Ongoing(5), Release(), Press(), Ongoing(2)).Should().Equal(1, 4, 2);
-    }
-
-    [Fact]
-    public void An_eighteen_step_turn_is_followed_at_once_by_the_next()
-    {
-        Replay([.. Turn(18), .. Turn(3)]).Should().Equal(Enumerable.Repeat(1, 21));
     }
 
     [Fact]

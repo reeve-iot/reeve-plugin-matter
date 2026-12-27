@@ -8,7 +8,8 @@ public sealed partial class MatterPlugin
     private readonly ConcurrentDictionary<ulong, byte> _nodesLackingDials = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _dialStoreVerifiedAt = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _dialStoreRetryAt = new();
-    private readonly ConcurrentDictionary<ulong, int> _dialWalkEpochs = new();
+    private readonly ConcurrentDictionary<ulong, DateTimeOffset> _dialWalkAskedAt = new();
+    private static readonly TimeSpan DialWalkRetryAfter = TimeSpan.FromMinutes(1);
 
     private static bool LacksDialRoles(StoredNode node) =>
         node.Dials is null && node.FoldedButtonEndpoints is { Length: > 0 } buttons
@@ -33,14 +34,14 @@ public sealed partial class MatterPlugin
             return;
         }
 
-        if (!_nodeDials.ContainsKey(current.NodeId) && LacksDialRoles(current))
+        if (_nodeDials.ContainsKey(current.NodeId) || LacksDialRoles(current))
             _nodesLackingDials[current.NodeId] = 0;
         else
             _nodesLackingDials.TryRemove(current.NodeId, out _);
         _dialStoreVerifiedAt[current.NodeId] = _timeProvider.GetUtcNow();
     }
 
-    private void CommitDials(ulong nodeId, StoredDial[]? dials)
+    private void CommitDials(ulong nodeId, StoredDial[]? dials, bool stored = true)
     {
         if (dials is null)
         {
@@ -49,19 +50,22 @@ public sealed partial class MatterPlugin
         }
 
         _nodeDials[nodeId] = dials;
-        _nodesLackingDials.TryRemove(nodeId, out _);
+        if (stored) _nodesLackingDials.TryRemove(nodeId, out _);
+        else _nodesLackingDials[nodeId] = 0;
         _dialStoreVerifiedAt[nodeId] = _timeProvider.GetUtcNow();
     }
 
     private void WalkForMissingDialRoles(ulong nodeId)
     {
-        if (!_nodesLackingDials.ContainsKey(nodeId)) return;
+        if (_nodesLackingDials.ContainsKey(nodeId) && ClaimDialWalk(nodeId)) StartReinterview(nodeId);
+    }
 
-        var epoch = Volatile.Read(ref _sessionEpoch);
-        if (_dialWalkEpochs.TryGetValue(nodeId, out var askedIn) && askedIn == epoch) return;
-
-        _dialWalkEpochs[nodeId] = epoch;
-        ScheduleReinterview(nodeId);
+    private bool ClaimDialWalk(ulong nodeId)
+    {
+        var now = _timeProvider.GetUtcNow();
+        return _dialWalkAskedAt.TryAdd(nodeId, now)
+            || (_dialWalkAskedAt.TryGetValue(nodeId, out var askedAt) && now - askedAt >= DialWalkRetryAfter
+                && _dialWalkAskedAt.TryUpdate(nodeId, now, askedAt));
     }
 
     private void ForgetDials(ulong nodeId)

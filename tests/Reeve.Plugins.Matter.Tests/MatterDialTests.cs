@@ -290,6 +290,23 @@ public sealed class MatterDialTests
     }
 
     [Fact]
+    public async Task A_replica_restores_where_a_later_press_stood()
+    {
+        const ulong nodeId = 9328ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(owner, nodeId, 1, InitialPress);
+        await DeliverAsync(owner, nodeId, 1, InitialPress);
+        await DeliverAsync(owner, nodeId, 1, ShortRelease);
+        var sink = new CapturingDeviceEventSink();
+        var replica = MatterStateHarness.RestartOver(owner, sink);
+        await replica.Plugin.RestoreCheckpointAsync(Instance, await CheckpointAsync(owner), CancellationToken.None);
+
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+
+        Steps(sink).Should().Equal(1);
+    }
+
+    [Fact]
     public async Task A_new_subscription_keeps_the_open_sequence()
     {
         const ulong nodeId = 9313ul;
@@ -321,12 +338,6 @@ public sealed class MatterDialTests
         MatterStateHarness.CreateWithManualTime(
             storage: owner.Storage, instanceId: owner.InstanceId, adapter: owner.Adapter);
 
-    private static async Task SettleReinterviewAsync(MatterStateHarness harness)
-    {
-        harness.Time!.Advance(TimeSpan.FromSeconds(6));
-        await (harness.Plugin.LastReinterviewTask ?? Task.CompletedTask);
-    }
-
     [Fact]
     public async Task A_remote_asleep_on_a_restored_checkpoint_is_walked_when_it_is_turned()
     {
@@ -344,7 +355,7 @@ public sealed class MatterDialTests
 
         await DeliverAsync(replica, nodeId, 1, InitialPress);
         await DeliverAsync(replica, nodeId, 1, Complete, 1);
-        await SettleReinterviewAsync(replica);
+        await replica.Plugin.LastReinterviewTask;
         await DeliverAsync(replica, nodeId, 1, InitialPress);
 
         (await replica.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().HaveCount(3);
@@ -352,36 +363,93 @@ public sealed class MatterDialTests
     }
 
     [Fact]
-    public async Task A_walk_asked_for_by_a_switch_event_is_tried_once_per_session()
+    public async Task A_walk_that_recorded_nothing_is_asked_for_again_a_minute_later()
     {
         const ulong nodeId = 9318ul;
         var owner = await CommissionAsync(nodeId, ThreeWheels());
         await ForgetStoredDialsAsync(owner, nodeId);
         var replica = Replica(owner);
         replica.Adapter.ClearClusters();
-
         await DeliverAsync(replica, nodeId, 1, InitialPress);
-        await SettleReinterviewAsync(replica);
         var first = replica.Plugin.LastReinterviewTask;
-        await DeliverAsync(replica, nodeId, 1, InitialPress);
-        await SettleReinterviewAsync(replica);
+        await first;
 
-        first.Should().NotBeNull();
+        replica.Time!.Advance(TimeSpan.FromSeconds(59));
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+        replica.Plugin.LastReinterviewTask.Should().BeSameAs(first);
+        replica.Time.Advance(TimeSpan.FromSeconds(1));
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+
+        replica.Plugin.LastReinterviewTask.Should().NotBeSameAs(first);
+        await replica.Plugin.LastReinterviewTask;
+    }
+
+    [Fact]
+    public async Task A_walk_that_finds_no_dials_is_not_asked_for_again()
+    {
+        const ulong nodeId = 9325ul;
+        var owner = await CommissionAsync(nodeId, [Layer(1), Layer(2), Layer(3)]);
+        await ForgetStoredDialsAsync(owner, nodeId);
+        var replica = Replica(owner);
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+        var first = replica.Plugin.LastReinterviewTask;
+        await first;
+
+        replica.Time!.Advance(TimeSpan.FromMinutes(2));
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+
+        (await replica.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().BeEmpty();
         replica.Plugin.LastReinterviewTask.Should().BeSameAs(first);
     }
 
     [Fact]
-    public async Task A_dial_keeps_turning_after_the_node_write_failed()
+    public async Task Two_events_at_the_same_time_start_one_walk()
+    {
+        const ulong nodeId = 9326ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        await ForgetStoredDialsAsync(owner, nodeId);
+        var replica = Replica(owner);
+        var events = new[] { Event(nodeId, 1, InitialPress), Event(nodeId, 4, InitialPress) };
+
+        await Task.WhenAll(events.Select(e => Task.Run(() => DispatchAsync(replica, e))));
+        await replica.Plugin.LastReinterviewTask;
+
+        replica.Sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Dials_the_store_lost_are_walked_and_saved_again()
+    {
+        const ulong nodeId = 9327ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
+        await ForgetStoredDialsAsync(harness, nodeId);
+        harness.Time!.Advance(MatterFabricStore.NodeRevalidationInterval + TimeSpan.FromSeconds(1));
+
+        await DeliverAsync(harness, nodeId, 4, InitialPress);
+        await harness.Plugin.LastReinterviewTask;
+
+        Steps(harness.Sink).Should().Equal(1, 1);
+        (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task A_dial_keeps_turning_after_a_failed_node_write_and_the_next_event_saves_it()
     {
         const ulong nodeId = 9319ul;
         var harness = MatterStateHarness.CreateWithTime();
         Serve(harness.Adapter, ThreeWheels());
-        ((FakeObjectStorage)harness.Storage).FailWrites = true;
+        var storage = (FakeObjectStorage)harness.Storage;
+        await harness.Plugin.FabricStore.SaveNodeAsync(harness.MakeNode(nodeId));
+        storage.FailWrites = true;
         await harness.Plugin.EmitDiscoveryAfterCommissionAsync(harness.MakeNode(nodeId), "Remote", CancellationToken.None);
+        storage.FailWrites = false;
 
         await DeliverAsync(harness, nodeId, 1, InitialPress);
+        await harness.Plugin.LastReinterviewTask;
 
         Steps(harness.Sink).Should().Equal(1);
+        (await harness.Plugin.FabricStore.GetNodeAsync(nodeId))!.Dials.Should().HaveCount(3);
     }
 
     [Fact]
@@ -479,6 +547,7 @@ public sealed class MatterDialTests
     {
         const ulong nodeId = 9314ul;
         var harness = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(harness, nodeId, 1, InitialPress);
         await DeliverAsync(harness, nodeId, 1, InitialPress);
         (await CheckpointAsync(harness)).Should().Contain("dialSequences").And.Contain("dialPhases");
 

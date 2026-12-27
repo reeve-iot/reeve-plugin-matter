@@ -37,7 +37,7 @@ the backend's runtime.
 
 A remote with scroll wheels that was shown as separate buttons for each direction and each push is shown with one dial per wheel. After the update the plugin reads the remote again when it reconnects and, while the remote sleeps, when a button or wheel on it is
 used. Until a read reaches every endpoint the remote keeps its separate buttons, so press or turn it once if the dials have not
-appeared.
+appeared. If that does not bring them, wait a minute and use it again.
 
 Set up again every automation that used one of the separate rotation buttons: choose the dial and its Rotate event. Until then those automations report that the channel is missing. Automations on the push keep working.
 

@@ -689,15 +689,16 @@ public sealed partial class MatterPlugin
 
         private async Task PersistAsync(CancellationToken ct)
         {
+            var stored = true;
             if (_applicationEndpoints.Count > 0)
-                await PersistWalkAsync(ct);
+                stored = await PersistWalkAsync(ct);
             else if (_endpointStructures.Count > 0)
-                await PersistStructureAsync(ct);
+                stored = await PersistStructureAsync(ct);
 
-            if (_foldedButtonEndpoints is not null) _plugin.CommitDials(NodeId, _dials);
+            if (_foldedButtonEndpoints is not null) _plugin.CommitDials(NodeId, _dials, stored);
         }
 
-        private async Task PersistWalkAsync(CancellationToken ct)
+        private async Task<bool> PersistWalkAsync(CancellationToken ct)
         {
             AddEp0BatteryInterviewIfPresent(_endpointInterviews, _ep0PowerSourceJson);
             if (_utilityBatteryInterview is { } utilityInterview) _endpointInterviews.Add(utilityInterview);
@@ -713,12 +714,14 @@ public sealed partial class MatterPlugin
                     NodeId, baseNode => WalkResult(baseNode, keptEndpoints, keptInterviews), createIfNeverHere: _node,
                     ct: ct);
                 if (_stampsRunningBuild && _compositions.Count > 0) _plugin._compositionBuilds[NodeId] = RunningBuild;
+                return true;
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
             {
                 Logger.LogWarning(ex,
                     "[MatterPlugin:{InstanceId}] Could not persist Endpoints/Interviews for node {NodeId} — removal fallback will use [1].",
                     InstanceId, NodeId);
+                return false;
             }
         }
 
@@ -740,7 +743,7 @@ public sealed partial class MatterPlugin
                 WalkComplete = EveryEndpointRead,
             };
 
-        private async Task PersistStructureAsync(CancellationToken ct)
+        private async Task<bool> PersistStructureAsync(CancellationToken ct)
         {
             try
             {
@@ -751,12 +754,14 @@ public sealed partial class MatterPlugin
                     EndpointsPastWalkCeiling = PastCeilingOrNull,
                     WalkComplete = EveryEndpointRead,
                 }, createIfNeverHere: _node, ct: ct);
+                return true;
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
             {
                 Logger.LogWarning(ex,
                     "[MatterPlugin:{InstanceId}] Could not persist the endpoint structure for node {NodeId}.",
                     InstanceId, NodeId);
+                return false;
             }
         }
 

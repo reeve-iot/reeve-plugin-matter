@@ -249,7 +249,7 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodesLackingDials);
         ForgetAbsent(_dialStoreVerifiedAt);
         ForgetAbsent(_dialStoreRetryAt);
-        ForgetAbsent(_dialWalkEpochs);
+        ForgetAbsent(_dialWalkAskedAt);
         ForgetAbsent(_vendorPlans);
         ForgetAbsent(_nodesExposingNothing);
         ForgetAbsentSources(_publishedVendorSignature);
@@ -330,7 +330,7 @@ public sealed partial class MatterPlugin
             }
         ForgetSwitchEndpointsOf(nodeId);
         ForgetDials(nodeId);
-        _dialWalkEpochs.TryRemove(nodeId, out _);
+        _dialWalkAskedAt.TryRemove(nodeId, out _);
         var prefix = nodeId.ToString(CultureInfo.InvariantCulture) + ":";
         foreach (var (key, _) in _lastEmitted)
             if (key.StartsWith(prefix, StringComparison.Ordinal)) _lastEmitted.TryRemove(key, out _);
@@ -5017,12 +5017,17 @@ public sealed partial class MatterPlugin
             timer.Dispose();
         }
 
-        if (!IsNodeReadyForReinterview(nodeId) && !_nodesLackingDials.ContainsKey(nodeId))
+        if (!IsNodeReadyForReinterview(nodeId))
         {
             LogServerListReInterviewDeferred(_logger, _instanceId, nodeId);
             return;
         }
 
+        StartReinterview(nodeId);
+    }
+
+    private void StartReinterview(ulong nodeId)
+    {
         _lastReinterviewTask = Task.Run(async () =>
         {
             try
@@ -5032,7 +5037,7 @@ public sealed partial class MatterPlugin
             catch (Exception ex)
             {
                 _logger.LogWarning(ex,
-                    "[MatterPlugin:{InstanceId}] Debounced re-interview failed for node {NodeId}.",
+                    "[MatterPlugin:{InstanceId}] Re-interview failed for node {NodeId}.",
                     _instanceId, nodeId);
             }
         });

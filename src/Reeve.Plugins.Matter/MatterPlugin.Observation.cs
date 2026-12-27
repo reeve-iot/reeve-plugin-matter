@@ -236,23 +236,23 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
             ? null
             : _foldedAggregatesEmitted.Keys.Select(NodeKey).Order(StringComparer.Ordinal).ToArray(),
         DialSequences = _dialSequences.IsEmpty ? null : Sorted(_dialSequences, static v => v.Reported, EndpointKey),
-        DialPhases = UnreleasedDialPhases(),
+        DialPhases = PressedDialPhases(),
         AdapterProcessId = AdapterProcessIdSnapshot(),
         ThreadStatus = _lastThreadStatus,
         Clusters = Sorted(
             _stateAccumulator.SnapshotAll(CheckpointCarriesCluster, CheckpointCarriesAttribute), static v => Sorted(v, static a => a)),
     };
 
-    private SortedDictionary<string, DialPhase>? UnreleasedDialPhases()
+    private SortedDictionary<string, DialPhase>? PressedDialPhases()
     {
-        var unreleased = _dialSequences.Where(e => e.Value.Phase != DialPhase.Released).ToList();
-        return unreleased.Count == 0 ? null : Sorted(unreleased, static v => v.Phase, EndpointKey);
+        var pressed = _dialSequences.Where(e => e.Value.Phase != DialPhase.Open).ToList();
+        return pressed.Count == 0 ? null : Sorted(pressed, static v => v.Phase, EndpointKey);
     }
 
     private static Dictionary<string, DialState> DialStatesOf(MatterObservationCheckpointState state) =>
         (state.DialSequences ?? []).ToDictionary(
             e => e.Key,
-            e => new DialState(state.DialPhases?.GetValueOrDefault(e.Key) ?? DialPhase.Released, e.Value));
+            e => new DialState(state.DialPhases?.GetValueOrDefault(e.Key) ?? DialPhase.Open, e.Value));
 
     public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct)
     {

@@ -342,8 +342,9 @@ A scroll wheel on a remote is one `Dial n` channel of the scene controller, not 
 |---|---|
 | first `InitialPress` of a sequence | `dial.rotated`, `Steps` 1 clockwise or -1 counter-clockwise |
 | `MultiPressOngoing`, `MultiPressComplete` | `dial.rotated` with the steps not reported yet, or nothing when there are none |
-| `ShortRelease` of a later press that no `MultiPressOngoing` came before | `dial.rotated` with 1 step: a new sequence began and the end of the last one was lost |
-| every other `ShortRelease` and every other event | nothing |
+| `InitialPress` after a later press was released without a `MultiPressOngoing` | `dial.rotated` with 1 step: a new sequence began and the end of the last one was lost |
+| `MultiPressComplete` with 1 after such a release | `dial.rotated` with 1 step |
+| `ShortRelease` and every other event | nothing |
 
 The push endpoint raises the same button events as any button, on the dial's channel. For a button, `MultiPressComplete` with a count of 1, 2 or 3 raises `button.singleClick`, `button.doubleClick` or `button.tripleClick`; any other count raises nothing.
 
