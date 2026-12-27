@@ -6,6 +6,24 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+This release needs a host with SDK 1.17.0 or a later 1.x.
+
+### Added
+
+- Scroll wheels on rotary remotes work. Each wheel is one dial that raises `dial.rotated` with the number of steps and the
+  direction while it turns, and its push keeps the button events. A remote already paired is walked once after the update.
+  Set up again every automation that used one of the separate rotation buttons, see
+  [Upgrading](docs/operations/upgrading.md#scroll-wheels-on-rotary-remotes).
+
+### Changed
+
+- The plugin and the `Reeve.PluginDev` tool move to Reeve SDK 1.17.0, and `minSdkVersion` is 1.17.0.
+
+### Fixed
+
+- A button pressed more than three times in a row, or a multi-press that counted nothing, no longer raises
+  `button.singleClick`.
+
 ## [2.8.0] - 2026-12-23
 
 ### Changed

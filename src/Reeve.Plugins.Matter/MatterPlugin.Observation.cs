@@ -235,6 +235,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         FoldedAggregates = _foldedAggregatesEmitted.IsEmpty
             ? null
             : _foldedAggregatesEmitted.Keys.Select(NodeKey).Order(StringComparer.Ordinal).ToArray(),
+        DialSequences = _dialSequences.IsEmpty ? null : Sorted(_dialSequences, static v => v, EndpointKey),
         AdapterProcessId = AdapterProcessIdSnapshot(),
         ThreadStatus = _lastThreadStatus,
         Clusters = Sorted(
@@ -280,6 +281,7 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
         Replace(_buttonEndpointOrdinals, state.ButtonOrdinals, ParseNodeKey, static v => (IReadOnlyList<ushort>)v);
         Replace(_nodeGrantedMaxInterval, state.GrantedIntervalSeconds, ParseNodeKey, static v => TimeSpan.FromSeconds(v));
         Replace(_lastSwitchEventNumber, state.SwitchEventNumbers, ParseEndpointKey, static v => v);
+        Replace(_dialSequences, state.DialSequences ?? [], ParseEndpointKey, static v => v);
 
         _foldedAggregatesEmitted.Clear();
         foreach (var key in state.FoldedAggregates ?? [])
@@ -448,7 +450,8 @@ public sealed partial class MatterPlugin : IAdapterObservationConsumer, IAdapter
                      .Concat(state.GrantedIntervalSeconds.Keys).Concat(state.FoldedAggregates ?? [])
                      .Concat((IEnumerable<string>?)state.BatterySourceEndpoints?.Keys ?? []))
             nodes.Add(ParseNodeKey(key));
-        foreach (var key in state.SwitchFeatures.Keys.Concat(state.SwitchEventNumbers.Keys))
+        foreach (var key in state.SwitchFeatures.Keys.Concat(state.SwitchEventNumbers.Keys)
+                     .Concat((IEnumerable<string>?)state.DialSequences?.Keys ?? []))
             nodes.Add(ParseEndpointKey(key).Item1);
         foreach (var key in state.VendorTargets.Keys) nodes.Add(ParseReportKey(key).Item1);
         return nodes;
@@ -564,6 +567,8 @@ internal sealed record MatterObservationCheckpointState
 
     public SortedDictionary<string, ushort>? BatterySourceEndpoints { get; init; }
 
+    public SortedDictionary<string, int>? DialSequences { get; init; }
+
     public string? AdapterProcessId { get; init; }
     public MatterThreadStatusEvent? ThreadStatus { get; init; }
 
@@ -571,5 +576,6 @@ internal sealed record MatterObservationCheckpointState
         Clusters.Count == 0 && BatteryTargets.Count == 0 && VendorTargets.Count == 0 && FriendlyNames.Count == 0
         && DeviceTypes.Count == 0 && SwitchFeatures.Count == 0 && ButtonOrdinals.Count == 0
         && GrantedIntervalSeconds.Count == 0 && SwitchEventNumbers.Count == 0
-        && FoldedAggregates is null && BatterySourceEndpoints is null && AdapterProcessId is null && ThreadStatus is null;
+        && FoldedAggregates is null && BatterySourceEndpoints is null && DialSequences is null
+        && AdapterProcessId is null && ThreadStatus is null;
 }

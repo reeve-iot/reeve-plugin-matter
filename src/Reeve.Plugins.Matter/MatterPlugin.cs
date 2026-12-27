@@ -271,6 +271,8 @@ public sealed partial class MatterPlugin
             if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
         foreach (var (key, _) in _lastLoggedEventNumber)
             if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
+        foreach (var (key, _) in _dialSequences)
+            if (!present.Contains(key.NodeId)) ForgetNodeState(key.NodeId);
     }
 
     private void ForgetAbsentVendorAndPendingNodes(HashSet<ulong> present)
@@ -354,6 +356,8 @@ public sealed partial class MatterPlugin
             if (key.NodeId == nodeId) _switchFeatureMap.TryRemove(key, out _);
         foreach (var (key, _) in _lastSwitchEventNumber)
             if (key.NodeId == nodeId) _lastSwitchEventNumber.TryRemove(key, out _);
+        foreach (var (key, _) in _dialSequences)
+            if (key.NodeId == nodeId) _dialSequences.TryRemove(key, out _);
     }
 
     private void ForgetPublicationsWithPrefix(string prefix)
@@ -490,6 +494,8 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), uint> _switchFeatureMap;
 
+    private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), int> _dialSequences;
+
     private readonly CheckpointMap<ulong, IReadOnlyList<ushort>> _buttonEndpointOrdinals;
 
     private readonly CheckpointMap<ulong, byte> _foldedAggregatesEmitted;
@@ -605,6 +611,7 @@ public sealed partial class MatterPlugin
         _nodeBatterySourceEndpoints = new(MarkObservationCheckpointChanged);
         _lastSwitchEventNumber = new(MarkObservationCheckpointChanged);
         _switchFeatureMap = new(MarkObservationCheckpointChanged);
+        _dialSequences = new(MarkObservationCheckpointChanged);
         _buttonEndpointOrdinals = new(MarkObservationCheckpointChanged);
         _foldedAggregatesEmitted = new(MarkObservationCheckpointChanged);
         _vendorStateTargets = new(MarkObservationCheckpointChanged);
@@ -2953,6 +2960,7 @@ public sealed partial class MatterPlugin
             {
                 _switchFeatureMap.TryRemove((nodeId, endpoint), out _);
                 _lastSwitchEventNumber.TryRemove((nodeId, endpoint), out _);
+                _dialSequences.TryRemove((nodeId, endpoint), out _);
             }
         _stateAccumulator.Remove(aggregateSource);
         ForgetMemberSource(aggregateSource);
@@ -2964,16 +2972,26 @@ public sealed partial class MatterPlugin
         || (node.Endpoints is { Length: > 0 } endpoints && endpoints.Contains(RootEndpointId));
 
     private static (List<DiscoveredSceneControllerChannel> Channels, List<string> UnionEventTypes) SceneControllerChannels(
-        List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> sortedButtons)
+        List<(ushort EndpointId, string FriendlyName, string? SwitchJson)> sortedButtons,
+        IReadOnlyList<StoredDial> dials)
     {
+        var dialNumbers = dials.OrderBy(d => d.Push)
+            .Select((dial, position) => (dial.Push, Number: position + 1))
+            .ToDictionary(d => d.Push, d => d.Number);
+        var rotaryEndpoints = dials.SelectMany(d => new[] { d.Clockwise, d.CounterClockwise }).ToHashSet();
         var channels = new List<DiscoveredSceneControllerChannel>(sortedButtons.Count);
         var unionEventTypes = new List<string>();
         var seenEventTypes = new HashSet<string>();
         for (var ordinal = 0; ordinal < sortedButtons.Count; ordinal++)
         {
-            var eventTypes = MatterClusterMapper.DeriveSwitchEventTypes(sortedButtons[ordinal].SwitchJson);
+            var (endpointId, _, switchJson) = sortedButtons[ordinal];
+            if (rotaryEndpoints.Contains(endpointId)) continue;
+            var buttonEventTypes = MatterClusterMapper.DeriveSwitchEventTypes(switchJson);
+            var (name, eventTypes) = dialNumbers.TryGetValue(endpointId, out var dialNumber)
+                ? ($"Dial {dialNumber}", [DeviceEventTypeTokens.DialRotated, .. buttonEventTypes])
+                : ($"Button {ordinal + 1}", buttonEventTypes);
             channels.Add(new DiscoveredSceneControllerChannel(
-                Index: ordinal, Name: $"Button {ordinal + 1}", AvailableEventTypes: eventTypes));
+                Index: ordinal, Name: name, AvailableEventTypes: eventTypes));
             foreach (var et in eventTypes)
                 if (seenEventTypes.Add(et)) unionEventTypes.Add(et);
         }
@@ -2983,13 +3001,14 @@ public sealed partial class MatterPlugin
     private async Task<FoldedAggregate> EmitFoldedSceneControllerAggregateAsync(
         StoredNode node, string friendlyName,
         IReadOnlyList<(ushort EndpointId, string FriendlyName, string? SwitchJson)> buttonEndpoints,
-        string? ep0PowerSourceJson, bool ordinalsAreAuthoritative, CancellationToken ct)
+        IReadOnlyList<StoredDial> dials, string? ep0PowerSourceJson, bool ordinalsAreAuthoritative,
+        CancellationToken ct)
     {
         var nodeSourceId = DeviceSourceId(node.NodeId, RootEndpointId);
         var sortedButtons = buttonEndpoints.OrderBy(b => b.EndpointId).ToList();
         var sortedButtonEndpointIds = sortedButtons.Select(b => b.EndpointId).ToArray();
 
-        var (channels, unionEventTypes) = SceneControllerChannels(sortedButtons);
+        var (channels, unionEventTypes) = SceneControllerChannels(sortedButtons, dials);
 
         var aggregate = MatterClusterMapper.BuildAggregateSceneControllerDevice(
             nodeSourceId, friendlyName, unionEventTypes, channels, ep0PowerSourceJson);
@@ -3041,7 +3060,7 @@ public sealed partial class MatterPlugin
     {
         var folded = await EmitFoldedSceneControllerAggregateAsync(
             node, friendlyName, new[] { (buttonEndpointId, friendlyName, switchJson) },
-            ep0PowerSourceJson, ordinalsAreAuthoritative: false, ct);
+            [], ep0PowerSourceJson, ordinalsAreAuthoritative: false, ct);
 
         if (ep0PowerSourceJson != null)
             SetBatteryTargets(node.NodeId, new[] { folded.SourceId });
@@ -3477,12 +3496,21 @@ public sealed partial class MatterPlugin
         if (InterviewsFoldSwitches(node, appInterviews) || InterviewsCompose(node, appInterviews))
             return true;
 
+        if (LacksDialRoles(node))
+        {
+            LogReconnectDialRolesUnknown(_logger, _instanceId, node.NodeId);
+            return true;
+        }
+
         if (!appInterviews.Any(iv => IsBridged(iv) && iv.BridgedName is null))
             return false;
 
         LogReconnectBridgedNameMissing(_logger, _instanceId, node.NodeId);
         return true;
     }
+
+    private static bool LacksDialRoles(StoredNode node) =>
+        node.Dials is null && node.FoldedButtonEndpoints is { Length: >= MatterDials.SwitchEndpointsPerDial };
 
     private async Task ReEmitStoredEndpointsAsync(
         StoredNode node, string friendlyName, StoredEndpointInterview[] interviews,
@@ -5011,7 +5039,7 @@ public sealed partial class MatterPlugin
         await RunClusterEventEffectsAsync(evt, applied, CancellationToken.None);
     }
 
-    private readonly record struct ClusterEventApplication(bool FirstSighting, bool SwitchEventIsNew);
+    private readonly record struct ClusterEventApplication(bool FirstSighting, bool SwitchEventIsNew, int? DialSteps);
 
     private ClusterEventApplication ApplyClusterEvent(MatterClusterEventReceived evt, DateTimeOffset receivedAt)
     {
@@ -5024,22 +5052,45 @@ public sealed partial class MatterPlugin
             _lastLoggedEventNumber[logKey] = evt.EventNumber;
 
         if (evt.ClusterId != MatterClusterMapper.ClusterSwitch)
-            return new ClusterEventApplication(firstSighting, SwitchEventIsNew: false);
+            return new ClusterEventApplication(firstSighting, SwitchEventIsNew: false, DialSteps: null);
 
         var key = (evt.NodeId, evt.EndpointId);
         if (_lastSwitchEventNumber.TryGetValue(key, out var lastSeen) && evt.EventNumber <= lastSeen)
-            return new ClusterEventApplication(firstSighting, SwitchEventIsNew: false);
+            return new ClusterEventApplication(firstSighting, SwitchEventIsNew: false, DialSteps: null);
 
         _lastSwitchEventNumber[key] = evt.EventNumber;
-        return new ClusterEventApplication(firstSighting, SwitchEventIsNew: true);
+        return new ClusterEventApplication(firstSighting, SwitchEventIsNew: true, AdvanceDialSequence(key, evt));
     }
+
+    private int? AdvanceDialSequence((ulong NodeId, ushort EndpointId) key, MatterClusterEventReceived evt)
+    {
+        if (DialSignalOf(evt) is not { } signal) return null;
+
+        var advance = MatterDialSequence.Advance(
+            _dialSequences.TryGetValue(key, out var reported) ? reported : null, signal);
+        if (advance.Reported is { } open) _dialSequences[key] = open;
+        else _dialSequences.TryRemove(key, out _);
+        return advance.Steps;
+    }
+
+    private static DialSignal? DialSignalOf(MatterClusterEventReceived evt) => evt.EventId switch
+    {
+        SwitchEventInitialPress => new DialSignal.Pressed(),
+        SwitchEventMultiPressOngoing => new DialSignal.Counting(ParseSwitchInt(evt.PayloadJson, field: "1") ?? 0),
+        SwitchEventMultiPressComplete => new DialSignal.Completed(ParseSwitchInt(evt.PayloadJson, field: "1") ?? 0),
+        _ => null,
+    };
 
     private async Task RunClusterEventEffectsAsync(
         MatterClusterEventReceived evt, ClusterEventApplication applied, CancellationToken ct)
     {
         var firstSighting = applied.FirstSighting;
 
-        var level = firstSighting
+        var rotation = evt.ClusterId == MatterClusterMapper.ClusterSwitch
+            ? await ResolveDialRotationAsync(evt.NodeId, evt.EndpointId, ct)
+            : null;
+
+        var level = firstSighting && rotation is null
             && (evt.Priority >= ClusterEventPriorityCritical
                 || evt.ClusterId == MatterClusterMapper.ClusterSwitch)
             ? LogLevel.Information
@@ -5057,7 +5108,26 @@ public sealed partial class MatterPlugin
             evt.Priority);
 
         if (applied.SwitchEventIsNew)
-            await EmitSwitchClusterEventAsync(evt, ct);
+            await EmitSwitchClusterEventAsync(evt, rotation, applied.DialSteps, ct);
+    }
+
+    private async Task<DialRotation?> ResolveDialRotationAsync(ulong nodeId, ushort endpointId, CancellationToken ct)
+    {
+        try
+        {
+            var node = await _fabricStore.GetNodeAsync(nodeId, ct);
+            return node is { Dials.Length: > 0 }
+                ? MatterDials.RotationAt(node.Dials, RehydrateFoldedButtonOrdinals(node), endpointId)
+                : null;
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            _logger.LogWarning(ex,
+                "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to tell whether endpoint {EndpointId} is a "
+                + "dial; treating its event as a button event.",
+                _instanceId, nodeId, endpointId);
+            return null;
+        }
     }
 
     private const uint SwitchEventInitialPress       = 0x01;
@@ -5067,54 +5137,24 @@ public sealed partial class MatterPlugin
     private const uint SwitchEventMultiPressOngoing  = 0x05;
     private const uint SwitchEventMultiPressComplete = 0x06;
 
-    private async Task EmitSwitchClusterEventAsync(MatterClusterEventReceived evt, CancellationToken ct)
+    private async Task EmitSwitchClusterEventAsync(
+        MatterClusterEventReceived evt, DialRotation? rotation, int? dialSteps, CancellationToken ct)
     {
-        var key = (evt.NodeId, evt.EndpointId);
-
         if (await CameraTakingPressesAsync(evt.NodeId, evt.EndpointId, ct) is { } camera)
         {
             if (evt.EventId == SwitchEventInitialPress) await RaiseDoorbellPressedAsync(evt, camera, ct);
             return;
         }
 
-        string eventType;
-        int? clickCount = null;
+        if (rotation is null)
+            await EmitButtonEventAsync(evt, ct);
+        else if (dialSteps is { } steps)
+            await RaiseDialRotatedAsync(evt, rotation, steps, ct);
+    }
 
-        switch (evt.EventId)
-        {
-            case SwitchEventInitialPress:
-            case SwitchEventMultiPressOngoing:
-                return;
-
-            case SwitchEventLongPress:
-                eventType   = DeviceEventTypeTokens.ButtonHold;
-                break;
-
-            case SwitchEventShortRelease:
-                if (_switchFeatureMap.TryGetValue(key, out var fmap) &&
-                    MatterClusterMapper.SwitchFeatureMapHasMsm(fmap))
-                {
-                    LogShortReleaseSuppressed(_logger, _instanceId, evt.NodeId, evt.EndpointId);
-                    return;
-                }
-                eventType   = DeviceEventTypeTokens.ButtonSingleClick;
-                clickCount  = 1;
-                break;
-
-            case SwitchEventLongRelease:
-                eventType   = DeviceEventTypeTokens.ButtonRelease;
-                break;
-
-            case SwitchEventMultiPressComplete:
-                var count = ParseSwitchInt(evt.PayloadJson, field: "1") ?? 1;
-                clickCount  = count;
-                eventType = MultiPressEventType(count);
-                break;
-
-            default:
-                LogSwitchUnknownEvent(_logger, _instanceId, evt.EventId, evt.NodeId, evt.EndpointId);
-                return;
-        }
+    private async Task EmitButtonEventAsync(MatterClusterEventReceived evt, CancellationToken ct)
+    {
+        if (ButtonEventOf(evt) is not { } button) return;
 
         var newPosition = ParseSwitchPosition(evt.PayloadJson, field: "0");
 
@@ -5122,9 +5162,77 @@ public sealed partial class MatterPlugin
 
         var (deviceSourceId, buttonIndexFinal) = ButtonSource(evt, ordinals, newPosition);
 
-        var deviceId = await ResolveDeviceIdAsync(evt.NodeId, ct);
         var raw = newPosition is null ? null : $"{{\"newPosition\":{newPosition}}}";
-        var payload  = new DeviceEventPayload(ButtonIndex: buttonIndexFinal, ClickCount: clickCount, SceneId: null, Raw: raw);
+        var payload = new DeviceEventPayload(
+            ButtonIndex: buttonIndexFinal, ClickCount: button.ClickCount, SceneId: null, Raw: raw);
+
+        await RaiseSwitchEventAsync(evt, deviceSourceId, button.EventType, payload, ct);
+    }
+
+    private readonly record struct ButtonEvent(string EventType, int? ClickCount);
+
+    private ButtonEvent? ButtonEventOf(MatterClusterEventReceived evt)
+    {
+        switch (evt.EventId)
+        {
+            case SwitchEventInitialPress:
+            case SwitchEventMultiPressOngoing:
+                return null;
+
+            case SwitchEventLongPress:
+                return new ButtonEvent(DeviceEventTypeTokens.ButtonHold, null);
+
+            case SwitchEventShortRelease:
+                return ShortReleaseEvent(evt);
+
+            case SwitchEventLongRelease:
+                return new ButtonEvent(DeviceEventTypeTokens.ButtonRelease, null);
+
+            case SwitchEventMultiPressComplete:
+                return MultiPressEvent(evt);
+
+            default:
+                LogSwitchUnknownEvent(_logger, _instanceId, evt.EventId, evt.NodeId, evt.EndpointId);
+                return null;
+        }
+    }
+
+    private ButtonEvent? ShortReleaseEvent(MatterClusterEventReceived evt)
+    {
+        if (_switchFeatureMap.TryGetValue((evt.NodeId, evt.EndpointId), out var featureMap)
+            && MatterClusterMapper.SwitchFeatureMapHasMsm(featureMap))
+        {
+            LogShortReleaseSuppressed(_logger, _instanceId, evt.NodeId, evt.EndpointId);
+            return null;
+        }
+
+        return new ButtonEvent(DeviceEventTypeTokens.ButtonSingleClick, 1);
+    }
+
+    private ButtonEvent? MultiPressEvent(MatterClusterEventReceived evt)
+    {
+        var count = ParseSwitchInt(evt.PayloadJson, field: "1") ?? 1;
+        if (MultiPressEventType(count) is { } eventType) return new ButtonEvent(eventType, count);
+
+        LogMultiPressCountIgnored(_logger, _instanceId, count, evt.NodeId, evt.EndpointId);
+        return null;
+    }
+
+    private async Task RaiseDialRotatedAsync(
+        MatterClusterEventReceived evt, DialRotation rotation, int steps, CancellationToken ct) =>
+        await RaiseSwitchEventAsync(
+            evt, DeviceSourceId(evt.NodeId, RootEndpointId), DeviceEventTypeTokens.DialRotated,
+            new DeviceEventPayload(ButtonIndex: rotation.ButtonIndex, ClickCount: null, SceneId: null, Raw: null)
+            {
+                Steps = rotation.Signed(steps),
+            },
+            ct);
+
+    private async Task RaiseSwitchEventAsync(
+        MatterClusterEventReceived evt, string deviceSourceId, string eventType, DeviceEventPayload payload,
+        CancellationToken ct)
+    {
+        var deviceId = await ResolveDeviceIdAsync(evt.NodeId, ct);
         var occurred = new DeviceEventOccurredEvent(deviceId, eventType, payload, evt.Timestamp);
 
         await _host.DeviceEvents.DeviceEventOccurredAsync(
@@ -5151,12 +5259,12 @@ public sealed partial class MatterPlugin
                 new DeviceEventPayload(ButtonIndex: null, ClickCount: null, SceneId: null, Raw: null), evt.Timestamp),
             rawPayload: null, observedAtUtc: evt.Timestamp, ct);
 
-    private static string MultiPressEventType(int count) => count switch
+    private static string? MultiPressEventType(int count) => count switch
     {
         1 => DeviceEventTypeTokens.ButtonSingleClick,
         2 => DeviceEventTypeTokens.ButtonDoubleClick,
         3 => DeviceEventTypeTokens.ButtonTripleClick,
-        _ => DeviceEventTypeTokens.ButtonSingleClick,
+        _ => null,
     };
 
     private void CacheSwitchFeatureMap(

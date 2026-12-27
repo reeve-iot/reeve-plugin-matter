@@ -433,6 +433,19 @@ public sealed class MatterFabricStoreTests
         log.Warnings.Should().NotBeEmpty();
     }
 
+    [Fact]
+    public async Task Node_Dials_KeepUnknownApartFromNone()
+    {
+        await _store.SaveNodeAsync(NodeNumbered(1));
+        await _store.SaveNodeAsync(NodeNumbered(2) with { Dials = [] });
+        await _store.SaveNodeAsync(NodeNumbered(3) with { Dials = [new StoredDial(3, 1, 2)] });
+        var reread = new MatterFabricStore(_instanceId, _host, NullLogger.Instance);
+
+        (await reread.GetNodeAsync(1))!.Dials.Should().BeNull();
+        (await reread.GetNodeAsync(2))!.Dials.Should().BeEmpty();
+        (await reread.GetNodeAsync(3))!.Dials.Should().Equal(new StoredDial(3, 1, 2));
+    }
+
     private static StoredNode NodeNumbered(ulong nodeId) =>
         new(Guid.NewGuid(), nodeId, 1, 2, 3U, null, DateTimeOffset.UtcNow);
 

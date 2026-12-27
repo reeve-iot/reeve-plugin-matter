@@ -204,6 +204,12 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Trace, Message = "[MatterPlugin:{InstanceId}] Suppressing ShortRelease→singleClick on MSM-capable endpoint {NodeId}:{EndpointId} (MultiPressComplete is the single-click source).")]
     private static partial void LogShortReleaseSuppressed(ILogger logger, Guid instanceId, ulong nodeId, ushort endpointId);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Switch cluster: a press count of {Count} on node {NodeId} endpoint {EndpointId} is not a single, double or triple click — no event raised.")]
+    private static partial void LogMultiPressCountIgnored(ILogger logger, Guid instanceId, int count, ulong nodeId, ushort endpointId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {NodeId}: which of its switch endpoints form a dial is not recorded yet; walking the node once to find out.")]
+    private static partial void LogReconnectDialRolesUnknown(ILogger logger, Guid instanceId, ulong nodeId);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Switch cluster: unknown EventId 0x{EventId:X2} on node {NodeId} endpoint {EndpointId} — ignored.")]
     private static partial void LogSwitchUnknownEvent(ILogger logger, Guid instanceId, uint eventId, ulong nodeId, ushort endpointId);
 
