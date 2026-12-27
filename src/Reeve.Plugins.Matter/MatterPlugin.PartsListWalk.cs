@@ -747,11 +747,11 @@ public sealed partial class MatterPlugin
                 WalkComplete = EveryEndpointRead,
             };
 
-        private ushort? KeptLastUsedDial(StoredNode stored) =>
-            _foldedButtonEndpoints is null || _dials is null
-                || (stored.LastUsedDial is { } push && MatterDials.PositionOf(_dials, push) is not null)
-                ? stored.LastUsedDial
-                : null;
+        private int? KeptLastUsedDial(StoredNode stored)
+        {
+            var used = _plugin._lastUsedDials.TryGetValue(NodeId, out var remembered) ? remembered : stored.LastUsedDial;
+            return _foldedButtonEndpoints is null || _dials is null || used <= _dials.Length ? used : null;
+        }
 
         private async Task<bool> PersistStructureAsync(CancellationToken ct)
         {

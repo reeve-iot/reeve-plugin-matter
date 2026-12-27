@@ -13,8 +13,15 @@ public sealed partial class MatterPlugin
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _dialStoreRetryAt = new();
     private readonly ConcurrentDictionary<ulong, DateTimeOffset> _dialWalkAskedAt = new();
     private readonly ConcurrentDictionary<ulong, Task> _dialWalks = new();
-    private readonly ConcurrentDictionary<ulong, byte> _unsavedDialUses = new();
+    private readonly ConcurrentDictionary<ulong, int> _savedDialUses = new();
+    private readonly ConcurrentDictionary<ulong, DateTimeOffset> _dialSaveRetryAt = new();
+    private readonly ConcurrentDictionary<ulong, Task> _dialSaves = new();
+    private volatile Task _lastDialSaveTask = Task.CompletedTask;
     private static readonly TimeSpan DialWalkRetryAfter = TimeSpan.FromMinutes(1);
+
+    private enum DialUse { None, Repeated, Changed }
+
+    internal Task LastDialSaveTask => _lastDialSaveTask;
 
     private static bool LacksDialRoles(StoredNode node) =>
         node.Dials is null && node.FoldedButtonEndpoints is { Length: > 0 } buttons
@@ -30,10 +37,10 @@ public sealed partial class MatterPlugin
 
     private void SyncStoredDials(StoredNode current)
     {
+        SyncLastUsedDial(current);
         if (current.Dials is { } dials)
         {
             CommitDials(current.NodeId, dials);
-            SyncLastUsedDial(current);
             if (dials.Length > 0) RehydrateFoldedButtonOrdinals(current);
             return;
         }
@@ -54,7 +61,7 @@ public sealed partial class MatterPlugin
         }
 
         _nodeDials[nodeId] = dials;
-        if (_lastUsedDials.TryGetValue(nodeId, out var push) && MatterDials.PositionOf(dials, push) is null)
+        if (_lastUsedDials.TryGetValue(nodeId, out var position) && position > dials.Length)
             _lastUsedDials.TryRemove(nodeId, out _);
         if (stored) _nodesLackingDials.TryRemove(nodeId, out _);
         else _nodesLackingDials[nodeId] = 0;
@@ -65,6 +72,7 @@ public sealed partial class MatterPlugin
     {
         if (!_nodesLackingDials.ContainsKey(nodeId) || DialWalkRunning(nodeId) || !ClaimDialWalk(nodeId)) return;
 
+        LogWalkingForDialRoles(_logger, _instanceId, nodeId);
         _dialWalks[nodeId] = StartReinterview(nodeId);
     }
 
@@ -78,20 +86,19 @@ public sealed partial class MatterPlugin
                 && _dialWalkAskedAt.TryUpdate(nodeId, now, askedAt));
     }
 
-    private async Task<bool> RememberDialUseAsync(
+    private async Task<DialUse> RememberDialUseAsync(
         MatterClusterEventReceived evt, ClusterEventApplication applied, CancellationToken ct)
     {
-        if (!applied.SwitchEventIsNew || evt.EventId != SwitchEventInitialPress) return false;
+        if (!applied.SwitchEventIsNew || evt.EventId != SwitchEventInitialPress) return DialUse.None;
 
         await LoadDialsAsync(evt.NodeId, ct);
         if (!_nodeDials.TryGetValue(evt.NodeId, out var dials)
-            || MatterDials.PushOfDialAt(dials, evt.EndpointId) is not { } push
-            || (_lastUsedDials.TryGetValue(evt.NodeId, out var last) && last == push))
-            return false;
+            || MatterDials.PositionAt(dials, evt.EndpointId) is not { } position)
+            return DialUse.None;
+        if (_lastUsedDials.TryGetValue(evt.NodeId, out var last) && last == position) return DialUse.Repeated;
 
-        _lastUsedDials[evt.NodeId] = push;
-        _dialStoreVerifiedAt[evt.NodeId] = _timeProvider.GetUtcNow();
-        return true;
+        _lastUsedDials[evt.NodeId] = position;
+        return DialUse.Changed;
     }
 
     private Task<bool> LoadDialsAsync(ulong nodeId, CancellationToken ct) =>
@@ -106,34 +113,71 @@ public sealed partial class MatterPlugin
 
     private void SyncLastUsedDial(StoredNode current)
     {
-        if (current.LastUsedDial is { } push && !_unsavedDialUses.ContainsKey(current.NodeId)
-            && (!_lastUsedDials.TryGetValue(current.NodeId, out var last) || last != push))
-            _lastUsedDials[current.NodeId] = push;
+        var known = _lastUsedDials.TryGetValue(current.NodeId, out var remembered);
+        var read = _savedDialUses.TryGetValue(current.NodeId, out var saved);
+        if (current.LastUsedDial is not { } stored)
+        {
+            _savedDialUses.TryRemove(current.NodeId, out _);
+            return;
+        }
+
+        _savedDialUses[current.NodeId] = stored;
+        if (!known || !read || remembered == saved) Remember(current.NodeId, stored);
+    }
+
+    private void Remember(ulong nodeId, int position)
+    {
+        if (!_lastUsedDials.TryGetValue(nodeId, out var last) || last != position) _lastUsedDials[nodeId] = position;
     }
 
     private async Task PublishDialUseAsync(ulong nodeId, CancellationToken ct)
     {
-        await SaveLastUsedDialAsync(nodeId, ct);
         var source = DeviceSourceId(nodeId, RootEndpointId);
         if (!_deviceTypeIds.ContainsKey(source)) return;
 
-        var deviceId = await ResolveDeviceIdAsync(nodeId, ct);
-        await EmitTypedStateAsync(source, deviceId, FriendlyNameFor(source, nodeId), rawVendorPayload: null, ct);
-    }
-
-    private async Task SaveLastUsedDialAsync(ulong nodeId, CancellationToken ct)
-    {
-        if (!_lastUsedDials.TryGetValue(nodeId, out var push)) return;
-
         try
         {
-            await _fabricStore.UpdateNodeAsync(
-                nodeId, stored => stored.LastUsedDial == push ? null : stored with { LastUsedDial = push }, ct: ct);
-            _unsavedDialUses.TryRemove(nodeId, out _);
+            var deviceId = await ResolveDeviceIdAsync(nodeId, ct);
+            await EmitTypedStateAsync(source, deviceId, FriendlyNameFor(source, nodeId), rawVendorPayload: null, ct);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
-            _unsavedDialUses[nodeId] = 0;
+            _logger.LogWarning(ex,
+                "[MatterPlugin:{InstanceId}] Could not publish the last used dial of node {NodeId}.", _instanceId, nodeId);
+        }
+    }
+
+    private void StartDialSave(ulong nodeId)
+    {
+        if (!HasUnsavedDialUse(nodeId, out _)
+            || (_dialSaveRetryAt.TryGetValue(nodeId, out var notBefore) && _timeProvider.GetUtcNow() < notBefore)
+            || (_dialSaves.TryGetValue(nodeId, out var running) && !running.IsCompleted))
+            return;
+
+        var ct = _lifetimeCts.Token;
+        _dialSaves[nodeId] = _lastDialSaveTask = Task.Run(() => SaveDialUsesAsync(nodeId, ct), CancellationToken.None);
+    }
+
+    private bool HasUnsavedDialUse(ulong nodeId, out int position) =>
+        _lastUsedDials.TryGetValue(nodeId, out position)
+        && (!_savedDialUses.TryGetValue(nodeId, out var saved) || saved != position);
+
+    private async Task SaveDialUsesAsync(ulong nodeId, CancellationToken ct)
+    {
+        try
+        {
+            while (HasUnsavedDialUse(nodeId, out var position))
+            {
+                await _fabricStore.UpdateNodeAsync(
+                    nodeId,
+                    stored => stored.LastUsedDial == position ? null : stored with { LastUsedDial = position },
+                    ct: ct);
+                _savedDialUses[nodeId] = position;
+            }
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            _dialSaveRetryAt[nodeId] = _timeProvider.GetUtcNow() + StripStoreRetryAfter;
             _logger.LogWarning(ex,
                 "[MatterPlugin:{InstanceId}] Could not store the last used dial of node {NodeId}.", _instanceId, nodeId);
         }
@@ -145,19 +189,19 @@ public sealed partial class MatterPlugin
             || !TryParseDeviceAddress(sourceId, out var nodeId, out var endpointId) || endpointId != RootEndpointId)
             return device;
 
-        await LoadDialsAsync(nodeId, ct);
-        return controller with { LastUsedDial = LastUsedDialOf(nodeId) };
+        if (!_lastUsedDials.ContainsKey(nodeId)) await LoadDialsAsync(nodeId, ct);
+        return controller with
+        {
+            LastUsedDial = _lastUsedDials.TryGetValue(nodeId, out var position) ? position : null,
+        };
     }
-
-    private int? LastUsedDialOf(ulong nodeId) =>
-        _lastUsedDials.TryGetValue(nodeId, out var push) && _nodeDials.TryGetValue(nodeId, out var dials)
-            ? MatterDials.PositionOf(dials, push)
-            : null;
 
     private void ForgetDials(ulong nodeId)
     {
         _lastUsedDials.TryRemove(nodeId, out _);
-        _unsavedDialUses.TryRemove(nodeId, out _);
+        _savedDialUses.TryRemove(nodeId, out _);
+        _dialSaveRetryAt.TryRemove(nodeId, out _);
+        _dialSaves.TryRemove(nodeId, out _);
         _dialWalks.TryRemove(nodeId, out _);
         _nodeDials.TryRemove(nodeId, out _);
         _nodesLackingDials.TryRemove(nodeId, out _);

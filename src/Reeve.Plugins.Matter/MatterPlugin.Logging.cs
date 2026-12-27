@@ -210,6 +210,9 @@ public sealed partial class MatterPlugin
     [LoggerMessage(Level = LogLevel.Information, Message = "[MatterPlugin:{InstanceId}] Node {NodeId}: which of its switch endpoints form a dial is not recorded yet; walking the node to find out.")]
     private static partial void LogReconnectDialRolesUnknown(ILogger logger, Guid instanceId, ulong nodeId);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] A switch of node {NodeId} was used; walking it for its dial roles.")]
+    private static partial void LogWalkingForDialRoles(ILogger logger, Guid instanceId, ulong nodeId);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "[MatterPlugin:{InstanceId}] Switch cluster: unknown EventId 0x{EventId:X2} on node {NodeId} endpoint {EndpointId} — ignored.")]
     private static partial void LogSwitchUnknownEvent(ILogger logger, Guid instanceId, uint eventId, ulong nodeId, ushort endpointId);
 

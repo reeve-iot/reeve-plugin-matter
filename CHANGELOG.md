@@ -10,9 +10,10 @@ This release needs a host with SDK 1.17.0 or a later 1.x.
 
 ### Added
 
-- Scroll wheels on rotary remotes work. Each wheel is one dial that raises `dial.rotated` with the number of steps and the
-  direction while it turns, and its push keeps the button events. The remote also shows which dial was last used.
-  A remote already paired is read again after the update, at the latest when it is used. Set up again every automation that used one of the separate rotation buttons, see
+- Scroll wheels on rotary remotes work. Each wheel is one dial that raises `dial.rotated` with the number of steps and
+  the direction while it turns, and its push keeps the button events. The remote also shows which dial was last used. A
+  remote already paired is read again after the update, at the latest when it is used. Set up again every automation
+  that used one of the separate rotation buttons, see
   [Upgrading](docs/operations/upgrading.md#scroll-wheels-on-rotary-remotes).
 
 ### Changed

@@ -76,7 +76,7 @@ public sealed partial class MatterPlugin
             retryAt.TryRemove(nodeId, out _);
             return true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
             retryAt[nodeId] = _timeProvider.GetUtcNow() + retryAfter;
             _logger.LogWarning(ex, "[MatterPlugin:{InstanceId}] Could not load node {NodeId} to look for its {What}.",

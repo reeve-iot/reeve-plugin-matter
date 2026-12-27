@@ -589,7 +589,7 @@ internal sealed record MatterObservationCheckpointState
 
     public SortedDictionary<string, DialPhase>? DialPhases { get; init; }
 
-    public SortedDictionary<string, ushort>? LastUsedDials { get; init; }
+    public SortedDictionary<string, int>? LastUsedDials { get; init; }
 
     public string? AdapterProcessId { get; init; }
     public MatterThreadStatusEvent? ThreadStatus { get; init; }

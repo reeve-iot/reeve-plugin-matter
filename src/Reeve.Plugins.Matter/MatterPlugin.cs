@@ -249,7 +249,9 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_nodesLackingDials);
         ForgetAbsent(_lastUsedDials);
         ForgetAbsent(_dialWalks);
-        ForgetAbsent(_unsavedDialUses);
+        ForgetAbsent(_savedDialUses);
+        ForgetAbsent(_dialSaveRetryAt);
+        ForgetAbsent(_dialSaves);
         ForgetAbsent(_dialStoreVerifiedAt);
         ForgetAbsent(_dialStoreRetryAt);
         ForgetAbsent(_dialWalkAskedAt);
@@ -506,7 +508,7 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), DialState> _dialSequences;
 
-    private readonly CheckpointMap<ulong, ushort> _lastUsedDials;
+    private readonly CheckpointMap<ulong, int> _lastUsedDials;
 
     private readonly CheckpointMap<ulong, IReadOnlyList<ushort>> _buttonEndpointOrdinals;
 
@@ -1404,6 +1406,7 @@ public sealed partial class MatterPlugin
 
         ResetReinterviewReadiness();
 
+        await SettleBackgroundTaskAsync(Task.WhenAll(_dialSaves.Values)).ConfigureAwait(false);
         CancelLifetime();
         await SettleBackgroundTaskAsync(LastSessionEstablishedReEmit).ConfigureAwait(false);
         await SettleBackgroundTaskAsync(LastFabricVerification).ConfigureAwait(false);
@@ -5128,8 +5131,10 @@ public sealed partial class MatterPlugin
         if (!applied.SwitchEventIsNew) return;
 
         WalkForMissingDialRoles(evt.NodeId);
-        if (await RememberDialUseAsync(evt, applied, ct)) await PublishDialUseAsync(evt.NodeId, ct);
+        var use = await RememberDialUseAsync(evt, applied, ct);
+        if (use == DialUse.Changed) await PublishDialUseAsync(evt.NodeId, ct);
         await EmitSwitchClusterEventAsync(evt, rotation, applied.DialSteps, ct);
+        if (use != DialUse.None) StartDialSave(evt.NodeId);
     }
 
     private const uint SwitchEventInitialPress       = 0x01;

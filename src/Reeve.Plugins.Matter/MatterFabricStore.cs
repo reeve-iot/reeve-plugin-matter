@@ -692,7 +692,7 @@ public sealed partial class MatterFabricStore
         CompositionDto[]? Compositions = null,
         string? CompositionBuild = null,
         StoredDial[]? Dials = null,
-        ushort? LastUsedDial = null);
+        int? LastUsedDial = null);
 
     private sealed record MeasurementFoldDto(ushort Anchor, ushort[] Members, ushort HumidityEndpoint);
 
@@ -797,7 +797,7 @@ public sealed record StoredNode(
     bool? WalkComplete = null,
     string? CompositionBuild = null,
     StoredDial[]? Dials = null,
-    ushort? LastUsedDial = null);
+    int? LastUsedDial = null);
 
 public sealed record StoredDial(ushort Push, ushort Clockwise, ushort CounterClockwise);
 
