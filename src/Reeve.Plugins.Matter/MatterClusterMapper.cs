@@ -2030,12 +2030,17 @@ public static class MatterClusterMapper
         string sourceId, string friendlyName,
         IReadOnlyList<string> availableEventTypes,
         IReadOnlyList<DiscoveredSceneControllerChannel> channels,
-        string? powerSourceJson) =>
+        string? powerSourceJson, int dialCount) =>
         new DiscoveredSceneControllerDevice(sourceId, friendlyName, null,
             availableEventTypes, UnmappedProperties: null,
             BatteryLevel: BuildBatteryLevelFeature(powerSourceJson),
             BatteryLow: BuildBatteryLowFeature(powerSourceJson),
-            Channels: channels);
+            Channels: channels)
+        {
+            LastUsedDial = dialCount > 0
+                ? new DiscoveredNumericFeature("last_used_dial", "Last used dial", false, 1, dialCount, 1)
+                : null,
+        };
 
     internal static bool? DoorLockUnbolts(string? doorLockJson) =>
         TryReadFeatureMap(doorLockJson, DoorLockAttrFeatureMap, out var featureMap)

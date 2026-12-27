@@ -1,7 +1,10 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using NSubstitute;
+using NSubstitute.Extensions;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Matter.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter;
@@ -583,5 +586,186 @@ public sealed class MatterDialTests
         harness.Adapter.ReadRequests.Clear();
         await harness.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
         harness.Adapter.ReadRequests.Should().NotContain(r => r.ClusterId == Descriptor);
+    }
+
+    private static IEnumerable<int?> UsedDials(CapturingDeviceEventSink sink) =>
+        sink.TypedStates.Select(s => s.State).OfType<SceneControllerDevice>().Select(d => d.LastUsedDial);
+
+    private static DiscoveredSceneControllerDevice Declared(MatterStateHarness harness) =>
+        harness.Sink.Discovered.OfType<DiscoveredSceneControllerDevice>().Single();
+
+    [Fact]
+    public async Task Only_a_remote_with_dials_declares_the_last_used_dial()
+    {
+        var wheels = await CommissionAsync(9330ul, ThreeWheels());
+        var buttons = await CommissionAsync(9331ul, [Layer(1), Layer(2), Layer(3)]);
+
+        var feature = Declared(wheels).LastUsedDial!;
+        (feature.MinValue, feature.MaxValue, feature.Step, feature.IsControllable).Should().Be((1d, 3d, 1d, false));
+        Declared(buttons).LastUsedDial.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_last_used_dial_follows_every_turn_and_push_and_is_published_once_per_change()
+    {
+        const ulong nodeId = 9332ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        harness.Sink.TypedStates.Clear();
+
+        await DeliverAsync(harness, nodeId, 4, InitialPress);
+        await DeliverAsync(harness, nodeId, 4, ShortRelease);
+        await DeliverAsync(harness, nodeId, 4, InitialPress);
+        await DeliverAsync(harness, nodeId, 5, InitialPress);
+        await DeliverAsync(harness, nodeId, 9, InitialPress);
+        await DeliverAsync(harness, nodeId, 4, Complete, 2);
+        await DeliverAsync(harness, nodeId, 9, ShortRelease);
+
+        UsedDials(harness.Sink).Should().Equal(2, 3);
+    }
+
+    [Fact]
+    public async Task A_battery_report_keeps_the_last_used_dial()
+    {
+        const ulong nodeId = 9333ul;
+        var harness = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(harness, nodeId, 4, InitialPress);
+        harness.Sink.TypedStates.Clear();
+
+        await harness.DeliverSubscribeEventAsync(nodeId, 0, PowerSource, 12, "100");
+
+        UsedDials(harness.Sink).Should().NotBeEmpty().And.OnlyContain(dial => dial == 2);
+    }
+
+    [Fact]
+    public async Task A_restart_publishes_the_stored_last_used_dial()
+    {
+        const ulong nodeId = 9334ul;
+        var first = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(first, nodeId, 4, InitialPress);
+        var sink = new CapturingDeviceEventSink();
+        var restarted = MatterStateHarness.RestartOver(first, sink);
+
+        await restarted.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        UsedDials(sink).Should().NotBeEmpty().And.OnlyContain(dial => dial == 2);
+    }
+
+    [Fact]
+    public async Task A_re_interview_right_after_a_restart_publishes_the_stored_last_used_dial()
+    {
+        const ulong nodeId = 9341ul;
+        var first = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(first, nodeId, 4, InitialPress);
+        var sink = new CapturingDeviceEventSink();
+        var restarted = MatterStateHarness.RestartOver(first, sink);
+
+        await restarted.Plugin.ReinterviewNodeAsync(nodeId, CancellationToken.None);
+
+        UsedDials(sink).Should().NotBeEmpty().And.OnlyContain(dial => dial == 2);
+    }
+
+    [Fact]
+    public async Task A_replica_publishes_nothing_while_observing_and_the_observed_dial_after_taking_over()
+    {
+        const ulong nodeId = 9335ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        await DeliverAsync(owner, nodeId, 4, InitialPress);
+        var replica = Replica(owner);
+        await replica.Plugin.RestoreCheckpointAsync(Instance, await CheckpointAsync(owner), CancellationToken.None);
+
+        await ObserveAsync(replica, nodeId, 7, InitialPress);
+        replica.Sink.TypedStates.Should().BeEmpty();
+        await replica.DeliverSubscribeEventAsync(nodeId, 0, PowerSource, 12, "100");
+
+        UsedDials(replica.Sink).Should().NotBeEmpty().And.OnlyContain(dial => dial == 3);
+    }
+
+    [Fact]
+    public async Task The_checkpoint_carries_a_dial_the_store_could_not_take()
+    {
+        const ulong nodeId = 9336ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        ((FakeObjectStorage)owner.Storage).FailWrites = true;
+        await DeliverAsync(owner, nodeId, 4, InitialPress);
+        ((FakeObjectStorage)owner.Storage).FailWrites = false;
+        var replica = Replica(owner);
+
+        await replica.Plugin.RestoreCheckpointAsync(Instance, await CheckpointAsync(owner), CancellationToken.None);
+        await replica.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+
+        UsedDials(replica.Sink).Should().NotBeEmpty().And.OnlyContain(dial => dial == 2);
+    }
+
+    [Fact]
+    public async Task The_last_used_dial_is_published_before_the_event_it_belongs_to()
+    {
+        const ulong nodeId = 9337ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        var calls = new List<string>();
+        var sink = Substitute.For<IDeviceEventSink>();
+        sink.When(s => s.DeviceStateChangedAsync(
+                Arg.Any<string>(), Arg.Any<CanonicalDevice>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()))
+            .Do(call => calls.Add($"state {(call.Arg<CanonicalDevice>() as SceneControllerDevice)?.LastUsedDial}"));
+        sink.ReturnsForAll(Task.CompletedTask);
+        var replica = MatterStateHarness.CreateWithManualTime(
+            storage: owner.Storage, instanceId: owner.InstanceId, adapter: owner.Adapter, deviceEvents: sink);
+        await replica.Plugin.ReEmitDiscoveryForStoredNodesAsync(CancellationToken.None);
+        sink.When(s => s.DeviceEventOccurredAsync(
+                Arg.Any<string>(), Arg.Any<DeviceEventOccurredEvent>(), Arg.Any<string?>(), Arg.Any<DateTimeOffset?>(),
+                Arg.Any<CancellationToken>()))
+            .Do(_ => calls.Add("event"));
+        calls.Clear();
+
+        await DeliverAsync(replica, nodeId, 4, InitialPress);
+
+        calls.Should().Equal("state 2", "event");
+    }
+
+    [Fact]
+    public async Task A_removed_node_and_a_retired_aggregate_take_the_last_used_dial_with_them()
+    {
+        const ulong retired = 9338ul;
+        var harness = await CommissionAsync(retired, ThreeWheels());
+        await DeliverAsync(harness, retired, 4, InitialPress);
+        (await CheckpointAsync(harness)).Should().Contain("lastUsedDials");
+        harness.Adapter.ClearClusters();
+        harness.Adapter.SetClusterForEndpoint(0, Descriptor, """{"0":[{"0":22,"1":1}],"1":[29],"3":[1]}""");
+        harness.Adapter.SetClusterForEndpoint(1, Descriptor, """{"0":[{"0":256,"1":1}],"1":[29,6]}""");
+        harness.Adapter.SetClusterForEndpoint(1, MatterClusterMapper.ClusterOnOff, """{"0": false}""");
+
+        await harness.Plugin.ReinterviewNodeAsync(retired, CancellationToken.None);
+
+        (await CheckpointAsync(harness)).Should().NotContain("lastUsedDials");
+        (await harness.Plugin.FabricStore.GetNodeAsync(retired))!.LastUsedDial.Should().BeNull();
+
+        const ulong removed = 9339ul;
+        var other = await CommissionAsync(removed, ThreeWheels());
+        await DeliverAsync(other, removed, 4, InitialPress);
+        await other.DeliverDecommissionResponseAsync(removed, success: true);
+        (await CheckpointAsync(other)).Should().NotContain("lastUsedDials");
+    }
+
+    [Fact]
+    public async Task A_walk_that_is_still_running_is_not_started_again()
+    {
+        const ulong nodeId = 9340ul;
+        var owner = await CommissionAsync(nodeId, ThreeWheels());
+        await ForgetStoredDialsAsync(owner, nodeId);
+        var discovery = new TaskCompletionSource();
+        var sink = Substitute.For<IDeviceEventSink>();
+        sink.ReturnsForAll(Task.CompletedTask);
+        sink.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>())
+            .Returns(discovery.Task);
+        var replica = MatterStateHarness.CreateWithManualTime(
+            storage: owner.Storage, instanceId: owner.InstanceId, adapter: owner.Adapter, deviceEvents: sink);
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+        var walk = replica.Plugin.LastReinterviewTask;
+
+        replica.Time!.Advance(TimeSpan.FromMinutes(2));
+        await DeliverAsync(replica, nodeId, 1, InitialPress);
+
+        replica.Plugin.LastReinterviewTask.Should().BeSameAs(walk);
+        discovery.SetResult();
+        await walk;
     }
 }

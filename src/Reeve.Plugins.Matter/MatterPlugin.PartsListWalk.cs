@@ -695,7 +695,10 @@ public sealed partial class MatterPlugin
             else if (_endpointStructures.Count > 0)
                 stored = await PersistStructureAsync(ct);
 
-            if (_foldedButtonEndpoints is not null) _plugin.CommitDials(NodeId, _dials, stored);
+            if (_foldedButtonEndpoints is null) return;
+
+            _plugin.SeedLastUsedDial(_node);
+            _plugin.CommitDials(NodeId, _dials, stored);
         }
 
         private async Task<bool> PersistWalkAsync(CancellationToken ct)
@@ -736,12 +739,19 @@ public sealed partial class MatterPlugin
                 KnownPartsList = _resolvedEndpoints.Count > 0 ? _resolvedEndpoints.ToArray() : null,
                 FoldedButtonEndpoints = _foldedButtonEndpoints ?? baseNode.FoldedButtonEndpoints,
                 Dials = _foldedButtonEndpoints is null ? baseNode.Dials : _dials,
+                LastUsedDial = KeptLastUsedDial(baseNode),
                 Compositions = _compositions.Count > 0 ? _compositions.ToArray() : null,
                 CompositionBuild = _compositions.Count == 0 ? null : _stampsRunningBuild ? MatterPlugin.RunningBuild : baseNode.CompositionBuild,
                 EndpointStructure = _endpointStructures.Count > 0 ? _endpointStructures.ToArray() : baseNode.EndpointStructure,
                 EndpointsPastWalkCeiling = PastCeilingOrNull,
                 WalkComplete = EveryEndpointRead,
             };
+
+        private ushort? KeptLastUsedDial(StoredNode stored) =>
+            _foldedButtonEndpoints is null || _dials is null
+                || (stored.LastUsedDial is { } push && MatterDials.PositionOf(_dials, push) is not null)
+                ? stored.LastUsedDial
+                : null;
 
         private async Task<bool> PersistStructureAsync(CancellationToken ct)
         {
@@ -751,6 +761,7 @@ public sealed partial class MatterPlugin
                 {
                     EndpointStructure = _endpointStructures.ToArray(),
                     Dials = _foldedButtonEndpoints is null ? stored.Dials : _dials,
+                    LastUsedDial = KeptLastUsedDial(stored),
                     EndpointsPastWalkCeiling = PastCeilingOrNull,
                     WalkComplete = EveryEndpointRead,
                 }, createIfNeverHere: _node, ct: ct);

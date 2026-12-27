@@ -75,6 +75,15 @@ internal static class MatterDials
         return null;
     }
 
+    public static int? PositionOf(StoredDial[] dials, ushort push)
+    {
+        var position = Array.FindIndex(dials.OrderBy(d => d.Push).ToArray(), d => d.Push == push);
+        return position < 0 ? null : position + 1;
+    }
+
+    public static ushort? PushOfDialAt(StoredDial[] dials, ushort endpointId) =>
+        dials.FirstOrDefault(d => d.Push == endpointId || d.Clockwise == endpointId || d.CounterClockwise == endpointId)?.Push;
+
     private static StoredDial? DialOf(IReadOnlyList<(ushort Endpoint, SwitchEndpointTag Tag)> layer)
     {
         var clockwise = EndpointsWhere(layer, t => t is SwitchEndpointTag.Rotary { Direction: DialDirection.Clockwise });

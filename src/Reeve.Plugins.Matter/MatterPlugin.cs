@@ -247,6 +247,9 @@ public sealed partial class MatterPlugin
         ForgetAbsent(_buttonEndpointOrdinals);
         ForgetAbsent(_nodeDials);
         ForgetAbsent(_nodesLackingDials);
+        ForgetAbsent(_lastUsedDials);
+        ForgetAbsent(_dialWalks);
+        ForgetAbsent(_unsavedDialUses);
         ForgetAbsent(_dialStoreVerifiedAt);
         ForgetAbsent(_dialStoreRetryAt);
         ForgetAbsent(_dialWalkAskedAt);
@@ -503,6 +506,8 @@ public sealed partial class MatterPlugin
 
     private readonly CheckpointMap<(ulong NodeId, ushort EndpointId), DialState> _dialSequences;
 
+    private readonly CheckpointMap<ulong, ushort> _lastUsedDials;
+
     private readonly CheckpointMap<ulong, IReadOnlyList<ushort>> _buttonEndpointOrdinals;
 
     private readonly CheckpointMap<ulong, byte> _foldedAggregatesEmitted;
@@ -619,6 +624,7 @@ public sealed partial class MatterPlugin
         _lastSwitchEventNumber = new(MarkObservationCheckpointChanged);
         _switchFeatureMap = new(MarkObservationCheckpointChanged);
         _dialSequences = new(MarkObservationCheckpointChanged);
+        _lastUsedDials = new(MarkObservationCheckpointChanged);
         _buttonEndpointOrdinals = new(MarkObservationCheckpointChanged);
         _foldedAggregatesEmitted = new(MarkObservationCheckpointChanged);
         _vendorStateTargets = new(MarkObservationCheckpointChanged);
@@ -3019,7 +3025,7 @@ public sealed partial class MatterPlugin
         var (channels, unionEventTypes) = SceneControllerChannels(sortedButtons, dials);
 
         var aggregate = MatterClusterMapper.BuildAggregateSceneControllerDevice(
-            nodeSourceId, friendlyName, unionEventTypes, channels, ep0PowerSourceJson);
+            nodeSourceId, friendlyName, unionEventTypes, channels, ep0PowerSourceJson, dials.Count);
 
         var firstSwitchJson = sortedButtons[0].SwitchJson;
         if (firstSwitchJson != null)
@@ -3369,6 +3375,7 @@ public sealed partial class MatterPlugin
     void IMatterDiscoveryReEmitSweepHost.RehydrateStoredNode(StoredNode node)
     {
         RehydrateFoldedButtonOrdinals(node);
+        SeedLastUsedDial(node);
 
         if (node.FirstUnresolvedAtUtc is { } unresolvedSince)
             _unresolvedSince[node.NodeId] = unresolvedSince;
@@ -5023,12 +5030,12 @@ public sealed partial class MatterPlugin
             return;
         }
 
-        StartReinterview(nodeId);
+        _ = StartReinterview(nodeId);
     }
 
-    private void StartReinterview(ulong nodeId)
+    private Task StartReinterview(ulong nodeId)
     {
-        _lastReinterviewTask = Task.Run(async () =>
+        return _lastReinterviewTask = Task.Run(async () =>
         {
             try
             {
@@ -5121,6 +5128,7 @@ public sealed partial class MatterPlugin
         if (!applied.SwitchEventIsNew) return;
 
         WalkForMissingDialRoles(evt.NodeId);
+        if (await RememberDialUseAsync(evt, applied, ct)) await PublishDialUseAsync(evt.NodeId, ct);
         await EmitSwitchClusterEventAsync(evt, rotation, applied.DialSteps, ct);
     }
 
@@ -5312,7 +5320,8 @@ public sealed partial class MatterPlugin
         var startedAt = _timeProvider.GetUtcNow();
         await RepublishRoomsIfChangedAsync(deviceSourceId, friendlyName, snapshot, ct);
 
-        if (canonical is not null) canonical = ApplyVendorState(deviceSourceId, canonical, snapshot);
+        if (canonical is not null)
+            canonical = await WithLastUsedDialAsync(deviceSourceId, ApplyVendorState(deviceSourceId, canonical, snapshot), ct);
 
         if (canonical is not null)
         {

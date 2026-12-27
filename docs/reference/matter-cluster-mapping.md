@@ -346,6 +346,8 @@ A scroll wheel on a remote is one `Dial n` channel of the scene controller, not 
 | `MultiPressComplete` with 1 after such a release | `dial.rotated` with 1 step |
 | `ShortRelease` and every other event | nothing |
 
+A remote with dials has a read-only `lastUsedDial` value: 1 for its first dial in the channel list, changing when another dial is turned or pressed. It is the dial last used, not one selected on the remote.
+
 The push endpoint raises the same button events as any button, on the dial's channel. For a button, `MultiPressComplete` with a count of 1, 2 or 3 raises `button.singleClick`, `button.doubleClick` or `button.tripleClick`; any other count raises nothing.
 
 ### Measurement endpoints of one physical device
