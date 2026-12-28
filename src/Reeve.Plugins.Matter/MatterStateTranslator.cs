@@ -163,7 +163,8 @@ public static class MatterStateTranslator
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? lastUpdateUtc,
         IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId) => deviceClass switch
     {
-        MatterClusterMapper.DeviceClass.Light => BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
+        MatterClusterMapper.DeviceClass.Light =>
+            BuildLight(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, deviceTypeId),
         MatterClusterMapper.DeviceClass.Switch => BuildSwitch(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped),
         _ => BuildOutlet(id, sourceId, friendlyName, snapshot, online, lastUpdateUtc, unmapped, deviceTypeId),
     };
@@ -1005,7 +1006,7 @@ public static class MatterStateTranslator
     private static LightDevice BuildLight(
         Guid id, string sourceId, string friendlyName,
         IReadOnlyDictionary<uint, string> snapshot, bool online, DateTimeOffset? ts,
-        IReadOnlyList<CanonicalUnmappedProperty>? unmapped)
+        IReadOnlyList<CanonicalUnmappedProperty>? unmapped, uint deviceTypeId)
     {
         var isOn = ReadBool(snapshot, MatterClusterMapper.ClusterOnOff, AttrOnOff) ?? false;
 
@@ -1015,16 +1016,19 @@ public static class MatterStateTranslator
             brightness = ZclLevelToPercent(level);
         }
 
-        var color = ReadLightColor(snapshot);
+        var color = ReadLightColor(snapshot, deviceTypeId);
 
         return new LightDevice(id, sourceId, friendlyName, online, ts, isOn, brightness, color.Temperature, color.Color,
             UnmappedProperties: unmapped,
             ColorMode: color.Mode);
     }
 
-    private static LightColor ReadLightColor(IReadOnlyDictionary<uint, string> snapshot)
+    private static LightColor ReadLightColor(IReadOnlyDictionary<uint, string> snapshot, uint deviceTypeId)
     {
         if (!snapshot.ContainsKey(MatterClusterMapper.ClusterColorControl)) return default;
+
+        if (MatterClusterMapper.IsWhiteOnlyLight(deviceTypeId))
+            return new LightColor(ReadColorTemperature(snapshot), null, MatterClusterMapper.ColorModeTokenColorTemperature);
 
         var mode = ReadNumber(snapshot, MatterClusterMapper.ClusterColorControl, AttrColorMode);
         var modeToken = mode is { } cm ? MatterClusterMapper.ColorModeToken((int)cm) : null;

@@ -1602,4 +1602,47 @@ public sealed class MatterClusterMapperTests
         var modes = MatterClusterMapper.NarrowClimateSystemModes("not-json", new HashSet<uint>());
         modes.Should().Equal(MatterCanonicalVocabulary.ClimateSystemModes);
     }
+
+    private static DiscoveredLightDevice MapTypedColourLight(string colorControlJson, params uint[] deviceTypeIds) =>
+        MatterClusterMapper.Map("src", "Bulb", ClustersWithJson(
+                (MatterClusterMapper.ClusterOnOff, "{}"),
+                (MatterClusterMapper.ClusterLevelControl, "{}"),
+                (MatterClusterMapper.ClusterColorControl, colorControlJson)), deviceTypeIds)
+            .Should().BeOfType<DiscoveredLightDevice>().Subject;
+
+    [Theory]
+    [InlineData("""{"65532": 24}""")]
+    [InlineData("""{"65532": 8}""")]
+    [InlineData("""{"8": 1}""")]
+    [InlineData("{}")]
+    public void ColorTemperatureLight_OffersColourTemperatureAndNoColour(string colorControlJson)
+    {
+        var light = MapTypedColourLight(colorControlJson, MatterClusterMapper.DeviceTypeColorTemperatureLight);
+
+        light.Color.Should().BeNull("Matter gives a colour temperature light no colour feature");
+        light.ColorTemperature.Should().NotBeNull();
+        light.ColorMode!.AllowedValues.Should().Equal("color_temp");
+    }
+
+    [Theory]
+    [InlineData(MatterClusterMapper.DeviceTypeExtendedColorLight)]
+    [InlineData(MatterClusterMapper.DeviceTypeColorTemperatureLight, MatterClusterMapper.DeviceTypeExtendedColorLight)]
+    [InlineData(MatterClusterMapper.DeviceTypeExtendedColorLight, MatterClusterMapper.DeviceTypeColorTemperatureLight)]
+    public void ExtendedColorLight_KeepsColour_WhateverElseItsEndpointLists(params uint[] deviceTypeIds)
+    {
+        var light = MapTypedColourLight("""{"65532": 24}""", deviceTypeIds);
+
+        light.Color.Should().NotBeNull();
+        light.ColorTemperature.Should().NotBeNull();
+        light.ColorMode!.AllowedValues.Should().Equal("hs", "xy", "color_temp");
+    }
+
+    [Fact]
+    public void ColorTemperatureLight_ListedAfterAPlainLightType_OffersNoColour()
+    {
+        var light = MapTypedColourLight("""{"65532": 24}""",
+            MatterClusterMapper.DeviceTypeDimmableLight, MatterClusterMapper.DeviceTypeColorTemperatureLight);
+
+        light.Color.Should().BeNull();
+    }
 }

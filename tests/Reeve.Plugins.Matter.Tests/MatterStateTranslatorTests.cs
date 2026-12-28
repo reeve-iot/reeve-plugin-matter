@@ -1763,4 +1763,40 @@ public sealed class MatterStateTranslatorTests
         write.AttributeId.Should().Be(0x0011u, "SystemMode 3 (Cool) on a dual-capable device");
         climate.TargetTemperature.Should().Be(24.0, "the read-back must name the setpoint the write went to");
     }
+
+    private static LightDevice TranslateTypedColourLight(int colorMode, uint deviceTypeId) =>
+        MatterStateTranslator.Translate(
+                Guid.NewGuid(), "9:1", "Bulb",
+                new Dictionary<uint, string>
+                {
+                    [MatterClusterMapper.ClusterOnOff] = """{"0": true}""",
+                    [MatterClusterMapper.ClusterLevelControl] = """{"0": 127}""",
+                    [MatterClusterMapper.ClusterColorControl] =
+                        $$"""{"0": 0, "1": 254, "3": 20000, "4": 20000, "7": 250, "8": {{colorMode}}}""",
+                },
+                online: true, lastUpdateUtc: null, deviceTypeId: deviceTypeId)
+            .Should().BeOfType<LightDevice>().Subject;
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ColorTemperatureLight_ReportsColourTemperature_WhateverColorModeItIsIn(int colorMode)
+    {
+        var light = TranslateTypedColourLight(colorMode, MatterClusterMapper.DeviceTypeColorTemperatureLight);
+
+        light.Color.Should().BeNull();
+        light.ColorTemperature.Should().Be(4000);
+        light.ColorMode.Should().Be("color_temp");
+    }
+
+    [Fact]
+    public void ExtendedColorLight_InXyMode_ReportsItsColour()
+    {
+        var light = TranslateTypedColourLight(1, MatterClusterMapper.DeviceTypeExtendedColorLight);
+
+        light.Color!.Model.Should().Be(ColorModel.Xy);
+        light.ColorTemperature.Should().BeNull();
+        light.ColorMode.Should().Be("xy");
+    }
 }

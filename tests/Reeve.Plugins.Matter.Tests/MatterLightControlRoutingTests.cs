@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Matter.Protocol;
+using Reeve.PluginAbstractions;
 using Reeve.Plugins.Matter;
 using Xunit;
 
@@ -265,5 +266,76 @@ public sealed class MatterLightControlRoutingTests
             "brightness=0 must route to the OnOff cluster, not LevelControl");
         invoke.CommandId.Should().Be(MatterPlugin.OnOffCommandOff,
             "brightness=0 must emit the Off (0x00) command");
+    }
+
+    private static async Task<(MatterStateHarness Harness, string SourceId)> CommissionXyAndCtBulbAsync(
+        params uint[] deviceTypeIds)
+    {
+        var harness = MatterStateHarness.Create();
+        var deviceTypes = string.Join(",", deviceTypeIds.Select(id => $$"""{"0":{{id}},"1":1}"""));
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterDescriptor, $$"""{"0":[{{deviceTypes}}],"1":[6,8,29,768]}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterOnOff, """{"0": true}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterLevelControl, """{"0": 127}""");
+        harness.Adapter.SetCluster(MatterClusterMapper.ClusterColorControl,
+            """{"3": 20000, "4": 20000, "7": 250, "8": 1, "65532": 24, "65529": [7,8,9,10,71,75,76]}""");
+
+        await harness.Plugin.EmitDiscoveryAfterCommissionAsync(
+            harness.MakeNode(nodeId: 0x5C), "Bulb", CancellationToken.None);
+
+        var sourceId = harness.Sink.Discovered.Should().ContainSingle().Subject.SourceId;
+        harness.Adapter.InvokeRequests.Clear();
+        return (harness, sourceId);
+    }
+
+    private static DeviceCommand Colour() => new(DeviceType.Light,
+        [new DeviceCommandValue("light.color", CapabilityKind.Color, ColorValue: new ColorValue(255, 0, 0))]);
+
+    [Fact]
+    public async Task ColorTemperatureLight_WithAnXyFeature_HasNoColourAndRefusesOne()
+    {
+        var (harness, sourceId) = await CommissionXyAndCtBulbAsync(MatterClusterMapper.DeviceTypeColorTemperatureLight);
+
+        harness.Sink.Discovered.Single().Should().BeOfType<DiscoveredLightDevice>().Which.Color.Should().BeNull();
+        var state = harness.Sink.TypedStates.Should().ContainSingle().Which.State.Should().BeOfType<LightDevice>().Subject;
+        state.Color.Should().BeNull();
+        state.ColorTemperature.Should().Be(4000);
+
+        var act = async () => await harness.Plugin.SendDeviceCommandAsync(sourceId, Colour(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<MatterCommandNotTranslatableException>())
+            .WithMessage("*colour temperature only*");
+        harness.Adapter.InvokeRequests.Should().BeEmpty();
+        harness.Adapter.WriteRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ColorTemperatureLight_StillTakesAColourTemperature()
+    {
+        var (harness, sourceId) = await CommissionXyAndCtBulbAsync(MatterClusterMapper.DeviceTypeColorTemperatureLight);
+        var command = new DeviceCommand(DeviceType.Light,
+            [new DeviceCommandValue("light.colorTemperature", CapabilityKind.Number, NumberValue: 4000)]);
+
+        await harness.Plugin.SendDeviceCommandAsync(sourceId, command, CancellationToken.None);
+
+        harness.Adapter.InvokeRequests.Should().ContainSingle(r =>
+            r.ClusterId == MatterClusterMapper.ClusterColorControl && r.CommandId == MoveToColorTemperature);
+    }
+
+    [Theory]
+    [InlineData(MatterClusterMapper.DeviceTypeExtendedColorLight)]
+    [InlineData(MatterClusterMapper.DeviceTypeColorTemperatureLight, MatterClusterMapper.DeviceTypeExtendedColorLight)]
+    [InlineData(MatterClusterMapper.DeviceTypeExtendedColorLight, MatterClusterMapper.DeviceTypeColorTemperatureLight)]
+    public async Task ExtendedColorLight_IsAColourLight_WhateverElseItsEndpointLists(params uint[] deviceTypeIds)
+    {
+        var (harness, sourceId) = await CommissionXyAndCtBulbAsync(deviceTypeIds);
+
+        harness.Sink.Discovered.Single().Should().BeOfType<DiscoveredLightDevice>().Which.Color.Should().NotBeNull();
+        harness.Sink.TypedStates.Should().ContainSingle().Which.State.Should().BeOfType<LightDevice>()
+            .Which.Color.Should().NotBeNull();
+
+        await harness.Plugin.SendDeviceCommandAsync(sourceId, Colour(), CancellationToken.None);
+
+        harness.Adapter.InvokeRequests.Should().ContainSingle(r =>
+            r.ClusterId == MatterClusterMapper.ClusterColorControl && r.CommandId == MoveToColor);
     }
 }

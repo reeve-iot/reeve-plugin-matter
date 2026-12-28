@@ -92,7 +92,7 @@ internal sealed partial class MatterTypedCommandSender(
         RefuseUnservedValues(target, command, deviceSnapshot, coverFlavour, deviceTypeId, writes.Count + invokes.Count, withheld);
         LogWithheldValues(target, withheld);
 
-        var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
+        var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot, deviceTypeId);
         RefuseWhatTheDeviceDoesNotAccept(target, writes, invokes, colorIsCTOnly, deviceSnapshot);
         var colour = ColourWrites.Of(writes);
         writes = await SendHueAndSaturationAsync(target, writes, colour, colorIsCTOnly, ct);
