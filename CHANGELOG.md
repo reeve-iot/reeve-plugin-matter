@@ -6,6 +6,12 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-28
+
+### Fixed
+
+- A light that Matter types as a colour temperature light no longer offers a colour, and its colour control disappears after the update, so automations that set a colour on it need another action.
+
 ## [2.9.1] - 2026-12-28
 
 ### Fixed

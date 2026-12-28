@@ -183,16 +183,20 @@ public static class MatterCommandTranslator
         var probe = new MatterSnapshotProbe(snapshot);
         Translate(command, probe, coverFlavour, deviceTypeId);
         TranslateInvokes(command, probe, deviceTypeId);
-        ColorIsTemperatureOnly(command, probe);
+        ColorIsTemperatureOnly(command, probe, deviceTypeId);
         return probe.GetConsulted();
     }
 
     public static bool ColorIsTemperatureOnly(
-        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot)
+        DeviceCommand command, IReadOnlyDictionary<uint, string>? snapshot, uint deviceTypeId)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (snapshot is null || !TryGetColor(command, "light.color", out _)) return false;
+        if (!TryGetColor(command, "light.color", out _)) return false;
+
+        if (MatterClusterMapper.IsWhiteOnlyLight(deviceTypeId)) return true;
+
+        if (snapshot is null) return false;
 
         if (!snapshot.TryGetValue(MatterClusterMapper.ClusterColorControl, out var colorControlJson)
             || string.IsNullOrEmpty(colorControlJson))

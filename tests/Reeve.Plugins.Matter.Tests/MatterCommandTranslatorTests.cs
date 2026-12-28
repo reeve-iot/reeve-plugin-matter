@@ -930,4 +930,23 @@ public sealed class MatterCommandTranslatorTests
         using var doc = System.Text.Json.JsonDocument.Parse(write.ValueJson);
         return doc.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt32());
     }
+
+    [Theory]
+    [InlineData(MatterClusterMapper.DeviceTypeColorTemperatureLight, true)]
+    [InlineData(MatterClusterMapper.DeviceTypeExtendedColorLight, false)]
+    [InlineData(0u, false)]
+    [InlineData(MatterClusterMapper.DeviceTypeDimmableLight, false)]
+    public void AColour_HasNowhereToGoOnlyOnAColourTemperatureLight_WhenTheLightOffersXy(uint deviceTypeId, bool refused)
+    {
+        var command = new DeviceCommand(DeviceType.Light,
+            [new DeviceCommandValue("light.color", CapabilityKind.Color, ColorValue: new ColorValue(255, 0, 0))]);
+        var snapshot = new Dictionary<uint, string>
+        {
+            [MatterClusterMapper.ClusterColorControl] = """{"65532": 24}""",
+        };
+
+        MatterCommandTranslator.ColorIsTemperatureOnly(command, snapshot, deviceTypeId).Should().Be(refused);
+        MatterCommandTranslator.ClustersConsultedBy(command, snapshot, deviceTypeId: deviceTypeId)
+            .Should().Contain(MatterClusterMapper.ClusterColorControl);
+    }
 }

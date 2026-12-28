@@ -389,9 +389,9 @@ public static class MatterClusterMapper
     {
         foreach (var candidate in deviceTypeIds)
         {
-            if (DeviceTypeTable.ContainsKey(candidate))
+            if (DeviceTypeTable.TryGetValue(candidate, out var deviceClass))
             {
-                deviceTypeId = candidate;
+                deviceTypeId = deviceClass == DeviceClass.Light ? MostColourCapable(deviceTypeIds, candidate) : candidate;
                 return true;
             }
         }
@@ -408,6 +408,14 @@ public static class MatterClusterMapper
         deviceTypeId = 0;
         return false;
     }
+
+    private static uint MostColourCapable(IReadOnlyList<uint> deviceTypeIds, uint firstListed)
+    {
+        if (deviceTypeIds.Contains(DeviceTypeExtendedColorLight)) return DeviceTypeExtendedColorLight;
+        return deviceTypeIds.Contains(DeviceTypeColorTemperatureLight) ? DeviceTypeColorTemperatureLight : firstListed;
+    }
+
+    internal static bool IsWhiteOnlyLight(uint deviceTypeId) => deviceTypeId == DeviceTypeColorTemperatureLight;
 
     internal static readonly IReadOnlySet<uint> SensorClusterIds = new HashSet<uint>
     {
@@ -829,7 +837,8 @@ public static class MatterClusterMapper
         string friendlyName,
         IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
         List<DiscoveredUnmappedProperty> unmapped,
-        bool hasPowerSource)
+        bool hasPowerSource,
+        uint deviceTypeId)
     {
         var colorControlJson = clusterAttributeJsonByClusterId.GetValueOrDefault(ClusterColorControl);
         var state = new DiscoveredToggleFeature(OnOffFeatureId, OnOffLabel, true);
@@ -839,7 +848,13 @@ public static class MatterClusterMapper
         bool hasCt;
         bool usedFeatureMap;
 
-        if (TryReadFeatureMap(colorControlJson, ColorControlFeatureMapAttrDecimalKey, out var ccFeatureMap))
+        if (IsWhiteOnlyLight(deviceTypeId))
+        {
+            hasColor      = false;
+            hasCt         = true;
+            usedFeatureMap = true;
+        }
+        else if (TryReadFeatureMap(colorControlJson, ColorControlFeatureMapAttrDecimalKey, out var ccFeatureMap))
         {
             hasColor      = (ccFeatureMap & (ColorControlFeatureMapHS | ColorControlFeatureMapXY)) != 0;
             hasCt         = (ccFeatureMap & ColorControlFeatureMapCT) != 0;
@@ -954,7 +969,8 @@ public static class MatterClusterMapper
             return MapAsChime(sourceId, friendlyName, clusterAttributeJsonByClusterId);
 
         if (ladderClass == DeviceClass.Light && clusterIds.Contains(ClusterColorControl))
-            return MapAsColourLight(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource);
+            return MapAsColourLight(
+                sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource, deviceTypeId);
 
         if (ladderClass == DeviceClass.Climate)
             return MapAsClimate(sourceId, friendlyName, clusterAttributeJsonByClusterId, clusterIds, unmapped);
@@ -1160,7 +1176,7 @@ public static class MatterClusterMapper
         uint deviceTypeId = 0)
     {
         if (deviceClass == DeviceClass.Light)
-            return MapAsLight(sourceId, friendlyName, clusterAttributeJsonByClusterId);
+            return MapAsLight(sourceId, friendlyName, clusterAttributeJsonByClusterId, deviceTypeId);
 
         if (deviceClass == DeviceClass.Switch)
             return MapAsSwitch(sourceId, friendlyName, clusterAttributeJsonByClusterId);
@@ -1327,7 +1343,8 @@ public static class MatterClusterMapper
     private static TypedDiscoveredDevice MapAsLight(
         string sourceId,
         string friendlyName,
-        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId)
+        IReadOnlyDictionary<uint, string> clusterAttributeJsonByClusterId,
+        uint deviceTypeId)
     {
         var clusterIds = new HashSet<uint>(clusterAttributeJsonByClusterId.Keys);
         var unmapped = BuildUnmappedProperties(clusterIds, clusterAttributeJsonByClusterId);
@@ -1337,7 +1354,8 @@ public static class MatterClusterMapper
             clusterIds.Contains(ClusterLevelControl) &&
             clusterIds.Contains(ClusterColorControl))
         {
-            return MapAsColourLight(sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource);
+            return MapAsColourLight(
+                sourceId, friendlyName, clusterAttributeJsonByClusterId, unmapped, hasPowerSource, deviceTypeId);
         }
 
         if (clusterIds.Contains(ClusterOnOff) && clusterIds.Contains(ClusterLevelControl))

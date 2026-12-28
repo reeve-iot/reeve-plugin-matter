@@ -92,7 +92,7 @@ internal sealed partial class MatterTypedCommandSender(
         RefuseUnservedValues(target, command, deviceSnapshot, coverFlavour, deviceTypeId, writes.Count + invokes.Count, withheld);
         LogWithheldValues(target, withheld);
 
-        var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot);
+        var colorIsCTOnly = MatterCommandTranslator.ColorIsTemperatureOnly(command, deviceSnapshot, deviceTypeId);
         RefuseWhatTheDeviceDoesNotAccept(target, writes, invokes, colorIsCTOnly, deviceSnapshot);
         var colour = ColourWrites.Of(writes);
         writes = await SendHueAndSaturationAsync(target, writes, colour, colorIsCTOnly, ct);
@@ -102,7 +102,7 @@ internal sealed partial class MatterTypedCommandSender(
         {
             throw new MatterCommandNotTranslatableException(
                 $"Typed command for {deviceSourceId} ({command.DeviceType}) produced no Matter write for its "
-                + "colour value: the device's ColorControl FeatureMap reports colour temperature only, so "
+                + "colour value: the light takes a colour temperature only, so "
                 + "hue/saturation and X/Y have nowhere to go.");
         }
 
@@ -208,8 +208,7 @@ internal sealed partial class MatterTypedCommandSender(
         {
             logger.LogWarning(
                 "[MatterPlugin:{InstanceId}] ColorControl colour command skipped for {SourceId} — " +
-                "device FeatureMap indicates CT-only (no HS or XY capability); " +
-                "sending MoveToHueAndSaturation/MoveToColor to a CT-only device results in UNSUPPORTED_COMMAND.",
+                "the light takes a colour temperature only.",
                 instanceId, target.SourceId);
             return Without(writes, MatterPlugin.AttrColorControlCurrentHue, MatterPlugin.AttrColorControlCurrentSaturation);
         }
@@ -237,7 +236,7 @@ internal sealed partial class MatterTypedCommandSender(
             {
                 logger.LogWarning(
                     "[MatterPlugin:{InstanceId}] ColorControl XY colour command skipped for {SourceId} — " +
-                    "device FeatureMap indicates CT-only (no XY capability).",
+                    "the light takes a colour temperature only.",
                     instanceId, target.SourceId);
             }
             return Without(writes, MatterPlugin.AttrColorControlCurrentX, MatterPlugin.AttrColorControlCurrentY);
