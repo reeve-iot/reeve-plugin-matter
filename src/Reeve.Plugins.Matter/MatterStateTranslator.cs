@@ -1242,6 +1242,22 @@ public static class MatterStateTranslator
             (byte)Math.Round(Math.Clamp(b1 + m, 0, 1) * 255, MidpointRounding.AwayFromZero));
     }
 
+    internal static (double Hue, double Saturation) RgbToHs(byte red, byte green, byte blue)
+    {
+        int max = Math.Max(red, Math.Max(green, blue));
+        double delta = max - Math.Min(red, Math.Min(green, blue));
+        if (delta == 0) return (0, 0);
+
+        var sector = max switch
+        {
+            _ when max == red => (green - blue) / delta,
+            _ when max == green => (blue - red) / delta + 2,
+            _ => (red - green) / delta + 4,
+        };
+
+        return ((sector * 60 + 360) % 360, delta / max * 100);
+    }
+
     private static int? ReadInt(IReadOnlyDictionary<uint, string> snapshot, uint clusterId, string attrId)
         => ReadNumber(snapshot, clusterId, attrId) is { } v ? (int)v : null;
 

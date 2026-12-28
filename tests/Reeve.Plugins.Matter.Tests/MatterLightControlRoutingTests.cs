@@ -146,6 +146,29 @@ public sealed class MatterLightControlRoutingTests
         invoke.CommandJson.Should().Contain("\"1\":127", "Saturation 50% → ZCL 127");
     }
 
+    [Theory]
+    [InlineData(0x18, "[7,8,9,10,71,75,76]", ColorModel.HueSaturation, MoveToColor)]
+    [InlineData(0x11, "[0,3,6,10,71,75,76]", ColorModel.Rgb, MoveToHueAndSaturation)]
+    public async Task Color_InAModelTheLightDoesNotOffer_IsSentInTheOneItDoes(
+        int featureMap, string acceptedCommands, ColorModel model, uint expectedCommand)
+    {
+        var harness = MatterStateHarness.Create();
+        const string deviceSourceId = "9:1";
+        MatterPluginTestSeam.SeedAccumulatorCluster(harness.Plugin, deviceSourceId,
+            MatterClusterMapper.ClusterColorControl,
+            $$"""{"65532": {{featureMap}}, "65529": {{acceptedCommands}}}""");
+        var color = new ColorValue(255, 0, 0, model, Hue: 0.0, Saturation: 100.0);
+        var command = new DeviceCommand(DeviceType.Light, [
+            new DeviceCommandValue("light.color", CapabilityKind.Color, ColorValue: color),
+        ]);
+
+        await harness.Plugin.SendDeviceCommandAsync(deviceSourceId, command, CancellationToken.None);
+
+        var invoke = harness.Adapter.InvokeRequests.Should().ContainSingle().Subject;
+        invoke.ClusterId.Should().Be(MatterClusterMapper.ClusterColorControl);
+        invoke.CommandId.Should().Be(expectedCommand);
+    }
+
     [Fact]
     public async Task Color_FeatureMap_CTOnly_SendsNoColourCommand_AndFails()
     {

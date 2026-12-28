@@ -6,6 +6,15 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.Matter;
 
+internal enum MatterColourModels
+{
+    Unknown,
+    None,
+    HueSaturation,
+    Xy,
+    HueSaturationAndXy,
+}
+
 public static class MatterClusterMapper
 {
     private const string FeatureMapAttrDecimalKey = "65532";
@@ -874,6 +883,20 @@ public static class MatterClusterMapper
         return new DiscoveredLightDevice(sourceId, friendlyName, null, state, brightness, colorTemp, color,
             UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl, ClusterColorControl),
             ColorMode: colorMode);
+    }
+
+    internal static MatterColourModels OfferedColourModels(string? colorControlJson)
+    {
+        if (!TryReadFeatureMap(colorControlJson, ColorControlFeatureMapAttrDecimalKey, out var featureMap))
+            return MatterColourModels.Unknown;
+
+        return (featureMap & (ColorControlFeatureMapHS | ColorControlFeatureMapXY)) switch
+        {
+            ColorControlFeatureMapHS => MatterColourModels.HueSaturation,
+            ColorControlFeatureMapXY => MatterColourModels.Xy,
+            0 => MatterColourModels.None,
+            _ => MatterColourModels.HueSaturationAndXy,
+        };
     }
 
     public static TypedDiscoveredDevice Map(
