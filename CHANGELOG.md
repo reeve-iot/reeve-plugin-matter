@@ -6,6 +6,8 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-28
+
 ### Fixed
 
 - Setting a colour works on a light that takes colour only as X/Y, or only as hue and saturation.
