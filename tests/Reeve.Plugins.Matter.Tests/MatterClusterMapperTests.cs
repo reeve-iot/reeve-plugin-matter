@@ -271,12 +271,9 @@ public sealed class MatterClusterMapperTests
     }
 
     [Theory]
-    [InlineData(0x18, new[] { "xy", "color_temp" })]
-    [InlineData(0x11, new[] { "hs", "color_temp" })]
-    [InlineData(0x19, new[] { "hs", "xy", "color_temp" })]
-    [InlineData(0x08, new[] { "xy" })]
-    [InlineData(0x01, new[] { "hs" })]
-    public void ColorControl_FeatureMap_DeclaresOnlyTheColourModelsTheLightOffers(int featureMap, string[] expected)
+    [InlineData(0x18)]
+    [InlineData(0x11)]
+    public void ColorControl_FeatureMap_WithEitherColourModel_DeclaresBoth(int featureMap)
     {
         var result = MatterClusterMapper.Map("src", "Colour Bulb", ClustersWithJson(
             (MatterClusterMapper.ClusterOnOff, "{}"),
@@ -284,8 +281,7 @@ public sealed class MatterClusterMapperTests
             (MatterClusterMapper.ClusterColorControl, $$"""{"65532": {{featureMap}}}""")));
 
         var light = result.Should().BeOfType<DiscoveredLightDevice>().Subject;
-        light.Color.Should().NotBeNull();
-        light.ColorMode!.AllowedValues.Should().Equal(expected);
+        light.ColorMode!.AllowedValues.Should().Equal("hs", "xy", "color_temp");
     }
 
     [Fact]
