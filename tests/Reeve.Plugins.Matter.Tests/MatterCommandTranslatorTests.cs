@@ -1,3 +1,4 @@
+using System.Globalization;
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Plugins.Matter;
@@ -569,6 +570,90 @@ public sealed class MatterCommandTranslatorTests
         writes.Should().HaveCount(2);
         writes.Should().Contain(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == 0x0003u);
         writes.Should().Contain(w => w.ClusterId == MatterClusterMapper.ClusterColorControl && w.AttributeId == 0x0004u);
+    }
+
+    private const int XyOnlyFeatureMap = 0x18;
+    private const int HueSaturationOnlyFeatureMap = 0x11;
+
+    private static Dictionary<uint, string> ColourSnapshot(int featureMap) => new()
+    {
+        [MatterClusterMapper.ClusterColorControl] = $$"""{"65532": {{featureMap}}}""",
+    };
+
+    private static Dictionary<uint, int> ColourAttributes(ColorValue color, IReadOnlyDictionary<uint, string>? snapshot) =>
+        MatterCommandTranslator.Translate(Cmd(DeviceType.Light, DeviceCommandValue.Color("light.color", color)), snapshot)
+            .ToDictionary(w => w.AttributeId, w => int.Parse(w.ValueJson, CultureInfo.InvariantCulture));
+
+    [Theory]
+    [InlineData(0.0, 0.64, 0.33)]
+    [InlineData(120.0, 0.30, 0.60)]
+    [InlineData(240.0, 0.15, 0.06)]
+    public void Light_HueSaturationColor_ToAnXyOnlyLight_IsWrittenAsTheChromaticityOfThatHue(double hue, double x, double y)
+    {
+        var color = new ColorValue(0, 0, 0, ColorModel.HueSaturation, Hue: hue, Saturation: 100.0);
+
+        var writes = ColourAttributes(color, ColourSnapshot(XyOnlyFeatureMap));
+
+        writes.Keys.Should().BeEquivalentTo([0x0003u, 0x0004u]);
+        (writes[0x0003] / 65535.0).Should().BeApproximately(x, 0.002);
+        (writes[0x0004] / 65535.0).Should().BeApproximately(y, 0.002);
+    }
+
+    [Fact]
+    public void Light_HueSaturationColor_ToAnXyOnlyLight_FollowsTheHueNotTheRgbOrXyCarriedBesideIt()
+    {
+        var color = new ColorValue(255, 0, 0, ColorModel.HueSaturation, Hue: 240.0, Saturation: 100.0, X: 0.64, Y: 0.33);
+
+        var writes = ColourAttributes(color, ColourSnapshot(XyOnlyFeatureMap));
+
+        (writes[0x0003] / 65535.0).Should().BeApproximately(0.15, 0.002);
+        (writes[0x0004] / 65535.0).Should().BeApproximately(0.06, 0.002);
+    }
+
+    [Theory]
+    [InlineData((byte)255, (byte)0, (byte)0, 0, 254)]
+    [InlineData((byte)0, (byte)255, (byte)0, 85, 254)]
+    [InlineData((byte)0, (byte)0, (byte)255, 169, 254)]
+    [InlineData((byte)255, (byte)0, (byte)255, 212, 254)]
+    [InlineData((byte)255, (byte)128, (byte)128, 0, 127)]
+    [InlineData((byte)255, (byte)255, (byte)255, 0, 0)]
+    public void Light_RgbColor_ToAHueSaturationOnlyLight_IsWrittenAsHueAndSaturation(
+        byte red, byte green, byte blue, int hue, int saturation)
+    {
+        var writes = ColourAttributes(new ColorValue(red, green, blue), ColourSnapshot(HueSaturationOnlyFeatureMap));
+
+        writes.Should().BeEquivalentTo(new Dictionary<uint, int> { [0x0000] = hue, [0x0001] = saturation });
+    }
+
+    [Theory]
+    [InlineData((byte)0, (byte)0, (byte)0)]
+    [InlineData((byte)255, (byte)0, (byte)0)]
+    public void Light_XyColor_ToAHueSaturationOnlyLight_FollowsTheXy(byte red, byte green, byte blue)
+    {
+        var color = new ColorValue(red, green, blue, ColorModel.Xy, X: 0.15, Y: 0.06);
+
+        var writes = ColourAttributes(color, ColourSnapshot(HueSaturationOnlyFeatureMap));
+
+        writes.Keys.Should().BeEquivalentTo([0x0000u, 0x0001u]);
+        writes[0x0000].Should().BeCloseTo(169, 2);
+        writes[0x0001].Should().BeCloseTo(254, 2);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("""{"65532": 25}""")]
+    [InlineData("""{"65532": 16}""")]
+    public void Light_Color_WithBothModelsOrNoneKnown_KeepsTheModelOfTheCommand(string? colorControlJson)
+    {
+        var snapshot = colorControlJson is null
+            ? null
+            : new Dictionary<uint, string> { [MatterClusterMapper.ClusterColorControl] = colorControlJson };
+
+        ColourAttributes(new ColorValue(0, 0, 0, ColorModel.HueSaturation, Hue: 180.0, Saturation: 50.0), snapshot)
+            .Keys.Should().BeEquivalentTo([0x0000u, 0x0001u]);
+        ColourAttributes(new ColorValue(255, 0, 0), snapshot)
+            .Keys.Should().BeEquivalentTo([0x0003u, 0x0004u]);
     }
 
     private const uint Av = MatterClusterMapper.ClusterCameraAvStreamManagement;

@@ -44,7 +44,7 @@ Used when no device type matched. A node implementing several mapped clusters re
 | CameraAvStreamManagement | `0x0551` | Camera | an endpoint streaming video whose device type is not a camera one, such as a video doorbell |
 | RvcRunMode | `0x0054` | Vacuum | a robot whose device type was not read |
 | Chime | `0x0556` | Chime | a chime whose device type was not read. A chime cluster on a camera endpoint stays part of the Camera. See "Chime `0x0556`" |
-| OnOff + LevelControl + ColorControl | `0x0006`,`0x0008`,`0x0300` | Light (RGB or CT) | XY/HS → RGB, CT → colour temperature. Discovery declares colour and colour temperature from the FeatureMap (HS bit 0, XY bit 3, CT bit 4), or from `ColorMode` `0x0008` when the FeatureMap is absent. Live state publishes by `ColorMode`: 0 hue/saturation, 2 colour temperature, and XY for 1, an absent value or any other |
+| OnOff + LevelControl + ColorControl | `0x0006`,`0x0008`,`0x0300` | Light (RGB or CT) | XY/HS → RGB, CT → colour temperature. Discovery declares colour and colour temperature from the FeatureMap (HS bit 0, XY bit 3, CT bit 4), with the `hs` and `xy` colour modes each following its own bit, or from `ColorMode` `0x0008` when the FeatureMap is absent. Live state publishes by `ColorMode`: 0 hue/saturation, 2 colour temperature, and XY for 1, an absent value or any other |
 | Thermostat | `0x0201` | Climate | current temp, target temp, system mode and, from `ThermostatUserInterfaceConfiguration` `0x0204` on the same endpoint, child lock; `0x0204` alone does not select a class. See "Thermostat `0x0201`" |
 | SmokeCoAlarm | `0x005C` | Smoke/CO detector | see "SmokeCoAlarm" below |
 | WindowCovering | `0x0102` | Cover | lift/tilt percent + OPEN/CLOSE/STOP. See "Attributes, enums and commands" |
@@ -264,7 +264,7 @@ Closure Control reports its position as a discrete value. Closure Dimension repo
 
 ### Light
 
-Writes become `On 0x01` / `Off 0x00`, `MoveToLevelWithOnOff 0x04`, `MoveToColorTemperature 0x0A`, `MoveToHueAndSaturation 0x06` and `MoveToColor 0x07`. Brightness 0 sends `Off`; any other percent sends at least level 1. `CurrentX` / `CurrentY` (`0x0003` / `0x0004`) are divided by 65535.
+Writes become `On 0x01` / `Off 0x00`, `MoveToLevelWithOnOff 0x04`, `MoveToColorTemperature 0x0A`, `MoveToHueAndSaturation 0x06` and `MoveToColor 0x07`. A colour goes out in a model the light's ColorControl FeatureMap offers: a light with XY and no HS takes a hue and saturation colour converted to `MoveToColor`, and a light with HS and no XY takes an RGB or XY colour converted to `MoveToHueAndSaturation`. A light that offers both, or whose FeatureMap is not known, takes `MoveToHueAndSaturation` for a hue and saturation colour and `MoveToColor` for any other. Brightness 0 sends `Off`; any other percent sends at least level 1. `CurrentX` / `CurrentY` (`0x0003` / `0x0004`) are divided by 65535.
 
 ### Battery
 

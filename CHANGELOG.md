@@ -6,6 +6,10 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
+### Fixed
+
+- Setting a colour works on a light that takes colour only as X/Y, or only as hue and saturation.
+
 ## [2.9.0] - 2026-12-28
 
 This release needs a host with SDK 1.17.0 or a later 1.x. The first Reeve that provides it, shows the turns of a dial

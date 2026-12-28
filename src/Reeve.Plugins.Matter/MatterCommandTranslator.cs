@@ -117,7 +117,7 @@ public static class MatterCommandTranslator
         switch (command.DeviceType)
         {
             case DeviceType.Light:
-                TranslateLight(command, writes);
+                TranslateLight(command, writes, deviceSnapshot);
                 break;
             case DeviceType.Switch:
                 TranslateChannels(command, writes);
@@ -200,24 +200,8 @@ public static class MatterCommandTranslator
             return false;
         }
 
-        try
-        {
-            using var doc = JsonDocument.Parse(colorControlJson);
-            if (!doc.RootElement.TryGetProperty(
-                    MatterClusterMapper.ColorControlFeatureMapAttrDecimalKey, out var featureMapElement)
-                || !featureMapElement.TryGetUInt32(out var featureMap))
-            {
-                return false;
-            }
-
-            return (featureMap
-                    & (MatterClusterMapper.ColorControlFeatureMapHS | MatterClusterMapper.ColorControlFeatureMapXY)) == 0
-                && (featureMap & MatterClusterMapper.ColorControlFeatureMapCT) != 0;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
+        return MatterClusterMapper.OfferedColourModels(colorControlJson) == MatterColourModels.None
+            && (MatterClusterMapper.ReadFeatureMap(colorControlJson) & MatterClusterMapper.ColorControlFeatureMapCT) != 0;
     }
 
     public static bool ReachesTheWire(
@@ -491,7 +475,8 @@ public static class MatterCommandTranslator
             : new ClusterInvoke(MatterClusterMapper.ClusterRvcRunMode, MatterClusterMapper.ModeCommandChangeToMode, $"{{\"0\":{mode.Value}}}");
     }
 
-    private static void TranslateLight(DeviceCommand command, List<ClusterWrite> writes)
+    private static void TranslateLight(
+        DeviceCommand command, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
     {
         if (TryGetBool(command, "light.isOn", out var isOn))
         {
@@ -519,20 +504,60 @@ public static class MatterCommandTranslator
 
         if (TryGetColor(command, "light.color", out var color))
         {
-            if (color.Model == ColorModel.HueSaturation && color.Hue.HasValue && color.Saturation.HasValue)
-            {
-                var zclHue = (int)Math.Round(color.Hue.Value / 360.0 * 254.0);
-                var zclSat = (int)Math.Round(color.Saturation.Value / 100.0 * 254.0);
-                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorControlCurrentHue, Int(Math.Clamp(zclHue, 0, 254))));
-                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorControlCurrentSaturation, Int(Math.Clamp(zclSat, 0, 254))));
-            }
-            else
-            {
-                var (x, y) = RgbToMatterXy(color);
-                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentX, Int(x)));
-                writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentY, Int(y)));
-            }
+            TranslateColour(color, writes, snapshot);
         }
+    }
+
+    private static void TranslateColour(
+        ColorValue color, List<ClusterWrite> writes, IReadOnlyDictionary<uint, string>? snapshot)
+    {
+        var offered = MatterClusterMapper.OfferedColourModels(
+            snapshot?.GetValueOrDefault(MatterClusterMapper.ClusterColorControl));
+        var asHueSaturation = offered switch
+        {
+            MatterColourModels.HueSaturation => true,
+            MatterColourModels.Xy => false,
+            _ => color is { Model: ColorModel.HueSaturation, Hue: not null, Saturation: not null },
+        };
+
+        if (asHueSaturation)
+        {
+            var (hue, saturation) = HueAndSaturationOf(color);
+            var zclHue = (int)Math.Round(hue / 360.0 * 254.0);
+            var zclSat = (int)Math.Round(saturation / 100.0 * 254.0);
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorControlCurrentHue, Int(Math.Clamp(zclHue, 0, 254))));
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrColorControlCurrentSaturation, Int(Math.Clamp(zclSat, 0, 254))));
+        }
+        else
+        {
+            var (x, y) = RgbToMatterXy(InRgbOrXy(color));
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentX, Int(x)));
+            writes.Add(new ClusterWrite(MatterClusterMapper.ClusterColorControl, AttrCurrentY, Int(y)));
+        }
+    }
+
+    private static (double Hue, double Saturation) HueAndSaturationOf(ColorValue color)
+    {
+        if (color is { Model: ColorModel.HueSaturation, Hue: { } hue, Saturation: { } saturation })
+        {
+            return (hue, saturation);
+        }
+
+        var rgb = color is { X: { } x, Y: { } y } && (color.Model == ColorModel.Xy || color is { Red: 0, Green: 0, Blue: 0 })
+            ? MatterStateTranslator.MatterXyToRgb(x * 65535, y * 65535)
+            : color;
+        return MatterStateTranslator.RgbToHs(rgb.Red, rgb.Green, rgb.Blue);
+    }
+
+    private static ColorValue InRgbOrXy(ColorValue color)
+    {
+        if (color is not { Model: ColorModel.HueSaturation, Hue: { } hue, Saturation: { } saturation })
+        {
+            return color;
+        }
+
+        var (r, g, b) = MatterStateTranslator.HsToRgb(hue, saturation);
+        return new ColorValue(r, g, b);
     }
 
     private static void TranslateOutletBrightness(

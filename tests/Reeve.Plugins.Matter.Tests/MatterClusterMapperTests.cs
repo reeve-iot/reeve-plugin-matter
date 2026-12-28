@@ -270,6 +270,24 @@ public sealed class MatterClusterMapperTests
         light.Color.Should().BeNull("FeatureMap CT-only must NOT expose Color feature");
     }
 
+    [Theory]
+    [InlineData(0x18, new[] { "xy", "color_temp" })]
+    [InlineData(0x11, new[] { "hs", "color_temp" })]
+    [InlineData(0x19, new[] { "hs", "xy", "color_temp" })]
+    [InlineData(0x08, new[] { "xy" })]
+    [InlineData(0x01, new[] { "hs" })]
+    public void ColorControl_FeatureMap_DeclaresOnlyTheColourModelsTheLightOffers(int featureMap, string[] expected)
+    {
+        var result = MatterClusterMapper.Map("src", "Colour Bulb", ClustersWithJson(
+            (MatterClusterMapper.ClusterOnOff, "{}"),
+            (MatterClusterMapper.ClusterLevelControl, "{}"),
+            (MatterClusterMapper.ClusterColorControl, $$"""{"65532": {{featureMap}}}""")));
+
+        var light = result.Should().BeOfType<DiscoveredLightDevice>().Subject;
+        light.Color.Should().NotBeNull();
+        light.ColorMode!.AllowedValues.Should().Equal(expected);
+    }
+
     [Fact]
     public void ColorControl_FeatureMap_Absent_FallsBackToColorModeHeuristic_XYDefault()
     {

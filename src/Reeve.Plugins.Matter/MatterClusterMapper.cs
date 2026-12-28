@@ -6,6 +6,15 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.Matter;
 
+internal enum MatterColourModels
+{
+    Unknown,
+    None,
+    HueSaturation,
+    Xy,
+    HueSaturationAndXy,
+}
+
 public static class MatterClusterMapper
 {
     private const string FeatureMapAttrDecimalKey = "65532";
@@ -832,7 +841,7 @@ public static class MatterClusterMapper
 
         if (TryReadFeatureMap(colorControlJson, ColorControlFeatureMapAttrDecimalKey, out var ccFeatureMap))
         {
-            hasColor      = (ccFeatureMap & (ColorControlFeatureMapHS | ColorControlFeatureMapXY)) != 0;
+            hasColor      = ColourModelsOf(ccFeatureMap) != MatterColourModels.None;
             hasCt         = (ccFeatureMap & ColorControlFeatureMapCT) != 0;
             usedFeatureMap = true;
         }
@@ -847,9 +856,8 @@ public static class MatterClusterMapper
         DiscoveredEnumFeature? colorMode;
         if (usedFeatureMap)
         {
-            var colorModeAllowed = new List<string>(3);
-            if (hasColor) { colorModeAllowed.Add(ColorModeTokenHueSaturation); colorModeAllowed.Add(ColorModeTokenXY); }
-            if (hasCt)    { colorModeAllowed.Add(ColorModeTokenColorTemperature); }
+            var colorModeAllowed = new List<string>(ColourModelTokens(ColourModelsOf(ccFeatureMap)));
+            if (hasCt) { colorModeAllowed.Add(ColorModeTokenColorTemperature); }
             colorMode = colorModeAllowed.Count > 0
                 ? new DiscoveredEnumFeature("color_mode", "Color Mode", false, colorModeAllowed)
                 : null;
@@ -875,6 +883,28 @@ public static class MatterClusterMapper
             UnmappedProperties: FilterUnmapped(unmapped, ClusterOnOff, ClusterLevelControl, ClusterColorControl),
             ColorMode: colorMode);
     }
+
+    internal static MatterColourModels OfferedColourModels(string? colorControlJson) =>
+        TryReadFeatureMap(colorControlJson, ColorControlFeatureMapAttrDecimalKey, out var featureMap)
+            ? ColourModelsOf(featureMap)
+            : MatterColourModels.Unknown;
+
+    private static MatterColourModels ColourModelsOf(uint featureMap) =>
+        (featureMap & (ColorControlFeatureMapHS | ColorControlFeatureMapXY)) switch
+        {
+            ColorControlFeatureMapHS => MatterColourModels.HueSaturation,
+            ColorControlFeatureMapXY => MatterColourModels.Xy,
+            0 => MatterColourModels.None,
+            _ => MatterColourModels.HueSaturationAndXy,
+        };
+
+    private static string[] ColourModelTokens(MatterColourModels models) => models switch
+    {
+        MatterColourModels.HueSaturation => [ColorModeTokenHueSaturation],
+        MatterColourModels.Xy => [ColorModeTokenXY],
+        MatterColourModels.HueSaturationAndXy => [ColorModeTokenHueSaturation, ColorModeTokenXY],
+        _ => [],
+    };
 
     public static TypedDiscoveredDevice Map(
         string sourceId,
