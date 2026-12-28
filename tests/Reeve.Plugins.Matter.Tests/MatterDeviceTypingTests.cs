@@ -86,6 +86,23 @@ public sealed class MatterDeviceTypingTests
     }
 
     [Fact]
+    public void APlugListedBeforeAColourLight_StaysAnOutlet()
+    {
+        uint[] deviceTypes =
+            [MatterClusterMapper.DeviceTypeOnOffPlugInUnit, MatterClusterMapper.DeviceTypeExtendedColorLight];
+        var clusters = OnOffAndMaybeLevel(dimmable: true);
+
+        var discovered = MatterClusterMapper.Map(SourceId, "Plug", clusters, deviceTypes);
+        var classified = MatterPlugin.ClassifiedDeviceTypeId(deviceTypes, deviceTypes[0]);
+        var state = MatterStateTranslator.Translate(Id, SourceId, "Plug", clusters,
+            online: true, lastUpdateUtc: null, deviceTypeId: classified);
+
+        classified.Should().Be(MatterClusterMapper.DeviceTypeOnOffPlugInUnit);
+        discovered.Should().BeOfType<DiscoveredOutletDevice>();
+        state.Should().BeOfType<OutletDevice>();
+    }
+
+    [Fact]
     public void EmptyDeviceTypeList_FallsBackToClusterLadder()
     {
         var result = MatterClusterMapper.Map("src", "Test",
