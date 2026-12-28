@@ -6,12 +6,10 @@ The plugin, the `matter-adapter` image and the `reeve-ble-proxy` image are relea
 
 ## [Unreleased]
 
-## [2.9.0] - 2026-12-27
+## [2.9.0] - 2026-12-28
 
-This release needs a host with SDK 1.17.0 or a later 1.x. The first Reeve that shows the turns of a dial and offers them
-to automations is 1.8.0. On Reeve 1.7.3 this release installs, but an automation cannot read the number of steps, so keep
-2.8.0 there if you use a wheel's rotation buttons. Reeve 1.7.2 and older refuse this release and keep the plugin they
-have.
+This release needs a host with SDK 1.17.0 or a later 1.x. The first Reeve that provides it, shows the turns of a dial
+and offers them to automations is 1.7.3. Reeve 1.7.2 and older refuse this release and keep the plugin they have.
 
 ### Added
 
